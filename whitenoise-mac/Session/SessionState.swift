@@ -23,6 +23,8 @@ final class SessionState {
     /// Delivers unknown sign-in and compromise local notifications using authoritative per-account
     /// preferences and in-flight deduplication across active and inactive observers.
     @ObservationIgnored let securityNotifications = DeviceSecurityNotificationDelivery()
+    /// Here, not on the account's scope: a profile's messages expire whichever one is open.
+    @ObservationIgnored private var retentionSweeps: RetentionSweepScheduler?
     /// Single shared `LinkedDevicesNoticeFileStore` per runtime instance so `AccountScope`,
     /// `ProfileLinkRequestsMonitor`, and account removal never hold diverging in-memory caches.
     @ObservationIgnored private var noticeStoreEntry:
@@ -38,6 +40,15 @@ final class SessionState {
     /// One-shot intent set when the user explicitly clicks an inactive profile's link-request
     /// notice, so the newly activated scope opens its prompt sheet or compromise flow once on load.
     @ObservationIgnored private var pendingLinkPromptAction: PendingLinkPromptAction?
+
+    /// Signs `account` out and erases it from this Mac, for Sign Out and Erase Data. What the wipe
+    /// left undone goes to the shell's report.
+    func erase(_ account: AccountItem, in workspace: WorkspaceState) async {
+        let linkedDevices = workspace.client.map { linkedDevicesNoticeStore(for: $0) }
+        reportWipe(await workspace.removeAccount(account))
+        guard !workspace.accounts.contains(where: { $0.id == account.id }) else { return }
+        linkedDevices?.clear(accountIdHex: account.accountIdHex)
+    }
 
     func requestLinkPromptReview(forAccountIdHex accountIdHex: String) {
         let normalized = accountIdHex.lowercased()
@@ -78,9 +89,10 @@ final class SessionState {
         removeAccount: DeleteProfileViewModel.RemoveAccount? = nil,
         groupDisbandHooks: GroupDisbandHooks = GroupDisbandHooks(),
         chatsDidChange: @escaping @MainActor (ChatListBatchChanges) async -> Void = { _ in },
+        chatWasDeleted: @escaping @MainActor (_ groupIdHex: String) async -> Void = { _ in },
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
         globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
-        sweepExpiredRetention: @escaping @MainActor () async -> Bool = { false },
+        openAttachmentSource: (@MainActor (_ groupIdHex: String, _ messageIdHex: String) async -> Void)? = nil,
         isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false }
     ) async {
         guard let account, let runtime else {
@@ -105,9 +117,10 @@ final class SessionState {
             removeAccount: removeAccount,
             groupDisbandHooks: groupDisbandHooks,
             chatsDidChange: chatsDidChange,
+            chatWasDeleted: chatWasDeleted,
             globalMessageSearchScopes: globalMessageSearchScopes,
             globalMessageSearchNicknames: globalMessageSearchNicknames,
-            sweepExpiredRetention: sweepExpiredRetention,
+            openAttachmentSource: openAttachmentSource,
             isRecordingVoiceMessage: isRecordingVoiceMessage
         )
         accountScope = scope
@@ -211,6 +224,30 @@ final class SessionState {
         } catch {
             // Lifecycle reporting cannot block account activation or app suspension.
         }
+    }
+
+    /// The profiles whose expired disappearing messages are removed: every signed-in one, also while
+    /// another is being added, but none before launch has read the chats.
+    static func profilesToSweep(in workspace: WorkspaceState) -> [AccountItem] {
+        workspace.phase == .bootstrapping ? [] : workspace.signedInAccounts
+    }
+
+    /// The shell calls this whenever the runtime or `profilesToSweep` changes.
+    func startRetentionSweeps(in workspace: WorkspaceState) {
+        retentionSweeps?.stop()
+        retentionSweeps = nil
+        guard let client = workspace.client else { return }
+        let sweeps = RetentionSweepScheduler(accounts: Self.profilesToSweep(in: workspace), runtime: client) {
+            [weak self, weak workspace] account in
+            guard let workspace else { return false }
+            let hadFailure = await workspace.sweepExpiredRetention(of: account)
+            if let scope = self?.accountScope, scope.account.id == account.id {
+                await scope.attachmentLibrary.handleAccountHistoryInvalidation()
+            }
+            return hadFailure
+        }
+        retentionSweeps = sweeps
+        sweeps.start()
     }
 
     func deactivate() async {

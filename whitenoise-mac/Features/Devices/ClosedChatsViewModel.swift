@@ -113,7 +113,7 @@ final class ClosedChatsViewModel {
     /// the total closed-chat count does not change.
     func observe(loadInitially: Bool) async {
         guard isAvailable, let runtime else { return }
-        let subscription = runtime.subscribeEvents()
+        let events = runtime.events()
         defer {
             reloadTask?.cancel()
             reloadTask = nil
@@ -122,14 +122,7 @@ final class ClosedChatsViewModel {
         if loadInitially {
             requestReload()
         }
-        while !Task.isCancelled {
-            let event: MarmotEventFfi?
-            do {
-                event = try await runtime.nextEvent(subscription: subscription)
-            } catch {
-                return
-            }
-            guard let event else { return }
+        for await event in events {
             if shouldRefresh(for: event) {
                 requestReload()
             }

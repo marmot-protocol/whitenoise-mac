@@ -2,10 +2,6 @@ import Foundation
 import MarmotKit
 import Observation
 
-enum ChatListFeatureError: Equatable {
-    case unavailable(String)
-}
-
 /// Screen projection for one account's chat list. MarmotKit owns title/avatar/preview
 /// selection; the host applies only private, device-local nickname overlays.
 @MainActor
@@ -15,9 +11,13 @@ final class ChatListViewModel {
     private(set) var presentedRows: [PresentedChatRowFfi] = []
     private(set) var avatarBytesByReference: [String: AvatarBytesFfi] = [:]
     private(set) var windowSnapshot: ChatListWindowSnapshotFfi?
-    private(set) var isLoading = false
     private(set) var isPaging = false
-    private(set) var error: ChatListFeatureError?
+    /// Whether the whole list has been read. Until then an empty one says nothing about the account.
+    private(set) var hasLoaded = false
+    /// Why the list could not be read yet. The model keeps trying, so this goes away by itself.
+    private(set) var loadFailure: String?
+    /// Whether the account has no chat at all, archived and left ones included.
+    var hasNoChats: Bool { hasLoaded && presentedRows.isEmpty }
 
     @ObservationIgnored private let runtime: any MarmotRuntime
     private let blockedUsersModel: BlockedUsersViewModel?
@@ -29,25 +29,23 @@ final class ChatListViewModel {
     @ObservationIgnored private var activeWindowCommands: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var activePagingCommandID: UUID?
     @ObservationIgnored private var windowSubscription: ChatListWindowSubscription?
-    @ObservationIgnored private var latestSnapshot: PresentedChatListSnapshotFfi?
+    /// The live list that arrived last, timed then. The shell can install its observer later, and more than once.
+    @ObservationIgnored private var latestReading: ChatListReading?
     /// Bumped when Settings clears the account's avatar cache. Live chat-list subscriptions keep
     /// running across a cache wipe, so cancelling `subscriptionTask`/`windowTask` cannot fence an
     /// in-flight `AvatarAssetReads.read` started before the wipe from returning stale bytes into
     /// `avatarBytesByReference`.
     @ObservationIgnored private var avatarCacheClearEpoch: UInt64 = 0
-    @ObservationIgnored private var snapshotObserver: (@MainActor (PresentedChatListSnapshotFfi) async -> Void)?
-    /// Group id → the peer a direct chat this account left was with. MDK presents such a chat
-    /// with no `peerId` and titles it `.unnamedGroup`, so `chatItems(for:nicknames:)` names it from this
-    /// instead. Defaults to nobody; the shell (`whitenoise_macApp`) installs a closure reading
+    @ObservationIgnored private var snapshotObserver: (@MainActor (ChatListReading) async -> Void)?
+    /// Called when the pictures of a list the observer already has have been read (`avatarBytesByReference`).
+    /// The shell installs a closure that hands them to the workspace.
+    @ObservationIgnored var picturesRead: @MainActor () -> Void = {}
+    /// Group id → the person a direct chat was with that they or this account have left. MDK names
+    /// nobody for such a chat, so `chatItems(for:nicknames:)` names it from this. Defaults to nobody;
+    /// the shell (`whitenoise_macApp`) installs a closure reading
     /// `WorkspaceState.rememberedDirectPeersByAccount`, an observed property — a row built through
-    /// it re-renders when the backfill or a snapshot records that chat's peer.
+    /// it re-renders when that person is recorded, or their name changes.
     @ObservationIgnored var rememberedDirectPeer: @MainActor (String) -> RememberedDirectPeer? = { _ in nil }
-    /// Group id → the roster the workspace has read for it, or nil when none is cached. An unnamed
-    /// `.group` row takes its remembered peer only when this shows nobody else left in it — a
-    /// direct chat the other person left — so a real unnamed group is never named after one
-    /// person. Installed by the shell over `WorkspaceState.groupMemberDetailsCache`, which is
-    /// observed: the row re-renders named once that roster lands.
-    @ObservationIgnored var cachedRoster: @MainActor (String) -> [GroupMemberDetailsFfi]? = { _ in nil }
 
     init(
         account: AccountItem,
@@ -61,7 +59,6 @@ final class ChatListViewModel {
 
     func start() {
         guard subscriptionTask == nil, windowTask == nil else { return }
-        isLoading = presentedRows.isEmpty
         subscriptionTask = Task { [weak self] in
             await self?.runSubscription()
         }
@@ -91,11 +88,11 @@ final class ChatListViewModel {
     }
 
     func setSnapshotObserver(
-        _ observer: (@MainActor (PresentedChatListSnapshotFfi) async -> Void)?
+        _ observer: (@MainActor (ChatListReading) async -> Void)?
     ) async {
         snapshotObserver = observer
-        if let latestSnapshot, let observer {
-            await observer(latestSnapshot)
+        if let latestReading, let observer {
+            await observer(latestReading)
         }
     }
 
@@ -214,26 +211,14 @@ final class ChatListViewModel {
         nicknames: ContactNicknames,
         mentionNames: MarkdownMentionNames = [:]
     ) -> ChatItem {
-        let departedPeer = ChatItem.departedDirectPeer(
-            of: presented,
-            remembered: rememberedDirectPeer,
-            cachedRoster: cachedRoster
-        )
-        let peerId = presented.presentation.peerId?.nilIfBlank ?? departedPeer?.accountIdHex
-        let peerNickname = peerId.flatMap {
-            nicknames.nickname(forContactAccountIdHex: $0)
-        }
-        return ChatItem(
+        ChatItem(
             presented: presented,
             activeAccountIdHex: account.accountIdHex,
-            nickname: peerNickname,
             nicknames: nicknames,
-            avatarBytes: presented.avatarAsset?.reference.flatMap { avatarBytesByReference[$0] },
-            isBlockedDirectPeer: peerId.map {
-                blockedUsersModel?.isBlocked(accountID: $0) == true
-            } ?? false,
+            avatarPayload: presented.picture(from: avatarBytesByReference),
+            isBlocked: { blockedUsersModel?.isBlocked(accountID: $0) == true },
             mentionNames: mentionNames,
-            departedPeer: departedPeer
+            rememberedPeer: rememberedDirectPeer
         )
     }
 
@@ -300,13 +285,8 @@ final class ChatListViewModel {
                 let replacement = try await operation(subscription, sequence)
                 guard !Task.isCancelled, self.windowSubscription === subscription else { return }
                 await self.installWindow(replacement, for: subscription)
-            } catch is CancellationError {
-                return
-            } catch MarmotKitError.ChatWindowStale {
-                return
             } catch {
-                guard !Task.isCancelled, self.windowSubscription === subscription else { return }
-                self.error = .unavailable(UserFacingError.message(for: error))
+                // The window stays where it was, and the next scroll asks again.
             }
         }
         activeWindowCommands[commandID] = command
@@ -315,7 +295,7 @@ final class ChatListViewModel {
     }
 
     private func runSubscription() async {
-        var retryNanoseconds: UInt64 = 250_000_000
+        var retry = StreamRetryDelay()
         while !Task.isCancelled {
             do {
                 let subscription = try await runtime.openPresentedChatList(
@@ -328,49 +308,36 @@ final class ChatListViewModel {
                 }
                 try Task.checkCancellation()
                 guard let initial = initialSnapshot else {
-                    throw CancellationError()
+                    // It closed before it could be read.
+                    throw MarmotKitError.ChatWindowClosed
                 }
                 await install(initial.snapshot)
-                var generation = initial.subscriptionGeneration
+                let generation = initial.subscriptionGeneration
                 var sequence = initial.sequence
-                var storeEpoch = initial.snapshot.presentationVersion.accountStoreEpoch
-                retryNanoseconds = 250_000_000
+                let storeEpoch = initial.snapshot.presentationVersion.accountStoreEpoch
+                retry.reset()
 
                 while let update = try await runtime.nextPresentedChatListUpdate(subscription: subscription) {
                     try Task.checkCancellation()
                     guard update.subscriptionGeneration == generation,
                         update.snapshot.presentationVersion.accountStoreEpoch == storeEpoch
-                    else {
-                        generation = update.subscriptionGeneration
-                        storeEpoch = update.snapshot.presentationVersion.accountStoreEpoch
-                        break
-                    }
+                    else { break }
                     guard update.sequence > sequence else { continue }
                     sequence = update.sequence
                     await install(update.snapshot)
                 }
-            } catch is CancellationError {
-                return
             } catch {
                 guard !Task.isCancelled else { return }
-                if presentedRows.isEmpty {
-                    self.error = .unavailable(UserFacingError.message(for: error))
+                if !hasLoaded {
+                    loadFailure = UserFacingError.message(for: error)
                 }
-                isLoading = false
             }
-
-            guard !Task.isCancelled else { return }
-            do {
-                try await Task.sleep(nanoseconds: retryNanoseconds)
-            } catch {
-                return
-            }
-            retryNanoseconds = min(retryNanoseconds * 2, 4_000_000_000)
+            try? await retry.wait()
         }
     }
 
     private func runWindowSubscription() async {
-        var retryNanoseconds: UInt64 = 250_000_000
+        var retry = StreamRetryDelay()
         while !Task.isCancelled {
             var activeSubscription: ChatListWindowSubscription?
             do {
@@ -382,23 +349,17 @@ final class ChatListViewModel {
                 try Task.checkCancellation()
                 activeSubscription = subscription
                 guard let initial = runtime.chatListWindowSnapshot(subscription: subscription) else {
-                    throw CancellationError()
+                    throw MarmotKitError.ChatWindowClosed
                 }
                 await installWindow(initial, for: subscription, reopening: true)
                 try Task.checkCancellation()
-                retryNanoseconds = 250_000_000
+                retry.reset()
                 let generation = initial.subscriptionGeneration
                 while let replacement = try await runtime.nextChatListWindowSnapshot(subscription: subscription) {
                     try Task.checkCancellation()
                     guard replacement.subscriptionGeneration == generation else { break }
                     await installWindow(replacement, for: subscription)
                 }
-            } catch is CancellationError {
-                if let activeSubscription, windowSubscription === activeSubscription {
-                    cancelWindowCommands()
-                    windowSubscription = nil
-                }
-                return
             } catch {
                 // The complete presented list remains an authoritative fallback while a bounded
                 // handle is reopening, so a window transport failure does not blank the inbox.
@@ -407,13 +368,7 @@ final class ChatListViewModel {
                 cancelWindowCommands()
                 windowSubscription = nil
             }
-            guard !Task.isCancelled else { return }
-            do {
-                try await Task.sleep(nanoseconds: retryNanoseconds)
-            } catch {
-                return
-            }
-            retryNanoseconds = min(retryNanoseconds * 2, 4_000_000_000)
+            try? await retry.wait()
         }
     }
 
@@ -449,7 +404,10 @@ final class ChatListViewModel {
         if let windowRows = windowSnapshot?.rows {
             liveReferences.formUnion(AvatarAssetReads.readableReferences(windowRows.map(\.avatarAsset)))
         }
-        avatarBytesByReference = avatarBytesByReference.filter { liveReferences.contains($0.key) }
+        // Every row reads this, so it is only written when a picture goes.
+        if avatarBytesByReference.contains(where: { !liveReferences.contains($0.key) }) {
+            avatarBytesByReference = avatarBytesByReference.filter { liveReferences.contains($0.key) }
+        }
     }
 
     /// Drops cached avatar bytes after Settings clears MDK's durable avatar cache and fences any
@@ -498,12 +456,16 @@ final class ChatListViewModel {
         }
         windowSnapshot = replacement
         mergeAndPruneAvatarBytes(fetchedPayloads)
-        isLoading = false
-        error = nil
     }
 
     private func install(_ snapshot: PresentedChatListSnapshotFfi) async {
         guard !Task.isCancelled else { return }
+        let reading = ChatListReading(snapshot: snapshot, account: account, askedAt: .now)
+        latestReading = reading
+        let picturesFollow = !missingAvatarReferences(for: snapshot.rows).isEmpty
+        // Before its pictures: a re-read asked for while they are read is newer than this list.
+        await snapshotObserver?(reading)
+        // The window may have read some of them meanwhile.
         let missingReferences = missingAvatarReferences(for: snapshot.rows)
         let payloads: [String: AvatarBytesFfi]
         if missingReferences.isEmpty {
@@ -524,13 +486,10 @@ final class ChatListViewModel {
             }
         }
         guard !Task.isCancelled else { return }
-        latestSnapshot = snapshot
         presentedRows = snapshot.rows
         mergeAndPruneAvatarBytes(payloads)
-        error = nil
-        isLoading = false
-        if let snapshotObserver {
-            await snapshotObserver(snapshot)
-        }
+        hasLoaded = true
+        loadFailure = nil
+        if picturesFollow { picturesRead() }
     }
 }

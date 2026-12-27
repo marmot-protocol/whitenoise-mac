@@ -114,8 +114,11 @@
                 managementState ?? defaultGroupManagementState(for: details)
         }
         func quarantinedGroups(accountRef: String) async throws -> [AppQuarantinedGroupFfi] {
-            await beforeReadingQuarantinedGroups?()
-            return quarantinedGroupRecords
+            let groups = quarantinedGroupRecords
+            await settingsReadGate.passIfArmed()
+            // As MarmotKit does for every async call.
+            try Task.checkCancellation()
+            return groups
         }
         func retryHydrateQuarantinedGroup(accountRef: String, groupIdHex: String) async throws -> Bool {
             let wasPresent = quarantinedGroupRecords.contains { $0.groupIdHex == groupIdHex }
@@ -248,7 +251,8 @@
             return MemberResolutionOutcomeFfi(accountIdHex: accountIdHex, status: .selected, selectedDeviceCount: 1)
         }
         /// Mirrors MDK: one call that creates an unnamed group with the peer as a founding admin. Unlike
-        /// `createGroup` it stays all-or-nothing in 0.17, so an unavailable peer is thrown, not reported.
+        /// `createGroupWithOptions` it stays all-or-nothing in 0.17, so an unavailable peer is thrown,
+        /// not reported.
         func startDirectConversation(accountRef: String, peerAccountId: String) async throws -> String {
             startDirectConversationPeers.append(peerAccountId)
             // MDK reuses the account's canonical direct chat with this peer, archived or not.
@@ -259,19 +263,14 @@
                     account: accountIdHex,
                     reason: obsoleteKeyPackageMemberRefs.contains(peerAccountId) ? .obsoleteOnly : .notFound)
             }
-            let result = try await createGroup(
-                accountRef: accountRef, name: "", memberRefs: [peerAccountId], description: nil)
+            let result = try await foundGroup(
+                name: "", memberRefs: [peerAccountId], description: nil, retentionSecs: 0)
             guard let groupIdHex = result.groupIdHex else { throw FakeMarmotRuntimeError.unused }
             return groupIdHex
         }
         /// Mirrors MarmotKit 0.17: the group is created with every member MDK selects, and each
         /// requested member's outcome is reported in request order. A nonempty roster with nobody
         /// selected creates nothing and returns no group id.
-        func createGroup(accountRef: String, name: String, memberRefs: [String], description: String?) async throws
-            -> GroupCreationResultFfi
-        {
-            try await foundGroup(name: name, memberRefs: memberRefs, description: description, retentionSecs: 0)
-        }
         private func foundGroup(name: String, memberRefs: [String], description: String?, retentionSecs: UInt64)
             async throws -> GroupCreationResultFfi
         {
@@ -294,7 +293,6 @@
             }
             createdGroupMemberRefs = selected
             createdGroupName = name
-            createdGroupDescription = description
             let group = AppGroupRecordFfi(
                 groupIdHex: "created-group",
                 endpoint: "",
@@ -437,6 +435,7 @@
         func acceptGroupInvite(accountRef: String, groupIdHex: String) async throws -> AppGroupRecordFfi {
             acceptGroupInviteCallCount += 1
             await groupInviteGate.passIfArmed()
+            if let groupInviteAnswerError { throw groupInviteAnswerError }
             acceptedInviteGroupIds.append(groupIdHex)
             guard let index = groups.firstIndex(where: { $0.groupIdHex == groupIdHex }) else {
                 throw FakeMarmotRuntimeError.unused
@@ -452,6 +451,7 @@
         func declineGroupInvite(accountRef: String, groupIdHex: String) async throws -> GroupInviteDeclineResultFfi {
             declineGroupInviteCallCount += 1
             await groupInviteGate.passIfArmed()
+            if let groupInviteAnswerError { throw groupInviteAnswerError }
             declinedInviteGroupIds.append(groupIdHex)
             guard let index = groups.firstIndex(where: { $0.groupIdHex == groupIdHex }) else {
                 throw FakeMarmotRuntimeError.unused
@@ -467,63 +467,60 @@
         }
         func groupDetails(accountRef: String, groupIdHex: String) async throws -> GroupDetailsFfi {
             recordedStateLock.withLock { _groupDetailsCallCounts[groupIdHex, default: 0] += 1 }
+            // Snapshot the value *before* the gate so a held older load captures the older details and a
+            // later mutation cannot retroactively change what it returns (issue #135 last-request-wins).
+            let result = try readableGroupDetails(accountRef: accountRef, groupIdHex: groupIdHex)
+            await groupDetailsGate.passIfArmed()
+            // As MarmotKit does for every async call.
+            try Task.checkCancellation()
+            return result
+        }
+        private func readableGroupDetails(accountRef: String, groupIdHex: String) throws -> GroupDetailsFfi {
             if groupDetailsFailureGroupIds.contains(groupIdHex) {
                 throw FakeMarmotRuntimeError.unused
             }
-            // Snapshot the value *before* the gate so a held older load captures the older details and a
-            // later mutation cannot retroactively change what it returns (issue #135 last-request-wins).
-            let result: GroupDetailsFfi
             if let details = groupDetailsByAccountRef[accountRef]?[groupIdHex] {
-                result = details
+                return details
             } else if let details = groupDetailsById[groupIdHex] {
-                result = details
+                return details
             } else if let group = groups.first(where: { $0.groupIdHex == groupIdHex }) {
-                result = GroupDetailsFfi(group: group, members: [])
-            } else {
-                throw FakeMarmotRuntimeError.unused
+                return GroupDetailsFfi(group: group, members: [])
             }
-            await groupDetailsGate.passIfArmed()
-            return result
+            throw FakeMarmotRuntimeError.unused
+        }
+        /// As in MarmotKit: at most 100 groups a page, and one that cannot be read fails all of it.
+        func groupMemberIdsPage(accountRef: String, groupIdsHex: [String]) async throws -> [AppGroupMemberIdsFfi] {
+            recordedStateLock.withLock { _groupMemberIdsPages.append(groupIdsHex) }
+            guard groupIdsHex.count <= 100 else { throw MarmotKitError.InvalidGroupMembershipPage(maxGroups: 100) }
+            return try groupIdsHex.map { groupIdHex in
+                let members = try readableGroupDetails(accountRef: accountRef, groupIdHex: groupIdHex).members
+                return AppGroupMemberIdsFfi(
+                    groupIdHex: groupIdHex, memberIdsHex: members.map(\.memberIdHex),
+                    adminIdsHex: members.filter(\.isAdmin).map(\.memberIdHex))
+            }
         }
         func releaseGroupDetailsGate() {
             groupDetailsGate.release()
         }
         func groupManagementState(accountRef: String, groupIdHex: String) async throws -> GroupManagementStateFfi {
+            // MarmotKit reads the whole group for this, as `groupDetails` does.
+            recordedStateLock.withLock { _groupDetailsCallCounts[groupIdHex, default: 0] += 1 }
             await groupManagementStateGate.passIfArmed()
             if let state = groupManagementStateById[groupIdHex] {
                 return state
             }
-            let details = try await groupDetails(accountRef: accountRef, groupIdHex: groupIdHex)
+            let details = try readableGroupDetails(accountRef: accountRef, groupIdHex: groupIdHex)
             let state = defaultGroupManagementState(for: details)
             groupManagementStateById[groupIdHex] = state
             return state
         }
-        func groupMlsState(accountRef: String, groupIdHex: String) async throws -> AppGroupMlsStateFfi {
-            if let state = groupMlsStateById[groupIdHex] {
-                return state
-            }
-            let details = groupDetailsById[groupIdHex]
-            let lifecycleState: GroupLifecycleStateFfi =
-                if details?.group.reinitialized == true {
-                    .reinitialized
-                } else if details?.group.disbanded == true {
-                    .disbanded
-                } else {
-                    .stable
-                }
-            return AppGroupMlsStateFfi(
-                groupIdHex: groupIdHex,
-                protocolProfile: .current,
-                lifecycleState: lifecycleState,
-                epoch: 0,
-                memberCount: UInt32(details?.members.count ?? 0),
-                unrecoverable: false,
-                requiredAppComponents: [],
-                disbandingEnabled: false,
-                disbanding: false,
-                disbandingBlockers: [],
-                disbandRequest: nil
-            )
+        func groupConversationSnapshot(accountRef: String, groupIdHex: String) async throws
+            -> GroupConversationSnapshotFfi
+        {
+            let managementState = groupManagementStateById[groupIdHex]
+            let details = try await groupDetails(accountRef: accountRef, groupIdHex: groupIdHex)
+            return GroupConversationSnapshotFfi(
+                details: details, managementState: managementState ?? defaultGroupManagementState(for: details))
         }
         /// Mirrors MarmotKit 0.17: the invite commits every member MDK selects and reports each
         /// requested member's outcome. With nobody selected there is no commit and no summary.
@@ -879,10 +876,6 @@
             avatarBytes.removeAll { references.contains($0.reference) }
             return SendSummaryFfi(published: 1, messageIds: ["group-image-clear"])
         }
-        func downloadGroupBlossomImage(accountRef: String, groupIdHex: String) async throws -> Data {
-            downloadGroupImageCallCount += 1
-            return downloadedGroupImage
-        }
         func releaseGroupAvatarUpdateGate() {
             groupAvatarUpdateGate.release()
         }
@@ -1017,12 +1010,15 @@
         }
         func deleteGroupLocal(accountRef: String, groupIdHex: String) async throws -> Bool {
             deleteGroupLocalCallCount += 1
+            await groupMutationGate.passIfArmed()
             if deleteGroupLocalFailingIds.contains(groupIdHex) { throw FakeMarmotRuntimeError.unused }
             locallyDeletedGroupIds.append(groupIdHex)
             guard let index = groups.firstIndex(where: { $0.groupIdHex == groupIdHex }) else { return false }
             groups.remove(at: index)
             groupDetailsById[groupIdHex] = nil
             groupManagementStateById[groupIdHex] = nil
+            // MDK finishes a delete whose caller was cancelled; only the caller hears nothing of it.
+            try Task.checkCancellation()
             return true
         }
         func updateMessageRetention(accountRef: String, groupIdHex: String, disappearingMessageSecs: UInt64)
@@ -1035,22 +1031,16 @@
             lastRetentionSecs = disappearingMessageSecs
             return SendSummaryFfi(published: 1, messageIds: ["retention"])
         }
-        func secureDeleteExpired(accountRef: String, groupIdHex: String) async throws -> SecureDeleteExpiredResultFfi {
-            secureDeleteExpiredCallCount += 1
-            await secureDeleteExpiredGate.passIfArmed()
-            return SecureDeleteExpiredResultFfi(
-                prunedMessages: 0,
-                secretsDeleted: 0,
-                mediaCiphertextSha256: [],
-                erasurePending: false
-            )
-        }
         func sweepExpiredRetention(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepReportFfi {
-            sweepExpiredRetentionCallCount += 1
-            return retentionSweepReport
+            // Profiles are swept at the same time.
+            recordedStateLock.withLock {
+                _sweptRetentionAccountRefs.append(accountRef)
+                return _retentionSweepReports.removeValue(forKey: accountRef)
+            } ?? RetentionSweepReportFfi(groups: [])
         }
         func nextRetentionSweepDue(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepDueFfi {
-            nextRetentionSweepDueCallCount += 1
+            recordedStateLock.withLock { _nextRetentionSweepDueCallCount += 1 }
+            await nextRetentionSweepDueGate.passIfArmed()
             if let nextRetentionSweepDueError { throw nextRetentionSweepDueError }
             return nextRetentionSweepDueResult
         }
@@ -1064,9 +1054,6 @@
                 details.group.successorStatus = .dismissed
                 groupDetailsById[groupIdHex] = details
             }
-        }
-        func releaseSecureDeleteExpiredGate() {
-            secureDeleteExpiredGate.release()
         }
     }
 

@@ -17,6 +17,9 @@ struct DirectChatChooserSource {
     let conversations: @MainActor () -> (active: [ChatItem], archived: [ChatItem])
     /// Opens an existing chat, bringing an archived one back into the chat list first.
     let open: @MainActor (DirectChatChoice) async -> Void
+    /// Starts the direct chat with a person who has none here, or opens the one MarmotKit already
+    /// holds. Under the given account only: nothing happens if the active account has changed since.
+    let startFirst: @MainActor (NewChatRecipient, _ accountId: String?) async -> Void
     /// Creates a new direct chat with the person, even when one already exists, under the given
     /// account only: the chat is not created if the active account has changed since.
     let startNew: @MainActor (NewChatRecipient, _ accountId: String?) async -> Void
@@ -47,6 +50,9 @@ extension DirectChatChooserSource {
                 }
                 workspace.selectChat(choice.chat)
             },
+            startFirst: { [weak workspace] recipient, accountId in
+                await workspace?.startDirectChat(with: recipient, expectedAccountId: accountId)
+            },
             startNew: { [weak workspace] recipient, accountId in
                 await workspace?.startDirectChat(
                     with: recipient,
@@ -66,10 +72,10 @@ final class DirectChatChooserViewModel {
 
     /// Entry point for a person row: creates the first direct chat straight away, and asks only
     /// when there is already one to continue.
-    func choose(_ recipient: NewChatRecipient, from source: DirectChatChooserSource) async {
-        // The chooser acts for the account it was opened under. Start New runs in a task the
-        // view launches later, and an account switch in between must not create the chat under
-        // the account switched to.
+    func choose(_ recipient: NewChatRecipient, from source: DirectChatChooserSource) {
+        // Both outcomes act for the account the person was chosen under. Each creates its chat in
+        // a task that runs later, and an account switch in between must not create it under the
+        // account switched to.
         let accountId = source.activeAccountId()
         let conversations = source.conversations()
         let choices = DirectChatChoices.existing(
@@ -79,7 +85,7 @@ final class DirectChatChooserViewModel {
         )
         guard !choices.isEmpty else {
             presentation = nil
-            await source.startNew(recipient, accountId)
+            Task { await source.startFirst(recipient, accountId) }
             return
         }
         presentation = DirectChatChooserPresentation(

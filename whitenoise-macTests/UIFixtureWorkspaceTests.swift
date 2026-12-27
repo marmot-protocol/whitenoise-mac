@@ -45,7 +45,7 @@ struct UIFixtureWorkspaceTests: WorkspaceTestSupport {
             #expect(state.selectedChat?.id == "ui-fixture-heavy-chat")
             #expect(state.activeChats.count > 200)
             let messages = try #require(model.snapshot?.messages)
-            #expect(messages.count == WorkspaceState.timelineWindowLimit)
+            #expect(messages.count == 200)
             #expect(messages.contains { !$0.timeline.media.isEmpty })
             #expect(messages.contains { $0.references.reactions.totalCount > 0 })
         }
@@ -109,12 +109,12 @@ struct UIFixtureWorkspaceTests: WorkspaceTestSupport {
     @Test func heavyChatFixtureUsesThrowawayPreferencesAndLeavesStandardDefaultsUntouched() async throws {
         let standard = UserDefaults.standard
         let watchedKeys = [
-            WorkspaceState.activeAccountKey,
-            WorkspaceState.appearancePreferenceKey,
+            AppPreferencesStore.Key.activeAccount,
+            AppPreferencesStore.Key.appearancePreference,
             AppLanguage.storageKey,
-            WorkspaceState.notificationPreviewModeKey,
-            WorkspaceState.developerModeKey,
-            WorkspaceState.streamingDebugModeKey,
+            AppPreferencesStore.Key.notificationPreviewMode,
+            AppPreferencesStore.Key.developerMode,
+            AppPreferencesStore.Key.streamingDebugMode,
             "whitenoise.mac.restoreLastSelectedChat",
             "whitenoise.mac.lastSelectedChatByAccountIdHex",
             UserDefaultsQuickReactionStore.storageKey,
@@ -169,14 +169,14 @@ struct UIFixtureWorkspaceTests: WorkspaceTestSupport {
             await model.stickers?.loadInstalledIfNeeded()
 
             #expect(
-                fixtureDefaults.string(forKey: WorkspaceState.appearancePreferenceKey)
+                fixtureDefaults.string(forKey: AppPreferencesStore.Key.appearancePreference)
                     == AppearancePreference.light.rawValue)
             #expect(fixtureDefaults.string(forKey: AppLanguage.storageKey) == AppLanguage.german.rawValue)
             #expect(
-                fixtureDefaults.string(forKey: WorkspaceState.notificationPreviewModeKey)
+                fixtureDefaults.string(forKey: AppPreferencesStore.Key.notificationPreviewMode)
                     == NotificationPreviewMode.senderOnly.rawValue)
-            #expect(fixtureDefaults.bool(forKey: WorkspaceState.developerModeKey) == true)
-            #expect(fixtureDefaults.bool(forKey: WorkspaceState.streamingDebugModeKey) == true)
+            #expect(fixtureDefaults.bool(forKey: AppPreferencesStore.Key.developerMode) == true)
+            #expect(fixtureDefaults.bool(forKey: AppPreferencesStore.Key.streamingDebugMode) == true)
             #expect(fixtureDefaults.bool(forKey: "whitenoise.mac.restoreLastSelectedChat") == true)
             #expect(fixtureDefaults.stringArray(forKey: UserDefaultsQuickReactionStore.storageKey)?.first == "🎯")
             #expect(fixtureDefaults.bool(forKey: "whitenoise.mac.mediaDownloadAlwaysAsksWhereToSave") == true)

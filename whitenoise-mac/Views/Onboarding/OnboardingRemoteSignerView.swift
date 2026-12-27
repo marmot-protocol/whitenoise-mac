@@ -23,6 +23,7 @@ struct OnboardingRemoteSignerView: View {
             titleKey: "Remote Signer",
             showsWelcomeHero: true,
             isExternalBusy: workspace.isAuthenticating,
+            isOffline: workspace.isOffline,
             runtimeProvider: { await workspace.clientForAuthentication() },
             onExitFlow: { workspace.cancelRemoteSigner() },
             onApproveAndConnect: {
@@ -90,6 +91,8 @@ struct RemoteSignerFlowPane: View {
     let titleKey: String
     let showsWelcomeHero: Bool
     let isExternalBusy: Bool
+    /// Holds Continue and Approve back, but not Back or the link field.
+    var isOffline = false
     let runtimeProvider: @MainActor () async -> (any MarmotRuntime)?
     let onExitFlow: () -> Void
     let onApproveAndConnect: () -> Void
@@ -286,7 +289,7 @@ struct RemoteSignerFlowPane: View {
                 action: submitLink
             )
             .keyboardShortcut(.defaultAction)
-            .disabled(!isPreparingSession && (!model.draft.isSubmittable || isBusy))
+            .disabled(!isPreparingSession && (!model.draft.isSubmittable || isBusy || isOffline))
             .accessibilityIdentifier("onboarding.bunker-continue")
 
         case .reviewPermissions:
@@ -296,7 +299,7 @@ struct RemoteSignerFlowPane: View {
                 action: onApproveAndConnect
             )
             .keyboardShortcut(.defaultAction)
-            .disabled(isBusy)
+            .disabled(isBusy || isOffline)
             .accessibilityIdentifier("onboarding.bunker-approve")
 
         case .connecting:
@@ -330,7 +333,7 @@ struct RemoteSignerFlowPane: View {
     }
 
     private func submitLink() {
-        guard model.draft.isSubmittable, !isBusy else { return }
+        guard model.draft.isSubmittable, !isBusy, !isOffline else { return }
         isPreparingSession = true
         Task {
             await model.preparePermissionReview(runtimeProvider: runtimeProvider)

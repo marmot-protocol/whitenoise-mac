@@ -47,30 +47,9 @@ enum OnboardingLayout {
     /// two auth buttons; this is that gap.
     static let actionSpacing: CGFloat = 12
 
-    /// Between the mark and the actions below it, and from the actions to the bottom edge. The
-    /// prototype gets both from `Spacer()` plus `safeAreaPadding`; a window has no safe area to
-    /// pad against, so the pane names them.
-    static let edgePadding: CGFloat = 40
-
-    /// The most air there is between the mark and the column of actions under it.
-    ///
-    /// A ceiling rather than a fixed gap, because the pane still wants to breathe on a short
-    /// window and still wants its actions along the bottom edge. What it does not want is the
-    /// gap growing without limit: the scaffold puts a `Spacer` above the mark and another below
-    /// it, and two bare `Spacer`s split whatever is left over **evenly** — so on an 800pt-tall
-    /// window the mark and the buttons end up 260pt apart, with the mark marooned in the middle
-    /// of the pane and the actions stranded at the bottom. The prototype has the same even split
-    /// and gets away with it on a phone, where there is a third less height to give away.
-    ///
-    /// Capping the lower `Spacer` sends the slack upward instead, which pulls the mark down
-    /// toward the actions rather than pushing the actions up off the edge they belong on. 96 is
-    /// four times `actionSpacing`: far enough that the mark is not sitting on the buttons, close
-    /// enough that the two read as one group.
-    static let markToActionsMaximumSpacing: CGFloat = 96
-
     /// Between the welcome and sign-in heroes (mark, title, one line) and the column under them.
-    /// Fixed rather than breathing up to `markToActionsMaximumSpacing`: with a title under the mark
-    /// the hero and the actions are one stack, centred together in the window.
+    /// Fixed: with a title under the mark the hero and the actions are one stack, centred together
+    /// in the window.
     static let titledHeroToContentSpacing: CGFloat = 28
 
     /// The heading under a small mark (Sign In, the account-setup checklist). The welcome pane's
@@ -92,12 +71,8 @@ enum OnboardingLayout {
 
     /// Between the sign-up hero and the form under it.
     ///
-    /// Fixed, where the other two panes let this gap breathe up to `markToActionsMaximumSpacing`.
-    /// Their hero is the app's mark, which is a thing in its own right standing above two buttons;
-    /// this one is the face the form immediately under it is describing, and the avatar, the
-    /// `Add photo` pill and the notice that says where the photo ends up are one paragraph. Left
-    /// to the scaffold's default the pane's spare height opens this gap to around 78pt on an
-    /// ordinarily-sized window, which reads as the hero having come loose from the form.
+    /// Fixed: this hero is the face the form immediately under it is describing, and the avatar,
+    /// the `Add photo` pill and the notice that says where the photo ends up are one paragraph.
     ///
     /// 20, the setup profile step's gap under the same avatar, and the gap the privacy note keeps
     /// to the Name field below it, so the note sits evenly between the photo control and the form.
@@ -115,40 +90,11 @@ enum OnboardingLayout {
     /// where `whitenoise-ios`'s photo button is a full pill.
     static let signUpPhotoPillControlSize: ControlSize = .large
 
-    /// Between a field's label and the field itself. `WNInput`'s, restated under the name the
-    /// pane's own spacing reads it by — the error slot below the fields sits at this gap too.
-    static let fieldLabelSpacing: CGFloat = WNInputMetrics.labelSpacing
-
     /// Between one labelled field and the next.
     static let fieldSpacing: CGFloat = 16
 
     /// Between the sign-up pane's title block and the first field.
     static let titleToFieldsSpacing: CGFloat = 20
-
-    // The field metrics below belong to `WNInput`, which is what the pane's fields are, and are
-    // forwarded here rather than restated: this pane has to add a field's height to a sum — see
-    // `signUpAvatarSize` and the 620pt window it is measured against — and `OnboardingTests`
-    // reads them by these names. One source, two vocabularies.
-
-    /// `OnboardingKeyField`'s inset, so a name field and a key field line their text up.
-    static let fieldHorizontalPadding: CGFloat = WNInputMetrics.horizontalPadding
-    static let fieldVerticalPadding: CGFloat = WNInputMetrics.verticalPadding
-
-    /// A single-line field's height, the key field's included.
-    static let singleLineFieldHeight: CGFloat = WNInputMetrics.singleLineHeight
-
-    /// How tall a field with `lineLimit` lines of `medium14` draws, chrome included.
-    static func fieldHeight(forLineLimit lineLimit: Int) -> CGFloat {
-        WNInputMetrics.height(forLineLimit: lineLimit)
-    }
-
-    /// One line of `medium14`, rounded up.
-    static let multilineFieldLineHeight: CGFloat = WNInputMetrics.multilineLineHeight
-
-    /// The corner a multi-line field takes: the radius a `singleLineFieldHeight` capsule has, so
-    /// the two fields in the sign-up column share a corner without the taller one becoming a
-    /// lozenge. See `WNInput`.
-    static let multilineFieldCornerRadius: CGFloat = WNInputMetrics.multilineCornerRadius
 
     /// How many lines the About field shows before it scrolls. Three, the same as the prototype's
     /// `lineLimit(3...6)` floor — a bio is a sentence or two, and every extra line here is a line

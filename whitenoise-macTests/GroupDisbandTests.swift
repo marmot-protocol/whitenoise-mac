@@ -687,13 +687,13 @@ struct GroupDisbandTests {
         let scope = AccountScope(account: account, runtime: runtime, groupDisbandHooks: recorder.hooks())
         recorder.scope = scope
         let model = scope.disbandModel(groupIdHex: Self.groupIdHex)
-        #expect(!scope.isEndingAnyGroup)
+        #expect(scope.endingGroupIds.isEmpty)
 
         #expect(await model.endGroup(GroupDisbandState(managementState: state), advisory: nil))
 
         #expect(recorder.endingDuringDetailsReadBack == [Self.groupIdHex])
         #expect(recorder.endingDuringChatListReadBack == [Self.groupIdHex])
-        #expect(!scope.isEndingAnyGroup)
+        #expect(scope.endingGroupIds.isEmpty)
         #expect(!model.isEnding)
     }
 

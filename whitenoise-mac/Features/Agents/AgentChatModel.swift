@@ -18,10 +18,12 @@ final class AgentChatModel {
     private(set) var scrollRequest: TranscriptScrollRequest?
 
     @ObservationIgnored let ledger: AgentRequestLedger?
+    @ObservationIgnored private let answerDrafts: AgentAnswerDrafts
 
     init(groupIdHex: String, ledger: AgentRequestLedger?) {
         self.groupIdHex = groupIdHex
         self.ledger = ledger
+        answerDrafts = ledger?.answerDrafts ?? AgentAnswerDrafts()
     }
 
     var failure: String? { ledger?.failures[groupIdHex] }
@@ -56,7 +58,7 @@ final class AgentChatModel {
         memberCount: UInt64?,
         isDirect: Bool,
         localAccountIdHex: String = "",
-        canInterrupt: @escaping @MainActor (_ agentAccountIdHex: String) -> Bool = { _ in true },
+        uninterruptibleAgents: Set<String> = [],
         navigateToMessage: @escaping @MainActor (_ messageIdHex: String) -> Void = { _ in },
         insertCommand: @escaping @MainActor (_ commandName: String, _ agentAccountIdHex: String) -> Void = { _, _ in },
         copyText: @escaping @MainActor @Sendable (String) -> Void
@@ -69,12 +71,13 @@ final class AgentChatModel {
             canAnswerSecret: isDirect && memberCount == 2,
             isDirectChat: isDirect,
             localAccountIdHex: localAccountIdHex,
-            canInterrupt: canInterrupt,
+            uninterruptibleAgents: uninterruptibleAgents,
             send: { request in
                 guard let ledger else { return }
                 ledger.submit(request, groupIdHex: groupIdHex)
             },
             isSending: { request in ledger?.isInFlight(groupIdHex: groupIdHex, request: request) ?? false },
+            answerDrafts: answerDrafts,
             openThread: { [weak self] id in self?.openThread(id) },
             navigateToMessage: navigateToMessage,
             insertCommand: insertCommand,

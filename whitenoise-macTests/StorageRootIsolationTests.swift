@@ -151,16 +151,25 @@ struct StorageRootIsolationTests {
         )
     }
 
-    // MARK: - Outgoing attachment scratch
+    // MARK: - Plaintext scratch
 
-    @Test func theUploadScratchNeverResolvesIntoApplicationSupport() throws {
+    /// Every directory the app keeps plaintext in for its own use.
+    private static func scratchDirectories() throws -> [URL] {
+        try [
+            MediaPlaybackTempStore.directoryURL(), MediaPlaybackTempStore.voiceRecordingsDirectoryURL(),
+            OutgoingMediaMetadataTempStore.directoryURL(), PickedMediaFile.defaultDirectory(),
+            MediaUploadSourceFiles.defaultDirectory(),
+        ]
+    }
+
+    @Test func theScratchNeverResolvesIntoApplicationSupport() throws {
         let applicationSupport = try FileManager.default.url(
             for: .applicationSupportDirectory,
             in: .userDomainMask,
             appropriateFor: nil,
             create: false
         )
-        for resolved in [try PickedMediaFile.defaultDirectory(), try MediaUploadSourceFiles.defaultDirectory()] {
+        for resolved in try Self.scratchDirectories() {
             #expect(!resolved.path(percentEncoded: false).hasPrefix(applicationSupport.path(percentEncoded: false)))
             #expect(
                 resolved.path(percentEncoded: false)
@@ -169,18 +178,21 @@ struct StorageRootIsolationTests {
         }
     }
 
-    /// Every bootstrapping test runs the launch purge while other suites stage attachments in
-    /// parallel, so under a test run it must leave the scratch alone.
-    @Test func theLaunchPurgeLeavesTheTestScratchAlone() throws {
-        let directory = try MediaUploadSourceFiles.defaultDirectory()
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let staged = directory.appendingPathComponent(UUID().uuidString)
-        try Data("in flight".utf8).write(to: staged)
-        defer { try? FileManager.default.removeItem(at: staged) }
+    /// Every bootstrapping test runs the launch purge while other suites play and stage attachments
+    /// in parallel, so under a test run it must leave the scratch alone.
+    @Test func theLaunchPurgeLeavesTheTestScratchAlone() async throws {
+        let inFlight = try Self.scratchDirectories().map { directory in
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let file = directory.appendingPathComponent(UUID().uuidString)
+            try Data("in flight".utf8).write(to: file)
+            return file
+        }
+        defer { inFlight.forEach { try? FileManager.default.removeItem(at: $0) } }
 
-        MediaUploadScratch.purge()
+        let workspace = await WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: []) })
+        await workspace.bootstrap()
 
-        #expect(FileManager.default.fileExists(atPath: staged.path))
+        #expect(inFlight.filter { !FileManager.default.fileExists(atPath: $0.path) } == [])
     }
 
     @Test func purgingScratchDirectoriesRemovesThem() throws {
@@ -257,8 +269,8 @@ struct StorageRootIsolationTests {
     @MainActor
     @Test func aWorkspaceBuiltWithNoPreferencesGetsAnIsolatedStore() {
         let standard = UserDefaults.standard
-        let appearanceBefore = standard.object(forKey: WorkspaceState.appearancePreferenceKey) as? String
-        let previewBefore = standard.object(forKey: WorkspaceState.notificationPreviewModeKey) as? String
+        let appearanceBefore = standard.object(forKey: AppPreferencesStore.Key.appearancePreference) as? String
+        let previewBefore = standard.object(forKey: AppPreferencesStore.Key.notificationPreviewMode) as? String
 
         let first = WorkspaceState()
         let second = WorkspaceState()
@@ -273,8 +285,8 @@ struct StorageRootIsolationTests {
 
         #expect(second.appearancePreference == .system)
         #expect(second.notificationPreviewMode == .full)
-        #expect(standard.object(forKey: WorkspaceState.appearancePreferenceKey) as? String == appearanceBefore)
-        #expect(standard.object(forKey: WorkspaceState.notificationPreviewModeKey) as? String == previewBefore)
+        #expect(standard.object(forKey: AppPreferencesStore.Key.appearancePreference) as? String == appearanceBefore)
+        #expect(standard.object(forKey: AppPreferencesStore.Key.notificationPreviewMode) as? String == previewBefore)
     }
 
     @MainActor

@@ -27,19 +27,23 @@ final class GroupSafetyViewModel {
 
     @ObservationIgnored private let accountRef: String
     @ObservationIgnored private let runtime: any MarmotRuntime
+    /// Removes what the app kept of the group once MDK has deleted it.
+    @ObservationIgnored private let chatWasDeleted: @MainActor (_ groupIdHex: String) async -> Void
 
     init(
         accountRef: String,
         groupIdHex: String,
         runtime: any MarmotRuntime,
         historyNotices: HistoryNoticesViewModel? = nil,
-        moderation: ModerationReporter? = nil
+        moderation: ModerationReporter? = nil,
+        chatWasDeleted: @escaping @MainActor (_ groupIdHex: String) async -> Void = { _ in }
     ) {
         self.accountRef = accountRef
         self.groupIdHex = groupIdHex
         self.runtime = runtime
         self.historyNotices = historyNotices
         self.moderation = moderation
+        self.chatWasDeleted = chatWasDeleted
     }
 
     /// Which report and block actions `message`'s menu offers in this conversation.
@@ -205,6 +209,7 @@ final class GroupSafetyViewModel {
         defer { isModerating = false }
         do {
             let forgotten = try await runtime.forgetGroupLocal(accountRef: accountRef, groupIdHex: groupIdHex)
+            await chatWasDeleted(groupIdHex)
             error = nil
             return forgotten
         } catch {

@@ -7,7 +7,7 @@
 //  cache-TTL clock (`WorkspaceState.nowProvider`) drives this too.
 //
 //  Why a gate at all: `requestPeerProfileRefresh` is called from projection and
-//  render paths (timeline window applies, chat-row enrichment, reaction rows), so
+//  render paths (timeline window applies, chat lists, reaction rows), so
 //  without admission control a scrolling transcript would issue one relay round-trip
 //  per frame per sender. Android solves this the same way (`ProfileRefreshGate.kt`).
 //

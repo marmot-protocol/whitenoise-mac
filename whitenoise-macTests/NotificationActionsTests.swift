@@ -190,9 +190,26 @@ struct NotificationActionsTests {
         return info
     }
 
+    private static func makeDelivered(
+        _ identifier: String,
+        account: AccountSummaryFfi,
+        groupIdHex: String?
+    ) -> LocalNotificationRequest {
+        var userInfo = ["accountIdHex": account.accountIdHex]
+        userInfo["groupIdHex"] = groupIdHex
+        return LocalNotificationRequest(
+            identifier: identifier,
+            title: "Alice",
+            body: "Hello",
+            threadIdentifier: groupIdHex ?? identifier,
+            userInfo: userInfo
+        )
+    }
+
     private static func makeWorkspace(
         accounts: [AccountSummaryFfi] = [primaryAccount, secondaryAccount],
-        snapshot: ConversationWindowSnapshotFfi? = nil
+        snapshot: ConversationWindowSnapshotFfi? = nil,
+        chatIsOnScreen: Bool = false
     ) async -> (FakeMarmotRuntime, WorkspaceState, FakeLocalNotificationCenter, NotificationResponseRouter) {
         let resolvedSnapshot = snapshot ?? makeSnapshot()
         let runtime = FakeMarmotRuntime(accounts: accounts)
@@ -206,6 +223,8 @@ struct NotificationActionsTests {
         let center = FakeLocalNotificationCenter(status: .authorized)
         let workspace = WorkspaceState(
             localNotificationCenter: center,
+            appActivityProvider: { chatIsOnScreen },
+            conversationWindowVisibilityProvider: { chatIsOnScreen },
             clientFactory: { runtime }
         )
         let router = NotificationResponseRouter(workspace: workspace) { nil }
@@ -398,6 +417,145 @@ struct NotificationActionsTests {
         #expect(workspace.selection == .chat(Self.primaryGroupId))
         #expect(center.deliveredRequests.isEmpty)
         #expect(center.removedDeliveredIdentifiers.contains("notif-100"))
+    }
+
+    @Test(arguments: [false, true])
+    func markReadClearsTheChatsOtherNotificationsUnlessSomethingIsStillUnread(stillUnread: Bool) async {
+        let (runtime, _, center, _) = await Self.makeWorkspace()
+        runtime.unreadGroupIds = stillUnread ? [Self.secondaryGroupId] : []
+        center.seedDelivered(
+            Self.makeDelivered("earlier", account: Self.secondaryAccount, groupIdHex: Self.secondaryGroupId))
+
+        await center.simulateResponse(
+            LocalNotificationResponse(
+                notificationIdentifier: "notif-100",
+                action: .markRead,
+                userInfo: Self.makeUserInfo()
+            )
+        )
+
+        #expect(center.deliveredRequests.map(\.identifier) == (stillUnread ? ["earlier"] : []))
+    }
+
+    @Test func markReadInAReplacedChatClearsTheNotificationsOfBothChats() async {
+        let (runtime, _, center, _) = await Self.makeWorkspace()
+        runtime.reinitSuccessorIds = [Self.secondaryGroupId: Self.primaryGroupId]
+        center.seedDelivered(
+            Self.makeDelivered("replaced", account: Self.secondaryAccount, groupIdHex: Self.secondaryGroupId))
+        center.seedDelivered(
+            Self.makeDelivered("successor", account: Self.secondaryAccount, groupIdHex: Self.primaryGroupId))
+
+        await center.simulateResponse(
+            LocalNotificationResponse(
+                notificationIdentifier: "notif-100",
+                action: .markRead,
+                userInfo: Self.makeUserInfo()
+            )
+        )
+
+        #expect(center.deliveredRequests.isEmpty)
+    }
+
+    @Test func readingTheOpenChatClearsItsNotificationsAndNoOthers() async throws {
+        let (runtime, workspace, center, _) = await Self.makeWorkspace(chatIsOnScreen: true)
+        for delivered in [
+            Self.makeDelivered("this-chat", account: Self.primaryAccount, groupIdHex: Self.primaryGroupId),
+            Self.makeDelivered("other-chat", account: Self.primaryAccount, groupIdHex: Self.secondaryGroupId),
+            Self.makeDelivered("other-profile", account: Self.secondaryAccount, groupIdHex: Self.primaryGroupId),
+            Self.makeDelivered("device-alert", account: Self.primaryAccount, groupIdHex: nil),
+        ] {
+            center.seedDelivered(delivered)
+        }
+        workspace.transcript.replace(with: [
+            MessageItem(
+                id: Self.targetMessageId,
+                groupIdHex: Self.primaryGroupId,
+                senderName: "Alice",
+                body: "Hello",
+                sentAt: Date(timeIntervalSince1970: 1_700_000_100),
+                isOutgoing: false
+            )
+        ])
+        let account = try #require(workspace.activeAccount)
+
+        await workspace.markLatestVisibleMessageRead(
+            groupIdHex: Self.primaryGroupId, account: account, client: runtime)
+
+        #expect(center.deliveredRequests.map(\.identifier) == ["other-chat", "other-profile", "device-alert"])
+    }
+
+    /// A preview would go on showing what was said in the chat. Its profile need not be the open one.
+    @Test func deletingAChatClearsItsNotificationsAndNoOthers() async throws {
+        let (_, workspace, center, _) = await Self.makeWorkspace()
+        for delivered in [
+            Self.makeDelivered("this-chat", account: Self.secondaryAccount, groupIdHex: Self.secondaryGroupId),
+            Self.makeDelivered("other-chat", account: Self.secondaryAccount, groupIdHex: Self.primaryGroupId),
+            Self.makeDelivered("other-profile", account: Self.primaryAccount, groupIdHex: Self.secondaryGroupId),
+        ] {
+            center.seedDelivered(delivered)
+        }
+        let account = try #require(
+            workspace.accounts.first { $0.accountIdHex == Self.secondaryAccount.accountIdHex })
+
+        await ChatDeletion.cleanUp(after: Self.secondaryGroupId, accountId: account.id, in: workspace)
+
+        #expect(center.deliveredRequests.map(\.identifier) == ["other-chat", "other-profile"])
+    }
+
+    /// Also one that came in while MarmotKit was still removing it.
+    @Test(arguments: [false, true])
+    func deletingAProfileClearsItsNotificationsAndNoOthers(signedOutBefore: Bool) async throws {
+        var deleted = Self.secondaryAccount
+        deleted.signedOut = signedOutBefore
+        let (runtime, workspace, center, _) = await Self.makeWorkspace(accounts: [Self.primaryAccount, deleted])
+        center.seedDelivered(
+            Self.makeDelivered("this-profile", account: Self.secondaryAccount, groupIdHex: Self.secondaryGroupId))
+        center.seedDelivered(
+            Self.makeDelivered("other-profile", account: Self.primaryAccount, groupIdHex: Self.secondaryGroupId))
+        runtime.onRemoveAccountMidFlight = { _ in
+            await center.seedDelivered(
+                Self.makeDelivered("during-the-removal", account: Self.secondaryAccount, groupIdHex: nil))
+        }
+        let account = try #require(
+            workspace.accounts.first { $0.accountIdHex == Self.secondaryAccount.accountIdHex })
+
+        await workspace.removeAccount(account)
+
+        #expect(center.deliveredRequests.map(\.identifier) == ["other-profile"])
+    }
+
+    /// Also one of a profile that is no longer listed, and also when some files could not be deleted.
+    @Test(arguments: [false, true])
+    func deletingAllDataClearsEveryNotification(someFilesStay: Bool) async {
+        let (runtime, workspace, center, _) = await Self.makeWorkspace(accounts: [Self.primaryAccount])
+        center.seedDelivered(
+            Self.makeDelivered("open-profile", account: Self.primaryAccount, groupIdHex: Self.primaryGroupId))
+        center.seedDelivered(
+            Self.makeDelivered("deleted-before", account: Self.secondaryAccount, groupIdHex: Self.secondaryGroupId))
+        if someFilesStay {
+            runtime.deleteAllLocalDataError = MarmotLocalDataDeletionError.runtimeInvalidated(
+                underlying: FakeMarmotRuntimeError.unused)
+        }
+
+        await workspace.deleteAllData()
+
+        #expect(center.deliveredRequests.isEmpty)
+    }
+
+    /// The profile and its chats are still there then.
+    @Test func aDeletionThatFailsKeepsTheNotifications() async throws {
+        let (runtime, workspace, center, _) = await Self.makeWorkspace()
+        center.seedDelivered(
+            Self.makeDelivered("kept", account: Self.secondaryAccount, groupIdHex: Self.secondaryGroupId))
+        runtime.removeAccountError = FakeMarmotRuntimeError.unused
+        runtime.deleteAllLocalDataError = FakeMarmotRuntimeError.unused
+        let account = try #require(
+            workspace.accounts.first { $0.accountIdHex == Self.secondaryAccount.accountIdHex })
+
+        await workspace.removeAccount(account)
+        await workspace.deleteAllData()
+
+        #expect(center.deliveredRequests.map(\.identifier) == ["kept"])
     }
 
     @Test func replySendsToExactInactiveAccountMarksReadAndKeepsOpenTapWorking() async {

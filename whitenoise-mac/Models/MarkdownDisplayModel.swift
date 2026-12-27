@@ -45,10 +45,9 @@ nonisolated struct MarkdownDisplayDocument: Sendable {
     /// children in one bubble.
     static let maxDisplayNodes = 256
 
-    /// Direct construction from an already-rendered block tree. Used only by the in-place mention
-    /// relabel (`MarkdownMentionRelabeling`), which rewrites runs of an existing document rather
-    /// than re-deriving one from the AST — there is no budget or depth to re-apply, both having
-    /// been enforced when this document was first built.
+    /// Direct construction from an already-rendered block tree: a long message's excerpt, or a
+    /// document whose timestamps were written again. There is no budget or depth to re-apply, both
+    /// having been enforced when the document was first built.
     init(blocks: [MarkdownDisplayBlockNode], truncated: Bool, timestamps: MarkdownTimestampContent = .none) {
         self.blocks = blocks
         self.truncated = truncated

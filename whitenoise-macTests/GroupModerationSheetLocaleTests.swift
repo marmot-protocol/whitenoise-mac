@@ -17,7 +17,7 @@ struct GroupModerationSheetLocaleTests {
         await model.load(canModerate: true)
 
         let host = HostedViewWindow(
-            Form { GroupModerationSection(model: model) }
+            Form { GroupModerationSection(model: model, memberName: { $0 }) }
                 .formStyle(.grouped)
                 .environment(\.locale, german),
             size: CGSize(width: 520, height: 200))

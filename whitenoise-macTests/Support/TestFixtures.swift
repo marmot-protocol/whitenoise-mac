@@ -203,13 +203,6 @@ struct StubNIP05Resolver: NIP05Resolving {
     }
 }
 
-struct MediaResolutionFixture {
-    let message: MessageItem
-    let attachment: MessageMediaAttachment
-    let plaintext: Data
-    let expectedSourceEpoch: UInt64
-}
-
 // Models the runtime's authoritative, bounded, materialized timeline window: a sliding
 // [lo, hi) window over the full ordered message set, capped at `windowCap`, extended by
 // `paginateBackwards`/`paginateForwards` and mutated by live `next()` updates. Mirrors the
@@ -301,16 +294,23 @@ final class FakeLocalNotificationCenter: LocalNotificationCenter {
         deliveredRequests.append(notification)
     }
 
-    func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async {
+    func removeNotifications(
+        forAccountIdHexes accountIdHexes: Set<String>, groupIdHexes: Set<String>?, includingIdentifiers: [String]
+    ) async {
         removedExplicitIdentifiers.append(contentsOf: includingIdentifiers)
         let matching = Set(
             MacLocalNotificationCenter.notificationIdentifiers(
                 matchingAccountIdHexes: accountIdHexes,
+                groupIdHexes: groupIdHexes,
                 in: deliveredRequests.map { ($0.identifier, $0.userInfo) },
                 includingIdentifiers: includingIdentifiers
             )
         )
         deliveredRequests.removeAll { matching.contains($0.identifier) }
+    }
+
+    func removeAllNotifications() {
+        deliveredRequests = []
     }
 
     func removeDeliveredNotifications(withIdentifiers identifiers: [String]) async {
@@ -379,7 +379,11 @@ final class GatedLocalNotificationCenter: LocalNotificationCenter {
 
     func post(_ notification: LocalNotificationRequest) async throws {}
 
-    func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async {}
+    func removeNotifications(
+        forAccountIdHexes accountIdHexes: Set<String>, groupIdHexes: Set<String>?, includingIdentifiers: [String]
+    ) async {}
+
+    func removeAllNotifications() {}
 
     func removeDeliveredNotifications(withIdentifiers identifiers: [String]) async {}
 
@@ -539,46 +543,6 @@ func chatListOrderingTestItem(
     )
 }
 
-/// An unanswered invitation as the chat list holds it: no last message, no unread count, and — by
-/// default — a membership that has not ended, which is what makes it worth a badge.
-func pendingInviteChatItem(
-    id: String,
-    selfMembership: ChatSelfMembership = .member
-) -> ChatItem {
-    chatListOrderingTestItem(
-        id: id,
-        title: "Invite \(id)",
-        preview: "",
-        updatedAt: 1_700_000_000,
-        unreadCount: 0,
-        pendingConfirmation: true,
-        selfMembership: selfMembership
-    )
-}
-
-func performanceChatItems(count: Int) -> [ChatItem] {
-    (0..<count).map { index in
-        let id = "perf-chat-\(index)"
-        let preview = index.isMultiple(of: 100) ? "launch planning \(index)" : "ordinary preview \(index)"
-        let updatedAt = Date(timeIntervalSince1970: Double(2_000_000_000 - index))
-        let unreadCount = index % 5
-        let unreadMentionCount = index % 2
-        return ChatItem(
-            id: id,
-            title: "Performance Chat \(index)",
-            subtitle: "npub\(index)",
-            preview: preview,
-            updatedAt: updatedAt,
-            avatarSeed: id,
-            pictureURL: nil,
-            unreadCount: unreadCount,
-            unreadMentionCount: unreadMentionCount,
-            isDirect: index.isMultiple(of: 3),
-            pendingConfirmation: false
-        )
-    }
-}
-
 @MainActor
 func waitFor(attempts: Int = 100, _ predicate: @MainActor () -> Bool) async -> Bool {
     for _ in 0..<attempts {
@@ -601,35 +565,73 @@ func notificationSettings(
     )
 }
 
-/// Serves a fixed body for NIP-05 well-known lookups, optionally advertising Content-Length so
-/// tests can drive either the cheap pre-check or the streaming byte cap.
+/// Answers the NIP-05 well-known lookups of one domain with a fixed body and whatever
+/// Content-Length the test wants announced, so tests can drive either the cheap pre-check or the
+/// streaming byte cap.
+///
+/// The system creates the protocol's objects, so the answers can only be shared by the whole
+/// process. Tests run in parallel: each one answers for a domain of its own.
 final class NIP05URLProtocolStub: URLProtocol {
-    private static let lock = NSLock()
-    private static var body = Data()
-    private static var sendContentLength = true
+    private struct Answer {
+        let body: Data
+        let contentLength: Int?
+        let chunkSize: Int?
+        let redirectTo: URL?
+    }
 
-    static func configure(body: Data, sendContentLength: Bool) {
-        lock.lock()
-        self.body = body
-        self.sendContentLength = sendContentLength
-        lock.unlock()
+    private static let lock = NSLock()
+    private static var answers: [String: Answer] = [:]
+
+    static func resolver(
+        answering domain: String,
+        body: Data,
+        contentLength: Int?,
+        chunkSize: Int? = nil,
+        redirectTo: URL? = nil,
+        delegate: URLSessionDelegate? = nil
+    ) -> NIP05Resolver {
+        lock.withLock {
+            answers[domain] = Answer(
+                body: body,
+                contentLength: contentLength,
+                chunkSize: chunkSize,
+                redirectTo: redirectTo
+            )
+        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [NIP05URLProtocolStub.self]
+        return NIP05Resolver(session: URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil))
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        Self.lock.lock()
-        let data = Self.body
-        let withLength = Self.sendContentLength
-        Self.lock.unlock()
-
-        let headers = withLength ? ["Content-Length": "\(data.count)"] : [:]
-        let response = HTTPURLResponse(
-            url: request.url!, statusCode: 200, httpVersion: nil, headerFields: headers
-        )!
+        guard let url = request.url, let domain = url.host(), let answer = Self.lock.withLock({ Self.answers[domain] })
+        else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost))
+            return
+        }
+        if let redirectTo = answer.redirectTo {
+            let redirectResponse = HTTPURLResponse(
+                url: url, statusCode: 302, httpVersion: nil, headerFields: ["Location": redirectTo.absoluteString]
+            )!
+            client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: redirectTo), redirectResponse: redirectResponse)
+            return
+        }
+        let headers = answer.contentLength.map { ["Content-Length": "\($0)"] } ?? [:]
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: data)
+        if let chunkSize = answer.chunkSize, chunkSize > 0 {
+            var offset = answer.body.startIndex
+            while offset < answer.body.endIndex {
+                let end = min(offset + chunkSize, answer.body.endIndex)
+                client?.urlProtocol(self, didLoad: answer.body[offset..<end])
+                offset = end
+            }
+        } else {
+            client?.urlProtocol(self, didLoad: answer.body)
+        }
         client?.urlProtocolDidFinishLoading(self)
     }
 
@@ -904,47 +906,6 @@ func mediaAttachmentReference(
     )
 }
 
-func mediaJson(for reference: MediaAttachmentReferenceFfi) -> String {
-    let tag = mediaIMetaTag(for: reference).values
-    return mediaJSONString(fromJSONObject: ["imeta": [tag]])
-}
-
-func mediaJson(for reference: MediaAttachmentReferenceFfi, appendingIMetaField field: String) -> String {
-    var tag = mediaIMetaTag(for: reference).values
-    tag.append(field)
-    return mediaJSONString(fromJSONObject: ["imeta": [tag]])
-}
-
-func mediaJson(for reference: MediaAttachmentReferenceFfi, sourceEpochKey key: String) -> String {
-    let tag = mediaIMetaTag(for: reference).values
-    return mediaJSONString(fromJSONObject: ["imeta": [tag], key: NSNumber(value: reference.sourceEpoch)])
-}
-
-func mediaJson(
-    for reference: MediaAttachmentReferenceFfi,
-    sourceEpochKey key: String,
-    rawSourceEpoch: NSNumber
-) -> String {
-    let tag = mediaIMetaTag(for: reference).values
-    return mediaJSONString(fromJSONObject: ["imeta": [tag], key: rawSourceEpoch])
-}
-
-func mediaJson(for reference: MediaAttachmentReferenceFfi, mediaObjectDepth depth: Int) -> String {
-    var object: [String: Any] = ["imeta": [mediaIMetaTag(for: reference).values]]
-    for _ in 0..<depth {
-        object = ["media": object]
-    }
-    return mediaJSONString(fromJSONObject: object)
-}
-
-func mediaJson(for reference: MediaAttachmentReferenceFfi, arrayDepth depth: Int) -> String {
-    var object: Any = ["imeta": [mediaIMetaTag(for: reference).values]]
-    for _ in 0..<depth {
-        object = [object]
-    }
-    return mediaJSONString(fromJSONObject: object)
-}
-
 func timelinePayloadJSONWithNesting(inner: [String: Any], objectDepth depth: Int) -> String {
     var object: Any = inner
     for _ in 0..<depth {
@@ -953,49 +914,9 @@ func timelinePayloadJSONWithNesting(inner: [String: Any], objectDepth depth: Int
     return mediaJSONString(fromJSONObject: object)
 }
 
-func mediaJsonWithIMetaAndFlatKeys(for reference: MediaAttachmentReferenceFfi) -> String {
-    let object: [String: Any] = [
-        "imeta": [mediaIMetaTag(for: reference).values],
-        "ciphertext_sha256": reference.ciphertextSha256,
-        "plaintext_sha256": reference.plaintextSha256,
-        "nonce": reference.nonceHex,
-        "file_name": reference.fileName,
-        "media_type": reference.mediaType,
-        "version": mediaVersionJSONString(reference.version),
-    ]
-    return mediaJSONString(fromJSONObject: object)
-}
-
 func mediaJSONString(fromJSONObject object: Any) -> String {
     let data = try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
     return String(data: data, encoding: .utf8)!
-}
-
-func mediaVersionJSONString(_ version: EncryptedMediaVersionFfi) -> String {
-    switch version {
-    case .v1:
-        "v1"
-    case .v2:
-        "v2"
-    }
-}
-
-func mediaIMetaTag(for reference: MediaAttachmentReferenceFfi) -> MessageTagFfi {
-    var values = ["imeta"]
-    values.append(contentsOf: reference.locators.map { "locator \($0.kind) \($0.value)" })
-    values.append("ciphertext_sha256 \(reference.ciphertextSha256)")
-    values.append("plaintext_sha256 \(reference.plaintextSha256)")
-    values.append("nonce \(reference.nonceHex)")
-    values.append("filename \(reference.fileName)")
-    values.append("m \(reference.mediaType)")
-    values.append("v \(mediaVersionJSONString(reference.version))")
-    if let dim = reference.dim {
-        values.append("dim \(dim)")
-    }
-    if let thumbhash = reference.thumbhash {
-        values.append("thumbhash \(thumbhash)")
-    }
-    return MessageTagFfi(values: values)
 }
 
 func performanceMessageItems(count: Int, groupIdHex: String = "perf-group") -> [MessageItem] {
@@ -1233,22 +1154,6 @@ func firstParagraph(in blocks: [MarkdownDisplayBlockNode]) -> AttributedString? 
     return nil
 }
 
-/// A nickname store rooted in a directory of this test's own.
-///
-/// `bootstrap()` creates a real `ContactNicknameFileStore` under the Marmot storage root when none
-/// is injected, and the fake runtime's root is a fixed path shared by every test — so a test that
-/// writes a nickname and does not inject a store persists it for whatever runs next, which then
-/// reads it back through `loadContactNicknames()`. That is invisible until the suite happens to
-/// order a nickname-writing test ahead of one asserting a published name (it broke
-/// `steadyStatePeerProfileRefreshMakesNoRequestsAcrossWindowsAndDeltas`, which expected
-/// "Alice Cooper" and got "Mum"). Injecting a per-test directory makes the test hermetic in both
-/// directions rather than relying on it to clear up after itself.
-func isolatedContactNicknameStore() -> (store: ContactNicknameFileStore, directoryURL: URL) {
-    let directory = FileManager.default.temporaryDirectory
-        .appendingPathComponent("whitenoise-nicknames-\(UUID().uuidString)", isDirectory: true)
-    return (ContactNicknameFileStore(directoryURL: directory), directory)
-}
-
 /// A directory of this test's own for attachment downloads, so nothing is written into the
 /// running user's Downloads folder and no two tests can collide over a file name.
 /// Every name in `directory`, hidden ones included — a staging file left behind is hidden, and a
@@ -1355,7 +1260,8 @@ final class FakeMediaDownloadDestination: MediaDownloadDestinationStoring {
 func mediaDownloadFixture(
     attachments: [(fileName: String, mediaType: String, data: Data, isAvailable: Bool)],
     body: String = "",
-    destination: FakeMediaDownloadDestination
+    destination: FakeMediaDownloadDestination,
+    otherAccounts: [AccountSummaryFfi] = []
 ) async -> (state: WorkspaceState, message: MessageItem, runtime: FakeMarmotRuntime) {
     let account = AccountSummaryFfi(
         label: "Desktop Account",
@@ -1366,21 +1272,14 @@ func mediaDownloadFixture(
         running: false,
         unlinked: false
     )
-    let runtime = FakeMarmotRuntime(accounts: [account])
+    let runtime = FakeMarmotRuntime(accounts: [account] + otherAccounts)
     runtime.installGroup(messageGroup())
 
     var messageAttachments: [MessageMediaAttachment] = []
     for (index, attachment) in attachments.enumerated() {
         let ciphertextSha256 = String(repeating: "a", count: 63) + "\(index)"
         let plaintextSha256 = String(repeating: "b", count: 63) + "\(index)"
-        let timelineReference = mediaAttachmentReference(
-            sourceEpoch: 0,
-            mediaType: attachment.mediaType,
-            fileName: attachment.fileName,
-            ciphertextSha256: ciphertextSha256,
-            plaintextSha256: plaintextSha256
-        )
-        let fullReference = mediaAttachmentReference(
+        let reference = mediaAttachmentReference(
             sourceEpoch: 7,
             mediaType: attachment.mediaType,
             fileName: attachment.fileName,
@@ -1388,19 +1287,8 @@ func mediaDownloadFixture(
             plaintextSha256: plaintextSha256
         )
         if attachment.isAvailable {
-            runtime.installMediaRecord(
-                MediaRecordFfi(
-                    messageIdHex: "media-message",
-                    attachmentIndex: UInt32(index),
-                    direction: "inbound",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    reference: fullReference,
-                    caption: nil,
-                    recordedAt: 1_700_000_000,
-                    receivedAt: 1_700_000_000
-                ),
-                download: MediaDownloadResultFfi(
+            runtime.installMediaDownload(
+                MediaDownloadResultFfi(
                     plaintext: attachment.data,
                     fileName: attachment.fileName,
                     mediaType: attachment.mediaType,
@@ -1409,13 +1297,12 @@ func mediaDownloadFixture(
                         mediaType: attachment.mediaType,
                         fileName: attachment.fileName
                     )
-                )
-            )
+                ), for: reference)
         }
         messageAttachments.append(
             MessageMediaAttachment(
                 id: "media-message#\(index)#\(plaintextSha256)",
-                reference: timelineReference
+                reference: reference
             )
         )
     }
@@ -1436,6 +1323,6 @@ func mediaDownloadFixture(
         isOutgoing: false,
         mediaAttachments: messageAttachments
     )
-    state.replaceMessages([message], groupIdHex: "group")
+    state.transcript.replace(with: [message])
     return (state, message, runtime)
 }

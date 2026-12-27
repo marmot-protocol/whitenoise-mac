@@ -84,14 +84,14 @@ private struct RetainedSharedMediaStrip: View {
 extension View {
     /// Keeps the retained-asset map in step with the transfer projection while the view is up,
     /// and stops the transfer subscription once the last mounted media surface disappears.
-    func retainedAttachmentTransferObservation(_ model: AttachmentViewModel) -> some View {
+    func retainedAttachmentTransferObservation(_ model: any RetainedAttachmentProviding) -> some View {
         modifier(RetainedAttachmentTransferObservationModifier(model: model))
     }
 }
 
 private struct RetainedAttachmentTransferObservationModifier: ViewModifier {
-    let model: AttachmentViewModel
-    @State private var observedModel: AttachmentViewModel?
+    let model: any RetainedAttachmentProviding
+    @State private var observedModel: (any RetainedAttachmentProviding)?
     @State private var observationToken: UUID?
 
     func body(content: Content) -> some View {
@@ -108,7 +108,7 @@ private struct RetainedAttachmentTransferObservationModifier: ViewModifier {
             }
     }
 
-    private func attach(to target: AttachmentViewModel) {
+    private func attach(to target: any RetainedAttachmentProviding) {
         if observedModel === target, observationToken != nil { return }
         detach()
         observedModel = target
@@ -187,14 +187,21 @@ struct RetainedSharedMediaErrorRow: View {
 
 struct RetainedFileList: View {
     let items: [RetainedAttachmentItem]
-    let model: AttachmentViewModel
+    let model: any RetainedAttachmentProviding
+    var chatTitle: ((RetainedAttachmentItem) -> String?)? = nil
+    var onShowInChat: ((RetainedAttachmentItem) -> Void)? = nil
 
     var body: some View {
         if items.isEmpty {
             RetainedSharedMediaEmptyRow(title: L10n.string("No files"), systemImage: "doc")
         } else {
             ForEach(items) { item in
-                RetainedFileRow(item: item, model: model)
+                RetainedFileRow(
+                    item: item,
+                    model: model,
+                    chatName: chatTitle?(item),
+                    onShowInChat: onShowInChat
+                )
             }
         }
     }
@@ -222,10 +229,14 @@ struct RetainedMediaTile: View {
     @Environment(\.displayScale) private var displayScale
     /// Chat info's strip while a profile is pushed over it: mounted, but off screen.
     @Environment(\.isCoveredByPushedProfile) private var isCovered
+    @Environment(\.mediaAutoDownloadPolicy) private var autoDownloadPolicy
     let item: RetainedAttachmentItem
-    let model: AttachmentViewModel
+    let model: any RetainedAttachmentProviding
     var sideLength: CGFloat?
     var cornerRadius: CGFloat = 4
+    var isSelected = false
+    var loader: RemoteImageLoader = .shared
+    var onShowInChat: ((RetainedAttachmentItem) -> Void)? = nil
     /// Hands the tile to the full-pane viewer, which downloads it if the tile could not.
     let onOpen: (RetainedAttachmentItem) -> Void
     private struct LoadedPreview {
@@ -240,7 +251,9 @@ struct RetainedMediaTile: View {
     private static let gridPointSize: CGFloat = 320
 
     var body: some View {
-        let visiblePreview = preview.flatMap { $0.reference == localAsset?.reference ? $0.image : nil }
+        let visiblePreview =
+            autoDownloadPolicy.isLockdownModeEnabled
+            ? nil : preview.flatMap { $0.reference == localAsset?.reference ? $0.image : nil }
         Button {
             if item.reference != nil { onOpen(item) }
         } label: {
@@ -263,14 +276,25 @@ struct RetainedMediaTile: View {
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .overlay {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .strokeBorder(WNColor.fillPrimary, lineWidth: 2)
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(item.reference?.fileName ?? L10n.string("Attachment"))
-        // Nothing is fetched or decoded for a strip a pushed profile covers; uncovering it runs
-        // this again, as reappearing would.
-        .task(id: isCovered ? nil : localAssetState) {
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        // Nothing is fetched or decoded for a strip a pushed profile covers or while macOS Lockdown
+        // Mode is active; uncovering or leaving Lockdown Mode runs this again.
+        .task(id: previewLoadTaskKey) {
             guard !isCovered else { return }
+            if autoDownloadPolicy.isLockdownModeEnabled {
+                preview = nil
+                return
+            }
             switch localAssetState {
             case .unknown:
                 return
@@ -282,7 +306,12 @@ struct RetainedMediaTile: View {
             }
         }
         .contextMenu {
-            RetainedAttachmentControlMenu(model: model, status: transferStatus)
+            RetainedAttachmentControlMenu(
+                item: item,
+                model: model,
+                status: transferStatus,
+                onShowInChat: onShowInChat
+            )
         }
         .retainedAttachmentErrorAlert($actionError)
     }
@@ -295,37 +324,63 @@ struct RetainedMediaTile: View {
         case retained(String)
     }
 
+    private struct PreviewLoadTaskKey: Hashable {
+        let isLockdownModeEnabled: Bool
+        let assetState: LocalAssetState
+    }
+
+    private var previewLoadTaskKey: PreviewLoadTaskKey? {
+        guard !isCovered else { return nil }
+        return PreviewLoadTaskKey(
+            isLockdownModeEnabled: autoDownloadPolicy.isLockdownModeEnabled,
+            assetState: localAssetState
+        )
+    }
+
     private var localAssetState: LocalAssetState {
         guard let asset = localAsset else { return .unknown }
         return asset.reference.map(LocalAssetState.retained) ?? .absent
     }
 
     private var localAsset: AttachmentLocalAssetFfi? {
-        item.target.flatMap { model.localAssetsByTarget[$0] }
+        model.localAsset(for: item)
     }
 
     private var transferStatus: AttachmentTransferStatusFfi? {
-        item.target.flatMap { model.transfersByTarget[$0] }
+        model.transferStatus(for: item)
     }
 
     /// Bubbles fetch what scrolls into view without a click; this is the same request, routed
     /// through the core's policy fence. A refusal leaves the download glyph for an explicit tap.
     private func requestAutomatically() async {
-        guard let target = item.target, item.rejection == nil else { return }
-        guard let result = try? await model.requestAutomatically(target) else { return }
+        guard !autoDownloadPolicy.isLockdownModeEnabled, item.target != nil, item.rejection == nil else { return }
+        guard let result = try? await model.requestAutomatically(for: item) else { return }
         try? Task.checkCancellation()
+        guard !autoDownloadPolicy.isLockdownModeEnabled else { return }
         if result.status.state == .ready {
             await model.refreshLocalAssets()
         }
     }
 
     private func loadPreviewIfAvailable() async {
+        guard !autoDownloadPolicy.isLockdownModeEnabled else {
+            preview = nil
+            return
+        }
         guard let asset = localAsset, let retainedReference = asset.reference, let reference = item.reference
         else {
             preview = nil
             return
         }
         guard preview?.reference != retainedReference else { return }
+        let payloadID = "retained:\(retainedReference)"
+        let maxPixelSize = (sideLength ?? Self.gridPointSize) * max(1, displayScale) * 1.5
+        // A tile is built anew each time it scrolls into view. While its picture is still decoded,
+        // the file is not read from MDK again.
+        if let decoded = loader.decodedImage(forLocalImageID: payloadID, maxPixelSize: maxPixelSize) {
+            preview = LoadedPreview(reference: retainedReference, image: Image(nsImage: decoded.nsImage))
+            return
+        }
         preview = nil
         do {
             let bytes = try await model.readRetainedAsset(
@@ -333,20 +388,28 @@ struct RetainedMediaTile: View {
                 byteCount: asset.byteCount
             )
             try Task.checkCancellation()
-            let loadedPayload = DownloadedMediaPayload(
-                id: "retained:\(retainedReference)",
-                data: bytes
-            )
-            let maxPixelSize = (sideLength ?? Self.gridPointSize) * max(1, displayScale) * 1.5
+            guard !autoDownloadPolicy.isLockdownModeEnabled else {
+                preview = nil
+                return
+            }
+            let loadedPayload = DownloadedMediaPayload(id: payloadID, data: bytes)
             switch item.category {
             case .image:
-                let decoded = await RemoteImageLoader.shared.image(for: loadedPayload, maxPixelSize: maxPixelSize)
+                let decoded = await loader.image(for: loadedPayload, maxPixelSize: maxPixelSize)
                 try Task.checkCancellation()
+                guard !autoDownloadPolicy.isLockdownModeEnabled else {
+                    preview = nil
+                    return
+                }
                 preview = decoded.map { LoadedPreview(reference: retainedReference, image: Image(nsImage: $0.nsImage)) }
             case .video:
                 let poster = await videoPoster(
                     payload: loadedPayload, reference: reference, maxPixelSize: maxPixelSize)
                 try Task.checkCancellation()
+                guard !autoDownloadPolicy.isLockdownModeEnabled else {
+                    preview = nil
+                    return
+                }
                 preview = poster.map { LoadedPreview(reference: retainedReference, image: Image(nsImage: $0)) }
             default:
                 return
@@ -358,9 +421,9 @@ struct RetainedMediaTile: View {
         }
     }
 
-    private func playbackFileURL(
-        payload: DownloadedMediaPayload, reference: MediaAttachmentReferenceFfi
-    ) async -> URL? {
+    private func videoPoster(
+        payload: DownloadedMediaPayload, reference: MediaAttachmentReferenceFfi, maxPixelSize: CGFloat
+    ) async -> NSImage? {
         let attachment = MessageMediaAttachment(id: item.id, reference: reference)
         let download = MessageMediaDownload(
             payload: payload,
@@ -368,28 +431,43 @@ struct RetainedMediaTile: View {
             mediaType: attachment.mediaType,
             sizeBytes: UInt64(payload.byteCount)
         )
-        return await MessageMediaPlaybackFileStore.fileURL(attachment: attachment, download: download)
-    }
-
-    private func videoPoster(
-        payload: DownloadedMediaPayload, reference: MediaAttachmentReferenceFfi, maxPixelSize: CGFloat
-    ) async -> NSImage? {
-        guard let url = await playbackFileURL(payload: payload, reference: reference) else { return nil }
-        defer { MessageMediaPlaybackFileStore.remove(at: url) }
-        guard !Task.isCancelled else { return nil }
-        return await RetainedVideoPoster.firstFrame(of: url, maxPixelSize: maxPixelSize)
+        return await RetainedVideoPoster.firstFrame(
+            of: download, attachment: attachment, maxPixelSize: maxPixelSize, loader: loader)
     }
 
 }
 
-/// The first frame of a video file, bounded to `maxPixelSize` on its long edge.
+/// The first frame of a video, bounded to `maxPixelSize` on its long edge.
 nonisolated enum RetainedVideoPoster {
-    static func firstFrame(of url: URL, maxPixelSize: CGFloat) async -> NSImage? {
+    static func firstFrame(of url: URL, maxPixelSize: CGFloat) async -> CGImage? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let header = try? handle.read(upToCount: 64),
+            !header.isEmpty,
+            MediaContentSniffer.audioVisualFormat(of: header) != nil
+        else { return nil }
+
+        let boundedEdge = min(max(1, maxPixelSize), 4096)
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: maxPixelSize, height: maxPixelSize)
-        guard let (frame, _) = try? await generator.image(at: .zero) else { return nil }
-        return NSImage(cgImage: frame, size: NSSize(width: frame.width, height: frame.height))
+        generator.maximumSize = CGSize(width: boundedEdge, height: boundedEdge)
+        return try? await generator.image(at: .zero).image
+    }
+
+    /// The first frame of a decrypted video, kept in the loader's cache. It is read from a scratch
+    /// copy of the video made for it alone, deleted as soon as the frame is read (or the read is
+    /// cancelled), so the poster leaves no plaintext behind.
+    static func firstFrame(
+        of download: MessageMediaDownload, attachment: MessageMediaAttachment, maxPixelSize: CGFloat,
+        loader: RemoteImageLoader = .shared
+    ) async -> NSImage? {
+        await loader.image(forLocalImageID: download.payload.id, maxPixelSize: maxPixelSize) {
+            guard let url = await MessageMediaPlaybackFileStore.fileURL(attachment: attachment, download: download)
+            else { return nil }
+            defer { MediaPlaybackTempStore.remove(at: url) }
+            guard !Task.isCancelled else { return nil }
+            return await firstFrame(of: url, maxPixelSize: maxPixelSize)
+        }?.nsImage
     }
 }
 
@@ -449,7 +527,9 @@ nonisolated enum RetainedFileRowMetadata {
 
 private struct RetainedFileRow: View {
     let item: RetainedAttachmentItem
-    let model: AttachmentViewModel
+    let model: any RetainedAttachmentProviding
+    var chatName: String? = nil
+    var onShowInChat: ((RetainedAttachmentItem) -> Void)? = nil
     @State private var isWorking = false
     @State private var actionError: String?
     @State private var saveTask: Task<Void, Never>?
@@ -485,11 +565,21 @@ private struct RetainedFileRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
+            if let onShowInChat, item.groupIdHex != nil {
+                Button {
+                    onShowInChat(item)
+                } label: {
+                    Image(systemName: "bubble.left.and.text.bubble.right")
+                }
+                .buttonStyle(.borderless)
+                .help(L10n.string("Show in Chat"))
+                .accessibilityLabel(L10n.string("Show in Chat"))
+            }
             if isWorking || transferStatus?.isWorking == true {
                 ProgressView().controlSize(.small)
                 if let reference = transferStatus?.reference, transferStatus?.isWorking == true {
                     Button {
-                        Task { _ = try? await model.control(reference: reference, .cancel) }
+                        Task { _ = try? await model.control(for: item, reference: reference, .cancel) }
                     } label: {
                         Image(systemName: "xmark.circle")
                     }
@@ -500,7 +590,7 @@ private struct RetainedFileRow: View {
             } else {
                 if let reference = transferStatus?.reference, transferStatus?.canRetry == true {
                     Button {
-                        Task { _ = try? await model.control(reference: reference, .retry) }
+                        Task { _ = try? await model.control(for: item, reference: reference, .retry) }
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }
@@ -526,7 +616,13 @@ private struct RetainedFileRow: View {
                     )
                 }
             }
-            RetainedAttachmentControlMenu(model: model, status: transferStatus, includeTransferControls: false)
+            RetainedAttachmentControlMenu(
+                item: item,
+                model: model,
+                status: transferStatus,
+                includeTransferControls: false,
+                onShowInChat: onShowInChat
+            )
         }
         .padding(.vertical, 2)
         .onDisappear {
@@ -538,11 +634,11 @@ private struct RetainedFileRow: View {
     }
 
     private var localAsset: AttachmentLocalAssetFfi? {
-        item.target.flatMap { model.localAssetsByTarget[$0] }
+        model.localAsset(for: item)
     }
 
     private var transferStatus: AttachmentTransferStatusFfi? {
-        item.target.flatMap { model.transfersByTarget[$0] }
+        model.transferStatus(for: item)
     }
 
     private var title: String {
@@ -551,12 +647,14 @@ private struct RetainedFileRow: View {
     }
 
     private var subtitle: String {
-        RetainedFileRowMetadata.subtitle(
+        let base = RetainedFileRowMetadata.subtitle(
             mediaType: item.reference?.mediaType,
             fileName: item.reference.map { MessageMediaAttachment(id: item.id, reference: $0).fileName },
             isRejected: item.rejection != nil,
             retainedByteCount: localAsset?.reference != nil ? localAsset?.byteCount : nil
         )
+        guard let chatName, !chatName.isEmpty else { return base }
+        return "\(chatName) · \(base)"
     }
 
     private func saveOrDownload() async {
@@ -583,47 +681,36 @@ private struct RetainedFileRow: View {
 ///
 /// The bytes come from MDK's handoff lease when it can lend one, so a large file is copied on disk
 /// rather than read through app memory; the lease is released as soon as the copy is written.
-func saveRetainedAttachment(_ item: RetainedAttachmentItem, model: AttachmentViewModel) async throws {
-    guard let target = item.target, let reference = item.reference else { return }
-    if model.localAssetsByTarget[target]?.reference == nil {
-        _ = try await model.downloadExplicitly(target)
+func saveRetainedAttachment(_ item: RetainedAttachmentItem, model: any RetainedAttachmentProviding) async throws {
+    guard item.target != nil, let reference = item.reference else { return }
+    if model.localAsset(for: item)?.reference == nil {
+        _ = try await model.downloadExplicitly(for: item)
     }
-    guard let asset = model.localAssetsByTarget[target], let retainedReference = asset.reference else {
+    guard let asset = model.localAsset(for: item), let retainedReference = asset.reference else {
         return
     }
     let panel = NSSavePanel()
     panel.nameFieldStringValue = MessageMediaAttachment(id: item.id, reference: reference).fileName
     panel.canCreateDirectories = true
     guard panel.runModal() == .OK, let url = panel.url else { return }
-    if let lease = try? await model.openHandoff(target) {
+    if let lease = try? await model.openHandoff(for: item) {
         defer { lease.release() }
-        try RetainedAttachmentFileCopy.copy(from: lease.url, to: url)
-        try FileQuarantine.markIfNeeded(url)
+        try await MediaDownloadWriter.shared.replace(contentsOf: lease.url, at: url)
         return
     }
     let data = try await model.readRetainedAsset(
         reference: retainedReference,
         byteCount: asset.byteCount
     )
-    try data.write(to: url, options: .atomic)
-    try FileQuarantine.markIfNeeded(url)
-}
-
-/// Copies a leased file to the place the user chose. The save panel already confirmed replacing
-/// an existing file there, which `copyItem` would otherwise refuse.
-nonisolated enum RetainedAttachmentFileCopy {
-    static func copy(from source: URL, to destination: URL, fileManager: FileManager = .default) throws {
-        if fileManager.fileExists(atPath: destination.path(percentEncoded: false)) {
-            try fileManager.removeItem(at: destination)
-        }
-        try fileManager.copyItem(at: source, to: destination)
-    }
+    try await MediaDownloadWriter.shared.replace(data, at: url)
 }
 
 private struct RetainedAttachmentControlMenu: View {
-    let model: AttachmentViewModel
+    let item: RetainedAttachmentItem
+    let model: any RetainedAttachmentProviding
     let status: AttachmentTransferStatusFfi?
     var includeTransferControls = true
+    var onShowInChat: ((RetainedAttachmentItem) -> Void)? = nil
 
     private var showsCancel: Bool {
         includeTransferControls && status?.isWorking == true
@@ -637,22 +724,44 @@ private struct RetainedAttachmentControlMenu: View {
         status?.canRemove == true
     }
 
+    private var showsJumpToChat: Bool {
+        onShowInChat != nil && item.groupIdHex != nil
+    }
+
     var body: some View {
-        if let status, let reference = status.reference, showsCancel || showsRetry || showsRemove {
+        if let reference = status?.reference, showsCancel || showsRetry || showsRemove {
             Menu {
+                if showsJumpToChat, let onShowInChat {
+                    Button(L10n.string("Show in Chat")) {
+                        onShowInChat(item)
+                    }
+                    Divider()
+                }
                 if showsCancel {
                     Button(L10n.string("Cancel")) {
-                        Task { _ = try? await model.control(reference: reference, .cancel) }
+                        Task { _ = try? await model.control(for: item, reference: reference, .cancel) }
                     }
                 } else if showsRetry {
                     Button(L10n.string("Retry")) {
-                        Task { _ = try? await model.control(reference: reference, .retry) }
+                        Task { _ = try? await model.control(for: item, reference: reference, .retry) }
                     }
                 }
                 if showsRemove {
                     Button(L10n.string("Remove"), role: .destructive) {
-                        Task { _ = try? await model.control(reference: reference, .remove) }
+                        Task { _ = try? await model.control(for: item, reference: reference, .remove) }
                     }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton)
+            // A bare ⋯, as the member rows' (S06): the symbol already says it opens a menu.
+            .menuIndicator(.hidden)
+            .fixedSize()
+        } else if showsJumpToChat, let onShowInChat {
+            Menu {
+                Button(L10n.string("Show in Chat")) {
+                    onShowInChat(item)
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")

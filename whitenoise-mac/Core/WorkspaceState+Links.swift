@@ -291,6 +291,10 @@ extension WorkspaceState {
     private func appendProfileReferenceToCurrentNewChat(query: String) async {
         do {
             if let recipient = try await resolveNewChatRecipient(for: query) {
+                guard !ChatCreationFailure.isOwnAccount(recipient, signedInAs: activeAccount) else {
+                    lastError = ChatCreationFailure.ownAccountMessage
+                    return
+                }
                 _ = appendNewChatRecipient(recipient)
             }
         } catch {

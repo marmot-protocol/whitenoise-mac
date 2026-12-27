@@ -31,7 +31,9 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
             _ maxBytes: UInt64
         ) async throws -> Data
 
-    static let shared = ProfileImageLoader()
+    /// Task-local rather than a constant only so that a test can give one task tree a loader of its
+    /// own, which no account switch in a test running alongside empties. Nothing in the app sets it.
+    @TaskLocal static var shared: ProfileImageLoader = ProfileImageLoader()
     let wipeSignal = ImageCacheWipeSignal()
 
     /// The byte cap handed to MDK for one picture: iOS's `RemoteImageFetch.maximumImageBytes`, so

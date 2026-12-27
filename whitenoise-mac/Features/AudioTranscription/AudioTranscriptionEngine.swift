@@ -63,17 +63,11 @@ nonisolated struct AudioTranscriptionKey: Hashable, Sendable {
         self.contentID = contentID
     }
 
-    /// The key of `attachment` in `messageID`. Its content is named by the reference, in the order
-    /// the attachment's own id falls back (`mediaAttachmentId`), never by a download: downloading
-    /// the same recording again keeps its transcript.
+    /// The key of `attachment` in `messageID`. Its content is named by the reference, never by a
+    /// download: downloading the same recording again keeps its transcript.
     init(messageID: String, attachment: MessageMediaAttachment) {
-        let reference = attachment.reference
         self.init(
-            messageID: messageID,
-            attachmentID: attachment.id,
-            contentID: reference.plaintextSha256.nilIfBlank ?? reference.ciphertextSha256.nilIfBlank
-                ?? reference.fileName
-        )
+            messageID: messageID, attachmentID: attachment.id, contentID: attachment.reference.plaintextSha256)
     }
 
     /// Whether `other` is a different version of the same attachment slot.

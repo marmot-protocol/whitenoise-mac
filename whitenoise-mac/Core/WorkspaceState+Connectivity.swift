@@ -29,10 +29,4 @@ extension WorkspaceState {
             }
         }
     }
-
-    /// Stops watching. Terminating the stream is what cancels the underlying path monitor.
-    func stopConnectivityMonitoring() {
-        connectivityMonitorTask?.cancel()
-        connectivityMonitorTask = nil
-    }
 }

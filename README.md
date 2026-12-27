@@ -219,7 +219,7 @@ Run the tests from Xcode (⌘U) or from the command line:
 just checks      # lint, localizations, project sanity and MarmotKit channel; what develop PR CI runs
 just test-only   # targeted unit test suite(s) for fast iteration (e.g. just test-only TimelineTests)
 just test        # the full unit test suite (PR test plan)
-just precommit   # full local verification gate (checks, test, build-release, analyze)
+just precommit   # full local verification gate (checks, test, build-release)
 ```
 
 - `whitenoise-macTests/` — the unit-test target, in the `PR` test plan.

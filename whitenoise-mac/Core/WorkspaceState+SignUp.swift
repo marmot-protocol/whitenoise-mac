@@ -126,8 +126,8 @@ extension WorkspaceState {
                     .first { AccountItem(summary: $0).accountRef == createdAccountRef }
             }
             if let accountToBringOnline {
-                // Same ordering rule as `signUp()` / `login()`: wait until `start()` succeeds so a
-                // failure leaves the previously ready account intact (#333).
+                // Same ordering rule as `login()`: wait until `start()` succeeds so a failure
+                // leaves the previously ready account intact (#333).
                 try await bringRuntimeOnline(client)
                 try await refreshAccounts(preferred: accountToBringOnline)
             }
@@ -165,7 +165,7 @@ extension WorkspaceState {
             profileDraft = ProfileDraft(profile: published, fallbackName: account.nameForProfileForm)
             // What sign-up just published is the baseline Settings → Profile compares against, so
             // the page opens without Cancel and Save over a form the user has not touched yet.
-            publishedProfile = profileDraft
+            profileReading = .published(profileDraft)
             updateActiveAccountProfile(
                 displayName: profileDraft.primaryDisplayName(fallback: account.displayName),
                 pictureURL: profileDraft.picture,

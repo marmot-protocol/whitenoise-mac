@@ -88,7 +88,9 @@ struct ChatMenuActions {
 
     func setArchived(_ archived: Bool) async {
         guard canArchive else { return }
-        await workspace.setChatArchived(chat, archived: archived)
+        guard await !workspace.setChatArchived(chat, archived: archived) else { return }
+        // Chat Info draws `lastError` beside its own Archive button; a menu has only the banner.
+        workspace.setBackgroundStatus(workspace.lastError)
     }
 
     func canPerformDestructive(_ action: ChatDestructiveActions.Action, endingGroupIDs: Set<String>) -> Bool {
@@ -146,9 +148,8 @@ struct ChatMenuActions {
             }
 
             let marker = snapshot.latestReadableActivityMarker(inAuthoritativeGroup: chat.isAuthoritativeGroup)
-            var updatedRow: ChatListRowFfi?
             if let marker {
-                updatedRow = try await workspace.commitReadMarker(
+                try await workspace.commitReadMarker(
                     marker,
                     groupIdHex: chat.id,
                     account: activeAccount,
@@ -158,21 +159,13 @@ struct ChatMenuActions {
             }
 
             if chat.manuallyMarkedUnread {
-                let row = try await FFIExecutor.run {
+                _ = try await FFIExecutor.run {
                     try client.setChatManuallyUnread(
                         accountRef: activeAccount.accountRef,
                         groupIdHex: chat.id,
                         manuallyUnread: false
                     )
                 }
-                guard workspace.activeAccountId == accountId else { return }
-                updatedRow = row ?? updatedRow
-            }
-
-            if let updatedRow {
-                await workspace.applyChatRow(updatedRow, account: activeAccount, shouldEnrich: false)
-            } else {
-                await workspace.reloadChats(forceFreshSnapshot: true)
             }
         } catch {
             guard workspace.activeAccountId == accountId else { return }

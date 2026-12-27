@@ -35,11 +35,16 @@ Deployment floor: macOS 15.6. Newer APIs go behind `if #available` with the nati
 guide names.
 
 **Decision status.** Build to approved and provisional decisions alike; the guide's introduction
-says what each status means and how new decisions arrive. Provisional decisions, and entries for
-surfaces the redesign hasn't landed yet, apply only to redesign work on that surface; a fix elsewhere
-leaves untouched screens as they are. When a change depends on a provisional
+says what each status means and how new decisions arrive. Apply entries to the surface your change
+touches; a fix elsewhere leaves untouched screens as they are. When a change depends on a provisional
 decision, name it in the PR. If your work needs a choice no entry covers, suggest an entry in the PR
 description; it isn't a rule until the designer approves it.
+
+**Keep these files current, in the same change as the code.** When the designer decides something
+during the work (a correction, an answer, a pick between options), write it into the guide entry it
+governs with the next free M number; when it changes an earlier decision, move that one to Replaced
+decisions. When a shared component is added, renamed, removed or changes its role, update
+[components.md](components.md).
 
 ## 3. Identity and restraint
 
@@ -59,7 +64,7 @@ that duplicates a toolbar or menu action on the same screen, a confirmation for 
 already shows, placeholder or "coming soon" controls.
 
 **Consistent: one pattern per role.** The same role looks the same on a screen: same component and
-variant (see the role table in `components.md`), one control size per group, one text style per role,
+variant (see `components.md`), one control size per group, one text style per role,
 one symbol per action across the app. No hand-picked corner radii. Before making a variant, copy the
 nearest sibling that plays the same role; if a new one is truly needed, say why in the PR.
 

@@ -430,14 +430,20 @@ private struct StickerPackBrowserPage: View {
     let onOpen: (StickerPackFfi) -> Void
     let onBack: () -> Void
 
-    @State private var search = ""
-    @State private var link = ""
-    @State private var discovered: [StickerPackFfi] = []
-    @State private var isLoading = false
-    @State private var syncError: String?
-    @State private var lookupRequest: StickerLookupRequest?
-    @State private var errorMessage: String?
-    @State private var reloadRequest = 0
+    @State private var model: PackBrowserModel<StickerPackFfi>
+
+    init(library: StickerLibrary, onOpen: @escaping (StickerPackFfi) -> Void, onBack: @escaping () -> Void) {
+        self.library = library
+        self.onOpen = onOpen
+        self.onBack = onBack
+        _model = State(
+            initialValue: PackBrowserModel(
+                source: .init(
+                    sync: { _ in try await library.sync() },
+                    discover: { try await library.discover(search: $0) },
+                    lookUp: { try await library.lookUp($0) }
+                )))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -452,18 +458,18 @@ private struct StickerPackBrowserPage: View {
                         footer: L10n.string("Paste a Sonar sticker pack link or an naddr.")
                     ) {
                         HStack(spacing: 8) {
-                            TextField(L10n.string("Sticker pack link"), text: $link)
+                            TextField(L10n.string("Sticker pack link"), text: $model.link)
                                 .textFieldStyle(.roundedBorder)
-                                .onSubmit(lookUp)
+                                .onSubmit(model.openLink)
                                 .accessibilityIdentifier("stickers.link")
-                            Button(L10n.string("Open Link"), action: lookUp)
+                            Button(L10n.string("Open Link"), action: model.openLink)
                                 .wnSecondaryButtonStyle()
                                 .controlSize(.small)
-                                .disabled(StickerPackPresentation.lookupInput(link) == nil || lookupRequest != nil)
+                                .disabled(!model.canOpenLink)
                         }
                     }
 
-                    if let errorMessage {
+                    if let errorMessage = model.errorMessage {
                         Text(errorMessage)
                             .font(.subheadline)
                             .foregroundStyle(WNColor.intentionErrorContent)
@@ -486,15 +492,15 @@ private struct StickerPackBrowserPage: View {
                     ) {
                         PickerSearchField(
                             prompt: L10n.string("Search sticker packs"),
-                            text: $search
+                            text: $model.search
                         )
                         StickerDiscoverList(
                             state: StickerPackPresentation.discoveryState(
-                                isLoading: isLoading, packCount: discovered.count, search: search,
-                                syncError: syncError),
-                            packs: discovered,
+                                isLoading: model.isLoading, packCount: model.discovered.count, search: model.search,
+                                syncError: model.syncError),
+                            packs: model.discovered,
                             onOpen: openPack,
-                            onRetry: { reloadRequest += 1 }
+                            onRetry: model.retry
                         )
                     }
                 }
@@ -504,92 +510,25 @@ private struct StickerPackBrowserPage: View {
             .pickerScrollEdgeFade(top: 6, bottom: 6, reservesMargins: false)
         }
         .pickerEscapeHandler {
-            if !search.isEmpty {
-                search = ""
+            if !model.search.isEmpty {
+                model.search = ""
             } else {
                 leaveBrowser()
             }
         }
-        .task(id: StickerDiscoverRequest(search: search, reload: reloadRequest)) {
-            await reloadDiscovered(debounce: !search.isEmpty, forceSync: reloadRequest > 0)
-        }
-        .task(id: lookupRequest) {
-            guard let request = lookupRequest else { return }
-            await performLookup(request)
-        }
-    }
-
-    private func reloadDiscovered(debounce: Bool, forceSync: Bool) async {
-        if debounce {
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled else { return }
-        }
-        isLoading = true
-        defer { isLoading = false }
-        do {
-            do {
-                try await library.sync(force: forceSync)
-                syncError = nil
-            } catch is CancellationError {
-                return
-            } catch {
-                syncError = UserFacingError.message(for: error)
-            }
-            let packs = try await library.discover(search: search)
-            guard !Task.isCancelled else { return }
-            discovered = packs
-        } catch is CancellationError {
-            return
-        } catch {
-            guard !Task.isCancelled else { return }
-            errorMessage = UserFacingError.message(for: error)
-        }
+        .task(id: model.discovery) { await model.discover() }
+        .task(id: model.lookup) { await model.finishLookup(open: onOpen) }
     }
 
     private func leaveBrowser() {
-        lookupRequest = nil
+        model.cancelLookup()
         onBack()
     }
 
     private func openPack(_ pack: StickerPackFfi) {
-        lookupRequest = nil
+        model.cancelLookup()
         onOpen(pack)
     }
-
-    private func lookUp() {
-        guard let input = StickerPackPresentation.lookupInput(link), lookupRequest == nil else { return }
-        errorMessage = nil
-        lookupRequest = StickerLookupRequest(input: input)
-    }
-
-    private func performLookup(_ request: StickerLookupRequest) async {
-        defer {
-            if lookupRequest == request {
-                lookupRequest = nil
-            }
-        }
-        do {
-            let pack = try await library.lookUp(request.input)
-            guard !Task.isCancelled, lookupRequest == request else { return }
-            link = ""
-            onOpen(pack)
-        } catch is CancellationError {
-            return
-        } catch {
-            guard !Task.isCancelled, lookupRequest == request else { return }
-            errorMessage = UserFacingError.message(for: error)
-        }
-    }
-}
-
-private struct StickerLookupRequest: Equatable {
-    let id = UUID()
-    let input: String
-}
-
-private struct StickerDiscoverRequest: Equatable {
-    let search: String
-    let reload: Int
 }
 
 struct StickerBrowserSection<Content: View>: View {

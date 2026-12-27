@@ -20,7 +20,6 @@ struct SupportChatNavigation: Equatable {
     let query: String
     let members: [String]
     let name: String
-    let description: String
     let retention: UInt64
     let messageDraftRevision: UInt64?
     let recordingRevision: UInt64
@@ -34,7 +33,6 @@ struct SupportChatNavigation: Equatable {
         query = workspace.newChatQuery
         members = workspace.newChatRecipients.map(\.accountIdHex)
         name = workspace.newChatName
-        description = workspace.newChatDescription
         retention = workspace.groupDraftRetentionSecs
         messageDraftRevision = workspace.selectedComposerDraftKey.flatMap {
             workspace.composerDraftMutationGenerations[$0]
@@ -149,7 +147,7 @@ final class SupportChatViewModel {
         guard let startedChatId,
             let row = conversations.active.first(where: { $0.id == startedChatId })
                 ?? conversations.archived.first(where: { $0.id == startedChatId }),
-            !row.isAuthoritativeGroup, row.selfMembership == .member, row.directPeerAccountIdHex == nil
+            DirectChatChoices.canGoOn(row), row.directPeerAccountIdHex == nil
         else { return nil }
         return row.id
     }

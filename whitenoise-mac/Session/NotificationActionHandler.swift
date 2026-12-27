@@ -326,8 +326,8 @@ final class NotificationActionHandler {
                 clientToken: clientToken
             )
         } catch {
-            // Mirror `WorkspaceState+PendingOutgoingText`: an interrupted await can race durable
-            // local admission; resolve ambiguity with the deterministic token before failing.
+            // As `OutgoingMessages` does: an interrupted await can race durable local admission;
+            // resolve ambiguity with the deterministic token before failing.
             let admitted = await hasDurableAdmission(
                 accountRef: account.accountRef,
                 groupIdHex: payload.groupIdHex,
@@ -369,7 +369,7 @@ final class NotificationActionHandler {
     ) async -> Bool {
         guard isStillValid(account: account, runtimeId: runtimeId) else { return false }
         do {
-            _ = try await workspace.commitReadMarker(
+            try await workspace.commitReadMarker(
                 ReadMarker(
                     sentAt: Date(timeIntervalSince1970: TimeInterval(targetMessage.timelineAt)),
                     messageId: targetMessage.messageIdHex

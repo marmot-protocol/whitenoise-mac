@@ -80,6 +80,11 @@ final class DeviceLinkingViewModel {
     private(set) var closedLinkedDeviceChats: [ChatClosedToLinkedDevicesFfi] = []
     private(set) var removedDeviceLeftoverChats: UInt32 = 0
     private(set) var startedFresh = false
+    /// Why the last read of a part failed, until one succeeds. Its list stays as last read, so an
+    /// empty one with a reason here is unknown rather than empty.
+    private var readErrors: [Part: String] = [:]
+    var devicesReadError: String? { readErrors[.devices] }
+    var signInsReadError: String? { readErrors[.signIns] }
 
     var chatsClosedToLinkedDevices: UInt32 { UInt32(closedLinkedDeviceChats.count) }
     /// Each held chat's history from another of the account's devices, by group id.
@@ -432,10 +437,10 @@ final class DeviceLinkingViewModel {
     /// Subscribes before the first reads, so a change between the two still arrives.
     func start() {
         guard isAvailable, eventsTask == nil, let runtime else { return }
-        let subscription = runtime.subscribeEvents()
+        let events = runtime.events()
         eventsTask = Task { [weak self] in
             await self?.refreshAll()
-            await self?.observe(subscription, runtime: runtime)
+            await self?.observe(events)
         }
     }
 
@@ -477,9 +482,7 @@ final class DeviceLinkingViewModel {
         await perform(.startLink) { runtime, accountRef in
             do {
                 return try await runtime.startDeviceLink(accountRef: accountRef)
-            } catch MarmotKitError.Runtime(let details)
-                where details == DeviceLinkPresentation.refusalPrefix + "key_package_not_published"
-            {
+            } catch MarmotKitError.Refused(let code) where code == "key_package_not_published" {
                 // The request names a published KeyPackage this device has not joined a group by:
                 // publish one and ask again, rather than sending the user to Developer mode.
                 _ = try await runtime.rotateKeyPackage(accountRef: accountRef)
@@ -921,11 +924,9 @@ final class DeviceLinkingViewModel {
                     lastBusy = nil
                     self.settleThisDeviceName(request)
                     await self.refresh(.devices)
-                } catch MarmotKitError.Runtime(let details)
-                    where details == DeviceLinkPresentation.refusalPrefix + "device_group_busy"
-                {
+                } catch MarmotKitError.Refused(let code) where code == "device_group_busy" {
                     waitFirst = true
-                    lastBusy = MarmotKitError.Runtime(details: details)
+                    lastBusy = MarmotKitError.Refused(code: code)
                 } catch {
                     // A name the user typed says why it wasn't saved, unless a newer one has
                     // replaced it; the automatic one stays quiet.
@@ -1158,9 +1159,7 @@ final class DeviceLinkingViewModel {
                 )
             }
         } catch let error as MarmotKitError {
-            if case .Runtime(let details) = error,
-                details == DeviceLinkPresentation.refusalPrefix + "device_group_busy"
-            {
+            if case .Refused(let code) = error, code == "device_group_busy" {
                 resetOutcome = .busy
             } else if resetCompleted {
                 resetOutcome = .unclear(
@@ -1199,14 +1198,17 @@ final class DeviceLinkingViewModel {
         await refresh(.signIns)
     }
 
+    /// A check that fails is reported with the list rather than as `actionError`: an empty list would
+    /// otherwise still read as an all-clear.
     func checkSignIns() async {
-        if let next = await run(
-            .checkSignIns,
-            { runtime, accountRef in
-                try await runtime.checkSignIns(accountRef: accountRef)
-            })
-        {
-            signIns = next
+        await run(.checkSignIns) { runtime, accountRef in
+            do {
+                signIns = try await runtime.checkSignIns(accountRef: accountRef)
+                readErrors[.signIns] = nil
+            } catch is CancellationError {
+            } catch {
+                readErrors[.signIns] = DeviceLinkPresentation.errorMessage(for: error)
+            }
         }
     }
 
@@ -1379,8 +1381,8 @@ final class DeviceLinkingViewModel {
     }
 
     private func isUnknownPromptRefusal(_ error: Error) -> Bool {
-        if case MarmotKitError.Runtime(let details) = error {
-            return details == DeviceLinkPresentation.refusalPrefix + "unknown_prompt"
+        if case MarmotKitError.Refused(let code) = error {
+            return code == "unknown_prompt"
         }
         return false
     }
@@ -1451,20 +1453,16 @@ final class DeviceLinkingViewModel {
                 historyImports = Dictionary(
                     next.map { ($0.groupIdHex.lowercased(), $0.state) }, uniquingKeysWith: { _, latest in latest })
             }
+            readErrors[part] = nil
+        } catch is CancellationError {
         } catch {
             // Keep the last answer: an unreadable refresh is not evidence the state went away.
+            readErrors[part] = DeviceLinkPresentation.errorMessage(for: error)
         }
     }
 
-    private func observe(_ subscription: EventsSubscription, runtime: any MarmotRuntime) async {
-        while !Task.isCancelled {
-            let event: MarmotEventFfi?
-            do {
-                event = try await runtime.nextEvent(subscription: subscription)
-            } catch {
-                return
-            }
-            guard let event else { return }
+    private func observe(_ events: RuntimeEvents) async {
+        for await event in events {
             guard let part = part(for: event) else { continue }
             await refresh(part)
         }

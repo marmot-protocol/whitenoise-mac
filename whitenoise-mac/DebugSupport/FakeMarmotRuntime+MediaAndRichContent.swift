@@ -24,14 +24,35 @@
         }
     }
 
+    /// The fake's default history version: nothing changed since any page. A bare
+    /// `AccountAttachmentVersion(noPointer:)` has no Rust object behind it, so the `changeSince` a
+    /// mounted media library calls on it kills the process.
+    nonisolated final class UnchangedAccountAttachmentVersion: AccountAttachmentVersion, @unchecked Sendable {
+        init() {
+            super.init(noPointer: .init())
+        }
+
+        @available(*, unavailable)
+        required init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+            fatalError("UnchangedAccountAttachmentVersion is test-only")
+        }
+
+        override func changeSince(previous: AccountAttachmentVersion) -> AttachmentHistoryChangeFfi {
+            .unchanged
+        }
+    }
+
     nonisolated extension FakeMarmotRuntime {
-        func installMediaRecord(_ record: MediaRecordFfi, download: MediaDownloadResultFfi) {
-            mediaRecordsByGroupId[record.groupIdHex, default: []].append(record)
-            mediaDownloadsByPlaintextSha256[record.reference.plaintextSha256] = download
+        /// What `downloadMedia` returns for `reference`; it fails for one without a download here.
+        func installMediaDownload(_ download: MediaDownloadResultFfi, for reference: MediaAttachmentReferenceFfi) {
+            mediaDownloadsByPlaintextSha256[reference.plaintextSha256] = download
         }
         func attachmentDownloadPolicy(accountRef: String) async throws -> AttachmentDownloadPolicyFfi {
             if let error = attachmentDownloadPolicyError { throw error }
-            return attachmentPolicy
+            let policy = attachmentPolicy
+            await settingsReadGate.passIfArmed()
+            try Task.checkCancellation()
+            return policy
         }
         func setAttachmentDownloadPolicy(accountRef: String, policy: AttachmentDownloadPolicyFfi) async throws {
             attachmentPolicy = policy
@@ -46,6 +67,28 @@
             attachmentPermissionUpdates.append(permission)
             return true
         }
+        func accountAttachmentHistoryPage(
+            accountRef: String, query: AccountAttachmentQueryFfi, limit: UInt32, cursor: AccountAttachmentCursor?
+        ) async throws -> AccountAttachmentPageReadFfi {
+            accountAttachmentHistoryPageCalls.append((accountRef, query, limit, cursor))
+            if let hook = accountAttachmentHistoryPageHook {
+                await hook()
+            }
+            try Task.checkCancellation()
+            if let error = accountAttachmentHistoryPageError { throw error }
+            if !accountAttachmentHistoryPageQueue.isEmpty {
+                return accountAttachmentHistoryPageQueue.removeFirst()
+            }
+            return accountAttachmentHistoryPageResult
+        }
+        func accountAttachmentHistoryVersion(accountRef: String) async throws -> AccountAttachmentVersion {
+            accountAttachmentHistoryVersionCallCount += 1
+            if let error = accountAttachmentHistoryVersionError { throw error }
+            if !accountAttachmentHistoryVersionQueue.isEmpty {
+                return accountAttachmentHistoryVersionQueue.removeFirst()
+            }
+            return accountAttachmentHistoryVersionResult
+        }
         func attachmentHistoryPage(
             accountRef: String, groupIdHex: String, limit: UInt32, cursor: AttachmentHistoryCursor?
         ) async throws -> AttachmentPageReadFfi {
@@ -59,8 +102,12 @@
         func attachmentLocalAssets(
             accountRef: String, groupIdHex: String, targets: [AttachmentLocalTargetFfi]
         ) async throws -> [AttachmentLocalAssetFfi] {
+            attachmentLocalAssetGroupCalls.append(groupIdHex)
             if let hook = attachmentLocalAssetsHook {
                 await hook()
+            }
+            if let groupResults = attachmentLocalAssetsByGroupIdHex[groupIdHex] {
+                return groupResults
             }
             if attachmentLocalAssetResults.isEmpty {
                 return targets.map { _ in AttachmentLocalAssetFfi(reference: nil, byteCount: 0, verification: nil) }
@@ -70,14 +117,17 @@
         func attachmentTransferSnapshot(
             accountRef: String, groupIdHex: String, targets: [AttachmentLocalTargetFfi]
         ) async throws -> AttachmentTransferSnapshotFfi {
-            attachmentTransferSnapshots.first ?? AttachmentTransferSnapshotFfi(items: [])
+            let snapshots = attachmentTransferSnapshotsByGroupIdHex[groupIdHex] ?? attachmentTransferSnapshots
+            return snapshots.first ?? AttachmentTransferSnapshotFfi(items: [])
         }
         func subscribeAttachmentTransfers(
             accountRef: String, groupIdHex: String, targets: [AttachmentLocalTargetFfi]
         ) async throws -> AttachmentTransferSubscription {
             attachmentTransferSubscriptionCount += 1
+            attachmentTransferSubscriptionCalls.append((accountRef, groupIdHex, targets))
+            let snapshots = attachmentTransferSnapshotsByGroupIdHex[groupIdHex] ?? attachmentTransferSnapshots
             return FakeAttachmentTransferSubscription(
-                snapshots: attachmentTransferSnapshots,
+                snapshots: snapshots,
                 updateDelayNanoseconds: attachmentTransferDelayNanoseconds
             )
         }
@@ -461,16 +511,6 @@
         private func hexSHA256Fake(_ data: Data) -> String {
             SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         }
-        func listMedia(accountRef: String, groupIdHex: String, limit: UInt32?) throws -> [MediaRecordFfi] {
-            recordedStateLock.withLock { _listMediaCallCount += 1 }
-            listMediaGate.passIfArmed()
-            let records = mediaRecordsByGroupId[groupIdHex] ?? []
-            guard let limit else { return records }
-            return Array(records.prefix(Int(limit)))
-        }
-        func releaseListMediaGate() {
-            listMediaGate.release()
-        }
         func downloadMedia(
             accountRef: String,
             groupIdHex: String,
@@ -483,6 +523,7 @@
                 _downloadedMediaMessageIds.append(messageIdHex)
             }
             await mediaDownloadGate.passIfArmed()
+            try Task.checkCancellation()
             if blockedMediaMessageIds.contains(messageIdHex.lowercased()) {
                 throw MarmotKitError.HeldForBlockedAccount
             }

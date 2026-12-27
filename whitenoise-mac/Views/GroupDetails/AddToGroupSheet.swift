@@ -14,8 +14,6 @@ struct AddToGroupSheet: View {
     let model: AddToGroupViewModel
     /// Another group change is running (this window's, an End Group, or a bulk leave).
     let isGroupCommitInFlight: Bool
-    /// Called after the person was added, before the sheet closes.
-    let onAdded: () -> Void
 
     /// Owned and hosted here: the window cannot show an alert from under this sheet.
     @State private var advisory = GroupChangeAdvisoryPrompter()
@@ -37,10 +35,7 @@ struct AddToGroupSheet: View {
                     inviteTask = Task {
                         defer { inviteTask = nil }
                         guard !Task.isCancelled else { return }
-                        if await model.add(to: group, advisory: advisory), !Task.isCancelled {
-                            onAdded()
-                            dismiss()
-                        }
+                        if await model.add(to: group, advisory: advisory), !Task.isCancelled { dismiss() }
                     }
                 },
                 onRetry: { if inviteTask == nil { loadAttempt += 1 } }
@@ -232,19 +227,15 @@ private struct AddToGroupListFooter: View {
             return AddToGroupViewModel(
                 person: person,
                 source: AddToGroupSource(
+                    ownAccountIdHex: "self",
                     conversations: { chats },
-                    members: { groupIdHex in
-                        if failing { return nil }
-                        let others = (1..<(counts[groupIdHex] ?? 1)).map {
-                            GroupMemberDetailsFfi(
-                                memberIdHex: "\(groupIdHex)-\($0)", account: nil, local: false, isAdmin: false,
-                                isSelf: false, npub: "", displayName: nil)
+                    members: { _ in
+                        if failing { return [:] }
+                        return counts.mapValues { count in
+                            AppGroupMemberIdsFfi(
+                                groupIdHex: "", memberIdsHex: ["self"] + (1..<count).map { "member-\($0)" },
+                                adminIdsHex: ["self"])
                         }
-                        return [
-                            GroupMemberDetailsFfi(
-                                memberIdHex: "self", account: nil, local: true, isAdmin: true, isSelf: true,
-                                npub: "", displayName: nil)
-                        ] + others
                     },
                     invite: { _, _, _ in .added }
                 )
@@ -255,20 +246,18 @@ private struct AddToGroupListFooter: View {
     #Preview("Groups") {
         AddToGroupSheet(
             model: AddToGroupPreview.model(groups: [("Trail Crew Roster", 4), ("Contact Sheet", 4)]),
-            isGroupCommitInFlight: false,
-            onAdded: {}
+            isGroupCommitInFlight: false
         )
     }
 
     #Preview("No groups") {
-        AddToGroupSheet(model: AddToGroupPreview.model(groups: []), isGroupCommitInFlight: false, onAdded: {})
+        AddToGroupSheet(model: AddToGroupPreview.model(groups: []), isGroupCommitInFlight: false)
     }
 
     #Preview("Failed") {
         AddToGroupSheet(
             model: AddToGroupPreview.model(groups: [("Trail Crew Roster", 4)], failing: true),
-            isGroupCommitInFlight: false,
-            onAdded: {}
+            isGroupCommitInFlight: false
         )
     }
 #endif

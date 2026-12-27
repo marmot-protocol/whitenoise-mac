@@ -9,8 +9,13 @@ protocol LocalNotificationCenter: AnyObject {
     func requestAuthorization() async throws -> LocalNotificationAuthorizationStatus
     func post(_ notification: LocalNotificationRequest) async throws
     /// Withdraws this Mac's notifications for `accountIdHexes`, delivered or still pending, plus
-    /// `includingIdentifiers` (a request just posted may not have been delivered yet).
-    func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async
+    /// `includingIdentifiers` (a request just posted may not have been delivered yet). `groupIdHexes`
+    /// limits it to those chats.
+    func removeNotifications(
+        forAccountIdHexes accountIdHexes: Set<String>, groupIdHexes: Set<String>?, includingIdentifiers: [String]
+    ) async
+    /// Withdraws all of this Mac's notifications, delivered or still pending.
+    func removeAllNotifications()
     /// Dismisses specific delivered notifications (for example after an inline action succeeds).
     func removeDeliveredNotifications(withIdentifiers identifiers: [String]) async
     func setResponseHandler(

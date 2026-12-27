@@ -1,8 +1,8 @@
 name: Mac Production Release (TestFlight)
 
+# Manual dispatch only (run against `master`) while macOS ships via Direct DMG.
+# Re-add `push: { branches: [master] }` if/when Production TestFlight / MAS resumes.
 on:
-  push:
-    branches: [master]
   workflow_dispatch:
 
 permissions:

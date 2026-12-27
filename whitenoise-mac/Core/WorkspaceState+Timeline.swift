@@ -63,32 +63,22 @@ extension WorkspaceState {
         }
         guard activeAccountId == account.id, selectedChat?.id == groupIdHex, shouldCommit() else { return }
 
-        let editMutations = MessageEditOverlay.mutations(from: page.messages)
-        let currentPaging = timelinePagingByChat[groupIdHex]
-        // Keep "Delete From This Device" hides out of every full window replace, not just the incremental path.
+        // MarmotKit still has what was deleted from this device only, so each window it sends is filtered.
         let visibleMessages = filterHiddenMessages(mappedMessages, groupIdHex: groupIdHex)
-        let didChangeMediaAttachments = TimelineSignpost.store.interval(
+        TimelineSignpost.store.interval(
             "replaceMessages", count: visibleMessages.count
         ) {
-            replaceMessages(
-                visibleMessages,
-                groupIdHex: groupIdHex,
-                paging: TimelinePagingState(
-                    hasMoreBefore: page.hasMoreBefore,
-                    hasMoreAfter: page.hasMoreAfter,
-                    isLoadingBefore: currentPaging?.isLoadingBefore ?? false,
-                    isLoadingAfter: currentPaging?.isLoadingAfter ?? false
-                ),
-                editMutations: editMutations
+            // The window is already ordered, deduped, and capped by the runtime subscription.
+            transcript.replace(
+                with: visibleMessages,
+                paging: TimelinePagingState(hasMoreBefore: page.hasMoreBefore, hasMoreAfter: page.hasMoreAfter)
             )
-        }
-        if didChangeMediaAttachments {
-            clearMediaReferenceResolutionCache(forAccountId: account.id, groupIdHex: groupIdHex)
+            pruneMediaDownloadCache(keeping: groupIdHex)
         }
         hydrateRestoredReplyContext(accountId: account.id, groupIdHex: groupIdHex)
         reconcilePendingOutgoingMessages(
             from: page.messages,
-            visibleMessagesById: ensureMessageTimelineStore(for: groupIdHex).lookup,
+            visibleMessagesById: transcript.lookup,
             accountId: account.id,
             groupIdHex: groupIdHex
         )
@@ -102,56 +92,21 @@ extension WorkspaceState {
         accountId: String,
         groupIdHex: String
     ) {
-        let resolvedTokens = Set(records.compactMap(\.clientToken))
-        guard
-            !resolvedTokens.isEmpty,
-            let draftKey = selectedComposerDraftKey,
-            draftKey.accountId == accountId,
-            draftKey.chatId == groupIdHex
-        else { return }
-
-        let pending = pendingOutgoingTextMessagesByConversation[draftKey] ?? []
-        let reconciledIds = Set(
-            pending.compactMap { message in
-                resolvedTokens.contains(message.clientToken) ? message.id : nil
-            })
-        if !reconciledIds.isEmpty {
-            for id in reconciledIds {
-                pendingOutgoingTextSendTasks.removeValue(forKey: id)?.cancel()
+        let chat = ComposerDraftKey(accountId: accountId, chatId: groupIdHex)
+        guard let outgoing = outgoingMessages.byChat[chat] else { return }
+        let rowIds = Dictionary(
+            records.compactMap { record in record.clientToken.map { ($0, record.messageIdHex) } },
+            uniquingKeysWith: { first, _ in first })
+        // Prime the projected row from the plaintext still owned by its optimistic
+        // message before removing that message. The encrypted disk cache is durable but
+        // asynchronous; without this handoff, the first frame would regress to a spinner.
+        for message in outgoing where !message.attachments.isEmpty {
+            guard let row = rowIds[message.clientToken].flatMap({ visibleMessagesById[$0] }) else { continue }
+            for attachment in row.mediaAttachments where attachment.rejectionKind == nil {
+                _ = mediaDownloadStateStore(for: row, attachment: attachment)
             }
-            let remaining = pending.filter { !reconciledIds.contains($0.id) }
-            pendingOutgoingTextMessagesByConversation[draftKey] = remaining.isEmpty ? nil : remaining
         }
-
-        let pendingMedia = pendingOutgoingMediaMessagesByConversation[draftKey] ?? []
-        let reconciledMediaIds = Set(
-            pendingMedia.compactMap { message in
-                resolvedTokens.contains(message.clientToken) ? message.id : nil
-            })
-        if !reconciledMediaIds.isEmpty {
-            // Prime the projected row from the plaintext still owned by its optimistic
-            // message before removing that message. The encrypted disk cache is durable but
-            // asynchronous; without this handoff, the first frame would regress to a spinner.
-            for pendingMessage in pendingMedia where reconciledMediaIds.contains(pendingMessage.id) {
-                guard
-                    let record = records.first(where: {
-                        $0.clientToken == pendingMessage.clientToken
-                    }),
-                    let projectedMessage = visibleMessagesById[record.messageIdHex]
-                else { continue }
-                for attachment in projectedMessage.mediaAttachments where attachment.rejectionKind == nil {
-                    _ = mediaDownloadStateStore(
-                        for: projectedMessage,
-                        attachment: attachment
-                    )
-                }
-            }
-            for id in reconciledMediaIds {
-                pendingOutgoingMediaSendTasks.removeValue(forKey: id)?.cancel()
-            }
-            let remaining = pendingMedia.filter { !reconciledMediaIds.contains($0.id) }
-            pendingOutgoingMediaMessagesByConversation[draftKey] = remaining.isEmpty ? nil : remaining
-        }
+        outgoingMessages.remove { $0 == chat && rowIds[$1.clientToken] != nil }
     }
 
     func startReply(to message: MessageItem) {
@@ -176,7 +131,7 @@ extension WorkspaceState {
         editingMessageContextByConversation[draftKey] = MessageEditContext(
             targetMessageId: message.id,
             senderName: message.senderName,
-            originalWireBody: message.wireBody,
+            originalWireBody: message.body,
             preservedDraft: preservedDraft,
             preservedMentionSelections: composerMentionSelectionsByConversation[draftKey] ?? [],
             preservedReplyContext: replyDraftContextByConversation[draftKey],
@@ -184,7 +139,7 @@ extension WorkspaceState {
         )
         replyDraftContextByConversation[draftKey] = nil
         pendingMediaAttachmentsByConversation[draftKey] = nil
-        draftTextByConversation[draftKey] = message.wireBody
+        draftTextByConversation[draftKey] = message.body
         composerMentionSelectionsByConversation[draftKey] = nil
     }
 
@@ -202,7 +157,7 @@ extension WorkspaceState {
 
     func copyText(of message: MessageItem) {
         guard message.canCopyText else { return }
-        copyText(message.body)
+        copyText(MentionDisplayResolver.resolve(in: message.body, mentionNames: message.mentionNames))
     }
 
     /// Whether the conversation this row belongs to is re-driving its pending sends right now.
@@ -234,29 +189,32 @@ extension WorkspaceState {
         return .sending
     }
 
-    func retryDelivery(of message: MessageItem) async {
+    /// Returns the message to show when the retry failed, or `nil`.
+    @discardableResult
+    func retryDelivery(of message: MessageItem) async -> String? {
         guard message.canRetryDelivery(at: .now),
             let client,
             let activeAccount,
             let activeAccountId,
             let selectedChat,
             selectedChat.id == message.groupIdHex
-        else { return }
+        else { return nil }
 
         let retryScope = Self.messageRetryScope(accountId: activeAccountId, groupIdHex: selectedChat.id)
-        guard !inFlightMessageRetryScopes.contains(retryScope) else { return }
+        guard !inFlightMessageRetryScopes.contains(retryScope) else { return nil }
         inFlightMessageRetryScopes.insert(retryScope)
         defer { inFlightMessageRetryScopes.remove(retryScope) }
 
         do {
-            // Retry the core's already-committed pending operation. Re-sending `wireBody`
+            // Retry the core's already-committed pending operation. Re-sending the text
             // would create a second MLS commit and a duplicate chat bubble.
             _ = try await client.retryGroupConvergence(
                 accountRef: activeAccount.accountRef,
                 groupIdHex: selectedChat.id
             )
+            return nil
         } catch {
-            lastError = UserFacingError.message(for: error)
+            return UserFacingError.message(for: error)
         }
     }
 
@@ -270,7 +228,7 @@ extension WorkspaceState {
     }
 
     var selectedTimelineMessagesForAction: [MessageItem] {
-        selectedMessages.filter { selectedTimelineMessageIds.contains($0.id) }
+        transcript.messages.filter { selectedTimelineMessageIds.contains($0.id) }
     }
 
     func beginMessageSelection(_ message: MessageItem) {
@@ -340,10 +298,6 @@ extension WorkspaceState {
         return messageDeletionCapability(target)
     }
 
-    func canDeleteMessage(_ message: MessageItem) -> Bool {
-        messageDeletionCapability(message).canDelete
-    }
-
     /// Adaptive supporting copy for the delete-confirmation surface. Explains the offered scopes
     /// without admin-branding the action, per the unified model.
     func messageDeletionScopeExplanation(_ target: MessageDeletionTarget) -> String {
@@ -363,32 +317,36 @@ extension WorkspaceState {
     /// Delete for Everyone acts only when every selected message allows it, so it never quietly
     /// turns into a local hide for some of them. `discardFailedSend` takes the selected sends that
     /// never got out, in either scope: nobody received them, so they are discarded locally
-    /// (MarmotKit 0.17 `discardFailedSend`), exactly as the row menu's Remove does.
+    /// (MarmotKit 0.17 `discardFailedSend`), exactly as the row menu's Remove does. Returns the
+    /// message to show when a deletion failed, or `nil`.
+    @discardableResult
     func deleteSelectedMessages(
         scope: MessageDeletionScope,
         discardFailedSend: (MessageItem) async -> Void
-    ) async {
+    ) async -> String? {
         let targets = selectedTimelineMessagesForAction.compactMap { message -> MessageDeletionTarget? in
             guard let target = messageDeletionTarget(for: message), messageDeletionCapability(target).canDelete
             else { return nil }
             return target
         }
-        guard !targets.isEmpty else { return }
+        guard !targets.isEmpty else { return nil }
         if scope == .forEveryone {
-            guard targets.allSatisfy({ messageDeletionCapability($0).canDeleteForEveryone }) else { return }
+            guard targets.allSatisfy({ messageDeletionCapability($0).canDeleteForEveryone }) else { return nil }
         }
+        var failure: String?
         var hiddenTargets: [MessageDeletionTarget] = []
         for target in targets {
             if target.message.isLocalPublishFailure {
                 await discardFailedSend(target.message)
             } else if scope == .forEveryone {
-                await deleteForEveryone(target)
+                failure = await deleteForEveryone(target) ?? failure
             } else {
                 hiddenTargets.append(target)
             }
         }
         deleteForMe(hiddenTargets)
         cancelMessageSelection()
+        return failure
     }
 
     /// Copies `text` to the system pasteboard.
@@ -403,13 +361,15 @@ extension WorkspaceState {
         copyTextHandler(text, concealed)
     }
 
-    func react(to message: MessageItem, emoji: String) async {
-        guard message.supportsChatActions else { return }
-        guard let client, let activeAccount, let selectedChat else { return }
+    /// Returns the message to show when the reaction failed, or `nil`.
+    @discardableResult
+    func react(to message: MessageItem, emoji: String) async -> String? {
+        guard message.supportsChatActions else { return nil }
+        guard let client, let activeAccount, let selectedChat else { return nil }
         // Reentrancy guard: drop a duplicate of the *same* in-flight reaction
         // (same target + emoji) while allowing a different emoji on the same message.
         let reactionKey = "\(selectedChat.id)\u{1F}\(message.id)\u{1F}\(emoji)"
-        guard !inFlightReactionKeys.contains(reactionKey) else { return }
+        guard !inFlightReactionKeys.contains(reactionKey) else { return nil }
         inFlightReactionKeys.insert(reactionKey)
         defer { inFlightReactionKeys.remove(reactionKey) }
         do {
@@ -419,20 +379,23 @@ extension WorkspaceState {
                 targetMessageId: message.id,
                 emoji: emoji
             )
+            return nil
         } catch {
-            lastError = UserFacingError.message(for: error)
+            return UserFacingError.message(for: error)
         }
     }
 
-    func removeReaction(_ reaction: MessageReaction, from message: MessageItem) async {
-        guard message.supportsChatActions else { return }
-        guard reaction.canRemoveOwnReaction else { return }
-        guard let client, let activeAccount, let selectedChat else { return }
+    /// Returns the message to show when the removal failed, or `nil`.
+    @discardableResult
+    func removeReaction(_ reaction: MessageReaction, from message: MessageItem) async -> String? {
+        guard message.supportsChatActions else { return nil }
+        guard reaction.canRemoveOwnReaction else { return nil }
+        guard let client, let activeAccount, let selectedChat else { return nil }
         // Reentrancy guard: MarmotKit's unreact retracts every reaction this account holds on the
         // target, so one in-flight removal per message covers every emoji on it. The prepared
         // conversation window carries no reaction event ids to delete individually.
         let reactionKey = "\(selectedChat.id)\u{1F}\(message.id)\u{1F}unreact"
-        guard !inFlightReactionKeys.contains(reactionKey) else { return }
+        guard !inFlightReactionKeys.contains(reactionKey) else { return nil }
         inFlightReactionKeys.insert(reactionKey)
         defer { inFlightReactionKeys.remove(reactionKey) }
         do {
@@ -441,31 +404,36 @@ extension WorkspaceState {
                 groupIdHex: selectedChat.id,
                 targetMessageId: message.id
             )
+            return nil
         } catch MarmotKitError.ReactionNotFound {
             // Already gone (another device, or a second click); the window catches up on its own.
+            return nil
         } catch {
-            lastError = UserFacingError.message(for: error)
+            return UserFacingError.message(for: error)
         }
     }
 
     /// Delete for everyone: publish a group-wide tombstone (self-retraction, or an admin moderating
     /// another member's group message). Re-checks the capability so a mis-rendered option can't
     /// drive an unauthorized retraction — the engine is the final authority, this is the local guard.
-    func deleteForEveryone(_ message: MessageItem) async {
-        guard let target = messageDeletionTarget(for: message) else { return }
-        await deleteForEveryone(target)
+    /// Returns the message to show when the deletion failed, or `nil`.
+    @discardableResult
+    func deleteForEveryone(_ message: MessageItem) async -> String? {
+        guard let target = messageDeletionTarget(for: message) else { return nil }
+        return await deleteForEveryone(target)
     }
 
-    func deleteForEveryone(_ target: MessageDeletionTarget) async {
+    @discardableResult
+    func deleteForEveryone(_ target: MessageDeletionTarget) async -> String? {
         let message = target.message
-        guard let client, messageDeletionCapability(target).canDeleteForEveryone else { return }
+        guard let client, messageDeletionCapability(target).canDeleteForEveryone else { return nil }
         // Reentrancy guard: drop a repeated delete of the same in-flight message.
         let inFlightKey = deleteInFlightKey(
             accountId: target.accountId,
             groupIdHex: target.groupIdHex,
             messageId: message.id
         )
-        guard !inFlightDeleteMessageIds.contains(inFlightKey) else { return }
+        guard !inFlightDeleteMessageIds.contains(inFlightKey) else { return nil }
         inFlightDeleteMessageIds.insert(inFlightKey)
         defer { inFlightDeleteMessageIds.remove(inFlightKey) }
         do {
@@ -475,8 +443,9 @@ extension WorkspaceState {
                 targetMessageId: message.id
             )
             clearComposerContextTargeting([message.id], accountId: target.accountId, groupIdHex: target.groupIdHex)
+            return nil
         } catch {
-            lastError = UserFacingError.message(for: error)
+            return UserFacingError.message(for: error)
         }
     }
 
@@ -529,7 +498,10 @@ extension WorkspaceState {
         }
     }
 
-    func sendDraft() async {
+    /// Sends the composer: a new message, or the edit it holds. Returns the message to show when an
+    /// edit failed, or `nil`; a new message that fails says so on its own bubble.
+    @discardableResult
+    func sendDraft() async -> String? {
         let text = canonicalizeMentions(in: draftText, selections: composerMentionSelections)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let mediaAttachments = pendingMediaAttachments
@@ -551,7 +523,7 @@ extension WorkspaceState {
             !isSending
         else {
             await sendNewDraftIfPossible(text: text, mediaAttachments: mediaAttachments)
-            return
+            return nil
         }
         isSending = true
         defer { isSending = false }
@@ -570,8 +542,9 @@ extension WorkspaceState {
             replyDraftContextByConversation[draftKey] = editContext.preservedReplyContext
             pendingMediaAttachmentsByConversation[draftKey] =
                 editContext.preservedMediaAttachments.isEmpty ? nil : editContext.preservedMediaAttachments
+            return nil
         } catch {
-            lastError = UserFacingError.message(for: error)
+            return UserFacingError.message(for: error)
         }
     }
 
@@ -587,51 +560,27 @@ extension WorkspaceState {
         else { return }
         isSending = true
         defer { isSending = false }
-        // Past the guards, so a send the core would refuse never moves the transcript. Both
-        // branches below empty the composer synchronously from here, so the bubble the user is
-        // scrolled to — pending or real — is part of the same view update.
+        // Past the guards, so a send the core would refuse never moves the transcript. The composer
+        // empties synchronously from here, so the bubble the user is scrolled to — pending or real —
+        // is part of the same view update.
         outgoingSendScrollGeneration &+= 1
 
-        if !mediaAttachments.isEmpty {
-            // Hand the send off and return: the composer empties immediately and the upload wait
-            // belongs to the pending outgoing bubble, not to the Send button.
-            handOffMediaSend(
-                mediaAttachments,
-                caption: text,
-                draftKey: draftKey,
-                account: activeAccount,
-                client: client
-            )
-            await deletePersistedComposerDraft(
-                for: draftKey,
-                accountRef: activeAccount.accountRef,
-                client: client
-            )
-            return
-        }
-
-        // Text empties the composer on hand-off too, before the publish rather than after it.
-        // Clearing only once `sendText`/`replyToMessage` returned meant the draft sat in the
-        // input for the whole relay round-trip — and since the message's own bubble appears
-        // from the local projection as soon as it is stored, the user saw the same text twice.
-        // What the composer gives up, the pending message below takes over: the transcript carries
-        // the message from here until the core has a row of its own for it.
-        let pending = PendingOutgoingTextMessage(
-            text: text,
+        // A recording goes out as audio and nothing else. Staging one already empties the composer
+        // and blocks every other staging path, so this is the last line of that invariant rather
+        // than a case the UI can reach. Dropping the caption here rather than at publish time also
+        // keeps the pending bubble honest: it never shows a caption the message will not carry.
+        let carriesVoiceMessage = mediaAttachments.contains(where: \.isVoiceMessage)
+        let message = PendingOutgoingMessage(
+            text: carriesVoiceMessage ? "" : text,
+            attachments: mediaAttachments,
+            // Read before the composer is cleared, which drops the banner along with the draft.
             replyContext: replyDraftContextByConversation[draftKey]
         )
         clearComposerAfterSend(for: draftKey, mediaAttachments: mediaAttachments)
-        // Parked in the same view update that empties the composer, and before the `await` below:
-        // deleting the persisted draft yields the main actor, so registering the row after it would
-        // leave a frame with the message in neither place — the disappearance this whole path
-        // exists to prevent. The media branch above hands off ahead of its own delete for the
-        // same reason.
-        beginPendingOutgoingTextSend(
-            pending,
-            for: draftKey,
-            account: activeAccount,
-            client: client
-        )
+        // In the same view update that empties the composer, and before the `await` below: it yields
+        // the main actor, so handing the message over after it would leave a frame with the message in
+        // neither place.
+        outgoingMessages.send(message, to: selectedChat.id, from: activeAccount, client: client)
         await deletePersistedComposerDraft(
             for: draftKey,
             accountRef: activeAccount.accountRef,
@@ -639,59 +588,10 @@ extension WorkspaceState {
         )
     }
 
-    /// Drops both halves of every outgoing text send: the publish chain and the pending rows that
-    /// chain is carrying. They are torn down together because a parked message whose publish task is
-    /// gone is a bubble that can never resolve — it would sit in the transcript claiming to be on its
-    /// way out with nothing left to send it.
-    func cancelAllOutgoingTextSends() {
-        for task in outgoingTextSendTasks.values {
-            task.cancel()
-        }
-        outgoingTextSendTasks.removeAll()
-        cancelAllPendingOutgoingTextSends()
-    }
-
-    func cancelOutgoingTextSends(for draftKey: ComposerDraftKey) {
-        outgoingTextSendTasks.removeValue(forKey: draftKey)?.cancel()
-        cancelPendingOutgoingTextSends(for: draftKey)
-    }
-
-    func cancelOutgoingTextSends(forAccountId accountId: String) {
-        for draftKey in outgoingTextSendTasks.keys.filter({ $0.accountId == accountId }) {
-            outgoingTextSendTasks.removeValue(forKey: draftKey)?.cancel()
-        }
-        cancelPendingOutgoingTextSends(forAccountId: accountId)
-    }
-
-    /// Moves a media draft out of the composer and into a pending outgoing message, then returns.
-    ///
-    /// Clearing the composer cancels any in-flight large-file draft copies so Send hands the whole
-    /// batch to MarmotKit's atomic upload-and-admit operation.
-    private func handOffMediaSend(
-        _ mediaAttachments: [PendingMediaAttachment],
-        caption: String,
-        draftKey: ComposerDraftKey,
-        account: AccountItem,
-        client: any MarmotRuntime
-    ) {
-        // A recording goes out as audio and nothing else. Staging one already empties the composer
-        // and blocks every other staging path, so this is the last line of that invariant rather
-        // than a case the UI can reach. Dropping the caption here rather than at publish time also
-        // keeps the pending bubble honest: it never shows a caption the message will not carry.
-        let carriesVoiceMessage = mediaAttachments.contains(where: \.isVoiceMessage)
-        // Read before the composer is cleared, which drops the banner along with the draft.
-        let replyContext = replyDraftContextByConversation[draftKey]
-        clearComposerAfterSend(for: draftKey, mediaAttachments: mediaAttachments)
-        beginPendingOutgoingMediaSend(
-            PendingOutgoingMediaMessage(
-                attachments: mediaAttachments,
-                caption: carriesVoiceMessage ? "" : caption,
-                replyContext: replyContext
-            ),
-            for: draftKey,
-            account: account,
-            client: client
-        )
+    /// Sends a failed message of the open chat again.
+    func retryOutgoingMessage(_ id: PendingOutgoingMessage.ID) {
+        guard let client, let activeAccount else { return }
+        outgoingMessages.retry(id, from: activeAccount, client: client)
     }
 
     /// Empties one conversation's composer.
@@ -713,139 +613,6 @@ extension WorkspaceState {
         let remainingAttachments = (pendingMediaAttachmentsByConversation[draftKey] ?? [])
             .filter { !sentIds.contains($0.id) }
         pendingMediaAttachmentsByConversation[draftKey] = remainingAttachments.isEmpty ? nil : remainingAttachments
-    }
-
-    /// Files the plaintext we just published under the same cache key the bubble will look it up
-    /// by, so an outgoing attachment renders from disk instead of round-tripping through Blossom.
-    ///
-    /// This is the durable copy, and it is what every render after the first one reads. The *first*
-    /// frame of the published row cannot come from here — opening the container, decrypting and
-    /// verifying is asynchronous, so a row that waited on it came up on a spinner over bytes this
-    /// process was still holding; it is primed from the outgoing message's own attachments instead
-    /// (`primeOwnSendMediaDownload`).
-    func cacheOutgoingMediaPlaintext(
-        _ attachments: [PendingMediaAttachment],
-        references: [MediaAttachmentReferenceFfi],
-        accountId: String,
-        groupIdHex: String
-    ) async {
-        // An attachment over the inline cap would evict most of the cache on its own, and MDK
-        // already retains the bytes it sent, so the bubble reads it back from there instead.
-        for (attachment, reference) in zip(attachments, references)
-        where OutgoingMediaDraftProcessor.isInline(attachment) {
-            let cacheKey = MessageMediaDiskCacheKey(
-                accountId: accountId,
-                groupIdHex: groupIdHex,
-                reference: reference
-            )
-            await mediaDiskCache.store(
-                MessageMediaDownload(
-                    data: attachment.data,
-                    fileName: attachment.fileName,
-                    mediaType: attachment.mediaType,
-                    sizeBytes: UInt64(attachment.data.count),
-                    // The id the cache would hand a read of this entry, so a row primed from the
-                    // send's own plaintext and one that later re-reads it from disk share a payload
-                    // identity — and with it one decoded image.
-                    payloadId: cacheKey.payloadID
-                ),
-                for: cacheKey
-            )
-        }
-    }
-
-    @discardableResult
-    func replaceMessages(
-        _ messages: [MessageItem],
-        groupIdHex: String,
-        paging: TimelinePagingState? = nil,
-        editMutations: [MessageEditMutation] = []
-    ) -> Bool {
-        // The window is already ordered, deduped, and capped by the runtime subscription,
-        // so render it as-is. The per-chat id/lookup caches live on the store
-        // (`MessageTimelineStore.replace` rebuilds them); we only mark this chat as the one
-        // cached window.
-        let nextPaging = paging ?? timelinePagingByChat[groupIdHex] ?? .empty
-        let timelineStore = ensureMessageTimelineStore(for: groupIdHex)
-
-        for (storeGroupId, store) in messageTimelineStores where storeGroupId != groupIdHex {
-            store.clear()
-        }
-
-        cachedMessageChatIds = [groupIdHex]
-        messageTimelineStores = [groupIdHex: timelineStore]
-        let didChangeMediaAttachments = timelineStore.replace(
-            with: messages,
-            editMutations: editMutations,
-            windowLimit: Self.timelineWindowLimit
-        )
-        if timelinePagingByChat.count == 1, timelinePagingByChat[groupIdHex] != nil {
-            timelinePagingByChat[groupIdHex] = nextPaging
-        } else {
-            timelinePagingByChat = [groupIdHex: nextPaging]
-        }
-        finishTimelineInitialLoad(groupIdHex: groupIdHex)
-        pruneMediaDownloadCache(keeping: groupIdHex)
-        return didChangeMediaAttachments
-    }
-
-    func pruneMessageCache(keeping groupIdHex: String?) {
-        defer {
-            pruneMediaDownloadCache(keeping: groupIdHex)
-        }
-
-        guard let groupIdHex else {
-            for store in messageTimelineStores.values {
-                store.clear()
-            }
-            cachedMessageChatIds = []
-            messageTimelineStores = [:]
-            timelinePagingByChat = [:]
-            timelineInitialLoadGroupId = nil
-            return
-        }
-
-        // Keep only the surviving chat's store and drop the rest. Whether the survivor stays
-        // "cached" mirrors the old behaviour: it was cached iff its window had been recorded
-        // (now tracked by `cachedMessageChatIds`) rather than merely having an empty store.
-        let survivorWasCached = cachedMessageChatIds.contains(groupIdHex)
-        if let timelineStore = messageTimelineStores[groupIdHex] {
-            for (storeGroupId, store) in messageTimelineStores where storeGroupId != groupIdHex {
-                store.clear()
-            }
-            messageTimelineStores = [groupIdHex: timelineStore]
-            cachedMessageChatIds = survivorWasCached ? [groupIdHex] : []
-        } else {
-            for store in messageTimelineStores.values {
-                store.clear()
-            }
-            messageTimelineStores = [:]
-            cachedMessageChatIds = []
-        }
-        if let paging = timelinePagingByChat[groupIdHex] {
-            timelinePagingByChat = [groupIdHex: paging]
-        } else {
-            timelinePagingByChat = [:]
-        }
-        if timelineInitialLoadGroupId != groupIdHex {
-            timelineInitialLoadGroupId = nil
-        } else if messageTimelineStores[groupIdHex]?.isLoaded == true {
-            timelineInitialLoadGroupId = nil
-        }
-    }
-
-    func beginTimelineInitialLoadIfNeeded(groupIdHex: String) {
-        if !ensureMessageTimelineStore(for: groupIdHex).isLoaded {
-            timelineInitialLoadGroupId = groupIdHex
-        } else if timelineInitialLoadGroupId == groupIdHex {
-            timelineInitialLoadGroupId = nil
-        }
-    }
-
-    func finishTimelineInitialLoad(groupIdHex: String) {
-        if timelineInitialLoadGroupId == groupIdHex {
-            timelineInitialLoadGroupId = nil
-        }
     }
 
     /// Advances the read marker to the newest row MarmotKit counts as unread activity. With
@@ -872,10 +639,7 @@ extension WorkspaceState {
         let isAuthoritativeGroup = selectedChat?.isAuthoritativeGroup ?? false
         guard
             let latest = latestReadableActivityMessage(
-                groupIdHex: groupIdHex,
-                isAuthoritativeGroup: isAuthoritativeGroup,
-                within: visibleMessageIds
-            )
+                isAuthoritativeGroup: isAuthoritativeGroup, within: visibleMessageIds)
         else {
             return
         }
@@ -886,15 +650,12 @@ extension WorkspaceState {
         lastMarkedReadMarkers[groupIdHex] = marker
 
         do {
-            let row = try await commitReadMarker(
+            try await commitReadMarker(
                 marker,
                 groupIdHex: groupIdHex,
                 account: account,
                 client: client
             )
-            if let row {
-                await applyChatRow(row, account: account, shouldEnrich: false)
-            }
         } catch {
             // Account switches clear these dictionaries, so never repopulate them for a stale
             // account. A same-account chat switch is different: roll back the per-group slot so
@@ -911,25 +672,25 @@ extension WorkspaceState {
         }
     }
 
-    func latestReadableActivityMessage(
-        groupIdHex: String,
+    private func latestReadableActivityMessage(
         isAuthoritativeGroup: Bool,
-        within visibleMessageIds: Set<String>? = nil
+        within visibleMessageIds: Set<String>?
     ) -> MessageItem? {
-        ensureMessageTimelineStore(for: groupIdHex).messages.last { message in
+        transcript.messages.last { message in
             message.countsAsReadActivity(inAuthoritativeGroup: isAuthoritativeGroup) && !message.isDeleted
                 && visibleMessageIds.map { $0.contains(message.id) } ?? true
         }
     }
 
     /// Sends `markTimelineMessageRead` for `marker` and reconciles the account's confirmed marker
-    /// state if `account` is still active when the FFI returns.
+    /// state if `account` is still active when the FFI returns. Once nothing in the chat is unread, its
+    /// notifications leave Notification Center, whichever account is active.
     func commitReadMarker(
         _ marker: ReadMarker,
         groupIdHex: String,
         account: AccountItem,
         client: any MarmotRuntime
-    ) async throws -> ChatListRowFfi? {
+    ) async throws {
         let accountRef = account.accountRef
         let messageId = marker.messageId
         let row = try await FFIExecutor.run {
@@ -942,15 +703,23 @@ extension WorkspaceState {
         // Read-marker bookkeeping belongs to the account/group, not to the currently
         // selected conversation. Navigating to another chat while the FFI is in flight
         // must not discard a successful commit or leave the confirmed marker stale.
-        guard activeAccountId == account.id else { return nil }
-        let committedState = ReadMarker.afterSuccessfulCommit(
-            current: lastMarkedReadMarkers[groupIdHex],
-            confirmed: lastConfirmedReadMarkers[groupIdHex],
-            attempted: marker
-        )
-        lastMarkedReadMarkers[groupIdHex] = committedState.current
-        lastConfirmedReadMarkers[groupIdHex] = committedState.confirmed
-        return row
+        if activeAccountId == account.id {
+            let committedState = ReadMarker.afterSuccessfulCommit(
+                current: lastMarkedReadMarkers[groupIdHex],
+                confirmed: lastConfirmedReadMarkers[groupIdHex],
+                attempted: marker
+            )
+            lastMarkedReadMarkers[groupIdHex] = committedState.current
+            lastConfirmedReadMarkers[groupIdHex] = committedState.confirmed
+        }
+        if let row, !row.hasUnread {
+            // For a chat MarmotKit has replaced, the row is its successor's.
+            await localNotificationCenter.removeNotifications(
+                forAccountIdHexes: [account.accountIdHex],
+                groupIdHexes: [groupIdHex, row.groupIdHex],
+                includingIdentifiers: []
+            )
+        }
     }
 
     /// Flush any read-marking that was deferred while the conversation was not visible.

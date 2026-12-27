@@ -132,40 +132,18 @@ struct DisplayCopyTests {
         #expect(RelayPublishState.published.label != RelayPublishState.notPublished.label)
     }
 
-    @Test func relayRowsListTheirRolesInCanonicalOrder() {
-        let item = RelayEndpointItem(
-            id: "wss://relay.example",
-            displayName: "relay.example",
-            url: "wss://relay.example",
-            roles: [.inbox, .profile],
-            isInsecure: false,
-            publishState: .published
-        )
-        #expect(item.orderedRoles == RelayRole.allCases)
-
-        let inboxOnly = RelayEndpointItem(
-            id: "wss://inbox.example",
-            displayName: "inbox.example",
-            url: "wss://inbox.example",
-            roles: [.inbox],
-            isInsecure: false,
-            publishState: .notPublished
-        )
-        #expect(inboxOnly.orderedRoles == [.inbox])
-    }
-
-    @Test func everyAgentPromptCarriesTheNpubAndTheConnectorGuide() {
+    @Test func agentSetupPromptCarriesTheNpubAndTheInstallGuide() {
         let npub = "npub1agentowner"
-        let guide = AIAgentConnector.documentationURL.absoluteString
+        let prompt = AIAgentConnector.setupPrompt(npub: npub)
+        #expect(prompt.contains(npub))
+        #expect(prompt.contains("https://raw.githubusercontent.com/marmot-protocol/marmot-agents/canary/INSTALL.md"))
+        #expect(!prompt.contains("marmot-protocol/mdk"))
+        #expect(
+            AIAgentConnector.documentationURL.absoluteString
+                == "https://github.com/marmot-protocol/marmot-agents/blob/canary/README.md#installing-an-agent")
         let connectors = AIAgentConnector.allCases
-        for connector in connectors {
-            let prompt = connector.prompt(npub: npub)
-            #expect(prompt.contains(npub), "\(connector) prompt dropped the npub")
-            #expect(prompt.contains(guide), "\(connector) prompt dropped the connector guide")
-        }
         #expect(Set(connectors.map(\.name)).count == connectors.count)
         #expect(Set(connectors.map(\.subtitle)).count == connectors.count)
-        #expect(Set(connectors.map { $0.prompt(npub: npub) }).count == connectors.count)
     }
 
     @Test func transcriptExportErrorsNameTheirPath() throws {

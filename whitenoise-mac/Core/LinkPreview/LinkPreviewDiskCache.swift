@@ -78,7 +78,6 @@ nonisolated final class LinkPreviewDiskCache: @unchecked Sendable {
 
     private static let directoryName = "WhiteNoiseLinkPreviewCache"
     private static let versionDirectoryName = "v1"
-    private static let accessTouchIntervalSeconds: TimeInterval = 3_600
     private static let maximumExpirationSweepIntervalSeconds: TimeInterval = 6 * 3_600
     private static let keychain = EncryptedDiskCacheKeychain(
         service: AppFlavor.current.linkPreviewCacheKeychainService,
@@ -285,9 +284,6 @@ nonisolated final class LinkPreviewDiskCache: @unchecked Sendable {
             },
             requiresPayload: { record in
                 record.hasPreview && record.hasImage
-            },
-            onHit: { _, entryDirectory, now in
-                Self.touchEntryIfNeeded(entryDirectory: entryDirectory, now: now)
             }
         )
     }
@@ -320,16 +316,6 @@ nonisolated final class LinkPreviewDiskCache: @unchecked Sendable {
                 )
             },
             payload: imageData
-        )
-    }
-
-    private static func touchEntryIfNeeded(entryDirectory: URL, now: TimeInterval) {
-        let values = try? entryDirectory.resourceValues(forKeys: [.contentModificationDateKey])
-        let lastUsed = values?.contentModificationDate?.timeIntervalSince1970 ?? 0
-        guard now - lastUsed >= accessTouchIntervalSeconds else { return }
-        try? FileManager.default.setAttributes(
-            [.modificationDate: Date(timeIntervalSince1970: now)],
-            ofItemAtPath: entryDirectory.path
         )
     }
 

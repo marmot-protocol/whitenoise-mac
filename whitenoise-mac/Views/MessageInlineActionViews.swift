@@ -314,9 +314,11 @@ struct QuickReactionButtons<Label: View>: View {
 }
 
 extension MessageReactionPick {
-    /// Sends the pick: a new reaction, or the retraction of one the account already holds.
+    /// Sends the pick: a new reaction, or the retraction of one the account already holds. Returns
+    /// the message to show when it failed, or `nil`.
     @MainActor
-    func perform(on message: MessageItem, in workspace: WorkspaceState) async {
+    @discardableResult
+    func perform(on message: MessageItem, in workspace: WorkspaceState) async -> String? {
         switch self {
         case .add(let emoji):
             await workspace.react(to: message, emoji: emoji)

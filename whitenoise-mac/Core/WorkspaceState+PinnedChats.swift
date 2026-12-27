@@ -96,7 +96,7 @@ extension WorkspaceState {
             mirrorPinnedChatIds(Set(state.orderedGroupIds), forAccountId: accountId)
         } catch {
             guard activeAccountId == accountId else { return }
-            lastError = UserFacingError.message(for: error)
+            setBackgroundStatus(UserFacingError.message(for: error))
         }
     }
 
@@ -104,15 +104,6 @@ extension WorkspaceState {
     func mirrorPinnedChatIds(from rows: [ChatListRowFfi], forAccountId accountId: String) {
         let pinnedIds = Set(rows.lazy.filter(\.pinned).map(\.groupIdHex))
         guard pinnedIds != pinnedChatIds(forAccountId: accountId) else { return }
-        pinnedChatIdsByAccount[accountId] = pinnedIds.isEmpty ? nil : pinnedIds
-    }
-
-    /// Adopts one row's pin from a live delta, which says nothing about the other rows.
-    func mirrorPinnedChatId(from row: ChatListRowFfi, forAccountId accountId: String) {
-        var pinnedIds = pinnedChatIds(forAccountId: accountId)
-        let didChange =
-            row.pinned ? pinnedIds.insert(row.groupIdHex).inserted : pinnedIds.remove(row.groupIdHex) != nil
-        guard didChange else { return }
         pinnedChatIdsByAccount[accountId] = pinnedIds.isEmpty ? nil : pinnedIds
     }
 

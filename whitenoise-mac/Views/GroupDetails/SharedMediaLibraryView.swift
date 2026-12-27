@@ -172,7 +172,7 @@ private struct SharedMediaEntryFocus: NSViewRepresentable {
 }
 
 /// The Media/Files switch, centred, with a small spinner at the trailing inset while a page loads.
-private struct SharedMediaLibraryHeader: View {
+struct SharedMediaLibraryHeader: View {
     @Binding var category: SharedMediaLibraryCategory
     let isLoading: Bool
 
@@ -207,10 +207,12 @@ private struct SharedMediaCategoryPicker: View {
 }
 
 /// Photos and videos as a square grid, a month header over each run.
-private struct SharedMediaLibraryGrid: View {
+struct SharedMediaLibraryGrid: View {
     @Environment(\.locale) private var locale
     let sections: [SharedMediaMonthSection<RetainedAttachmentItem>]
-    let model: AttachmentViewModel
+    let model: any RetainedAttachmentProviding
+    var selectedItemID: String? = nil
+    var onShowInChat: ((RetainedAttachmentItem) -> Void)? = nil
     let onOpen: (RetainedAttachmentItem) -> Void
 
     var body: some View {
@@ -222,23 +224,38 @@ private struct SharedMediaLibraryGrid: View {
                 SharedMediaLoadMoreButton(model: model)
             }
         } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    ForEach(sections) { section in
-                        VStack(alignment: .leading, spacing: 8) {
-                            SharedMediaMonthHeader(title: section.title)
-                            LazyVGrid(columns: SharedMediaGridLayout.columns, spacing: SharedMediaGridLayout.gap) {
-                                ForEach(section.items) { item in
-                                    RetainedMediaTile(item: item, model: model, onOpen: onOpen)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 16) {
+                        ForEach(sections) { section in
+                            VStack(alignment: .leading, spacing: 8) {
+                                SharedMediaMonthHeader(title: section.title)
+                                LazyVGrid(columns: SharedMediaGridLayout.columns, spacing: SharedMediaGridLayout.gap) {
+                                    ForEach(section.items) { item in
+                                        RetainedMediaTile(
+                                            item: item,
+                                            model: model,
+                                            isSelected: selectedItemID == item.id,
+                                            onShowInChat: onShowInChat,
+                                            onOpen: onOpen
+                                        )
+                                        .id(item.id)
+                                    }
                                 }
                             }
                         }
+                        SharedMediaLoadMoreButton(model: model)
+                            .frame(maxWidth: .infinity)
                     }
-                    SharedMediaLoadMoreButton(model: model)
-                        .frame(maxWidth: .infinity)
+                    .padding(.horizontal, SharedMediaGridLayout.horizontalInset)
+                    .padding(.vertical, 16)
                 }
-                .padding(.horizontal, SharedMediaGridLayout.horizontalInset)
-                .padding(.vertical, 16)
+                .onChange(of: selectedItemID) { _, id in
+                    guard let id else { return }
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        proxy.scrollTo(id, anchor: .center)
+                    }
+                }
             }
         }
     }
@@ -246,7 +263,7 @@ private struct SharedMediaLibraryGrid: View {
 
 /// An empty category, centred in the pane, with paging into older history under it while there is
 /// any.
-private struct SharedMediaLibraryEmptyState<Footer: View>: View {
+struct SharedMediaLibraryEmptyState<Footer: View>: View {
     let title: String
     let systemImage: String
     @ViewBuilder let footer: Footer
@@ -262,14 +279,14 @@ private struct SharedMediaLibraryEmptyState<Footer: View>: View {
 
 /// The gallery inside the inspector column: three square columns across, as on iOS, with thin
 /// gutters so the photos read as one sheet rather than separate cards.
-private enum SharedMediaGridLayout {
+enum SharedMediaGridLayout {
     /// The page's leading and trailing inset, the inspector form's own.
     static let horizontalInset: CGFloat = 20
     static let gap: CGFloat = 4
     static let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: gap), count: 3)
 }
 
-private struct SharedMediaMonthHeader: View {
+struct SharedMediaMonthHeader: View {
     let title: String
 
     var body: some View {
@@ -280,9 +297,9 @@ private struct SharedMediaMonthHeader: View {
 }
 
 /// Pages in older history. Absent once the core says there is nothing older.
-private struct SharedMediaLoadMoreButton: View {
+struct SharedMediaLoadMoreButton: View {
     @Environment(\.locale) private var locale
-    let model: AttachmentViewModel
+    let model: any RetainedAttachmentProviding
 
     var body: some View {
         if model.hasMore {

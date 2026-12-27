@@ -190,6 +190,10 @@ nonisolated enum UserFacingError {
             L10n.string("Couldn’t upload group invitation data. Check your connection and try again.")
         case .RelayCheckRunning:
             L10n.string("A relay check is already running. Try again once it finishes.")
+        case .RelayWarningNotDismissible:
+            L10n.string("This relay warning can’t be dismissed.")
+        case .StaleRelayRepairProposal:
+            L10n.string("Your relay settings changed. Review the latest repair plan and try again.")
         case .ReactionNotFound:
             L10n.string("That reaction is already gone.")
         case .GroupRecoveryUnsettled:
@@ -275,7 +279,7 @@ nonisolated enum UserFacingError {
             .InvalidHex, .InvalidAppComponent, .InvalidChatListQuery, .ChatWindowInvalidLimit, .ChatWindowStale,
             .ChatWindowClosed, .ChatWindowQuery, .ConversationWindowInvalidLimit, .ConversationWindowStale,
             .ConversationWindowWrongGeneration, .ConversationWindowClosed, .ConversationWindowQuery,
-            .ConversationWindowPresentation, .Runtime:
+            .ConversationWindowPresentation, .InvalidNetworkPolicy, .NetworkPolicyUnavailable, .Runtime, .Refused:
             fallback ?? L10n.string("Something went wrong. Please try again.")
         }
     }
@@ -317,6 +321,12 @@ nonisolated enum UserFacingError {
             L10n.string("Your signer signed this account out. Connect it again to continue.")
         case .PermissionApprovalRequired:
             L10n.string("Review and approve your signer's permissions, then try again.")
+        case .AccountBound:
+            L10n.string("This account is already connected to a remote signer. Replace or disconnect it first.")
+        case .ClientKeyInUse:
+            L10n.string(
+                "This remote-signer key is already in use by another connection. Create a new bunker link and try again."
+            )
         case .Timeout, .Unavailable, .RelayPublish, .Disconnected, .Busy:
             L10n.string("Your signer is unavailable.")
         case .Invalid, .ProxyConfig, .Unsupported, .Storage, .RequestNotFound:

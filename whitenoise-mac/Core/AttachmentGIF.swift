@@ -39,9 +39,8 @@ nonisolated enum AttachmentGIF {
         stopsWhenCancelled: Bool = false
     ) -> CGImageSource? {
         guard hasSignature(data), data.count <= maxBytes,
-            let source = CGImageSourceCreateWithData(
-                data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
-            CGImageSourceGetType(source) as String? == UTType.gif.identifier,
+            let source = MediaContentSniffer.gifSource(
+                for: data, options: [kCGImageSourceShouldCache: false] as CFDictionary),
             CGImageSourceGetStatus(source) == .statusComplete
         else { return nil }
         let count = CGImageSourceGetCount(source)

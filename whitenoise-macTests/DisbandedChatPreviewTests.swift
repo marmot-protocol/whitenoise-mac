@@ -154,7 +154,7 @@ struct DisbandedChatPreviewTests {
     /// Someone else ended the group: the row names them, by the same name the other system rows use.
     @MainActor
     @Test func timelineDisbandRowByAnotherMemberNamesThem() {
-        let profiles = [alice: ChatPeerProfile(accountIdHex: alice, displayName: "Alice", pictureURL: nil)]
+        let profiles = [alice: ChatPeerProfile(accountIdHex: alice, publishedName: "Alice", pictureURL: nil)]
 
         let body = disbandRowBody(actor: alice, activeAccountIdHex: selfId, senderProfiles: profiles)
 

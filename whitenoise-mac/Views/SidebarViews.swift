@@ -55,18 +55,22 @@ struct ChatListDrawerView: View {
     let onAddProfile: () -> Void
     let onOpenDevicesSettings: () -> Void
     let onOpenGlobalSearchResult: (GlobalMessageSearchResult, String) -> Void
-    /// The New group draft's picture. Kept between the members and name panes, and dropped once
-    /// the composer leaves the group flow: closed (on Create, on cancel, on the account switch that
+    /// The New group draft's picture, with its pick error. The picture is kept between the members
+    /// and name panes, the error only until the pane changes. Both are dropped once the composer leaves the group flow: closed (on Create, on cancel, on the account switch that
     /// closes it) or back on its first pane, which is also where New Chat restarts a draft.
-    @State private var groupDraftImage: GroupDraftImage?
+    @State private var groupDraftPicture = GroupDraftPicture()
     /// The sidebar's one search field, in its row under the toolbar (M-26).
     @FocusState private var isSearchFocused: Bool
+    /// Keeps the empty search bar open while the user tabs across its Chat, Sender, and Date controls.
+    @FocusState private var isFilterBarFocused: Bool
     /// The chat result ↓ / ↑ have reached from the search field. Only marked, never opened, until
     /// Return; the Messages section keeps its own reached match after the chats.
     @State private var searchHighlightedChatId: String?
-    /// Whether the search field's row is open under the toolbar. A query in the field keeps it open
-    /// as well.
+    /// Whether the search field's row is open under the toolbar. A query or active filter keeps it
+    /// open as well.
     @State private var isSearchExpanded = false
+    @State private var isDateFilterPresented = false
+    @State private var emptyCollapseTask: Task<Void, Never>?
     /// A pending request (`⇧⌘F`, the toolbar's Search) to put the caret in the search field, even when
     /// it already shows a query. The field clears it once it has taken focus.
     @State private var searchFieldFocusRequest: UUID?
@@ -121,7 +125,7 @@ struct ChatListDrawerView: View {
                 case .chooseMembers:
                     ChooseMembersPanelView()
                 case .nameGroup:
-                    NameGroupPanelView(draftImage: $groupDraftImage)
+                    NameGroupPanelView(draftPicture: $groupDraftPicture)
                 }
             } else {
                 let filter = workspace.chatListFilter
@@ -134,20 +138,33 @@ struct ChatListDrawerView: View {
                 // With message matches listed, a failed chat search says so in the Chats section
                 // rather than in the overlay those matches replace.
                 let showsChatSearchFailure =
-                    showsMessageSection && visibleChats.isEmpty && search?.phase == .failed
+                    hasSearchText && showsMessageSection && visibleChats.isEmpty && search?.phase == .failed
 
                 if showsSearchField {
                     // Its own full-width row at the top of the sidebar, under the toolbar, as in
                     // Mail and Notes; the toolbar keeps Filter and New Chat beside it.
-                    SidebarSearchField(
-                        text: $workspace.searchText,
-                        isFocused: $isSearchFocused,
-                        focusRequest: searchFieldFocusRequest,
-                        onFocusRequestHandled: { handled in
-                            if searchFieldFocusRequest == handled { searchFieldFocusRequest = nil }
-                        },
-                        onDismiss: dismissSearch
-                    )
+                    VStack(spacing: 8) {
+                        SidebarSearchField(
+                            text: $workspace.searchText,
+                            hasActiveFilters: hasMessageSearchFilters,
+                            isFocused: $isSearchFocused,
+                            focusRequest: searchFieldFocusRequest,
+                            onFocusRequestHandled: { handled in
+                                if searchFieldFocusRequest == handled { searchFieldFocusRequest = nil }
+                            },
+                            onDismiss: dismissSearch
+                        )
+
+                        if let globalSearch {
+                            SidebarMessageSearchFilterBar(
+                                model: globalSearch,
+                                chatOptions: searchFilterChatOptions,
+                                senderOptions: searchFilterSenderOptions,
+                                isDatePopoverPresented: $isDateFilterPresented
+                            )
+                            .focused($isFilterBarFocused)
+                        }
+                    }
                     .padding(.horizontal, MessagesLayout.sidebarListRowInset)
                     .padding(.top, 4)
                     .padding(.bottom, 8)
@@ -162,7 +179,7 @@ struct ChatListDrawerView: View {
                         historyNotices: historyNotices,
                         recoveryStatus: recoveryStatus,
                         // With no chats, the detail pane's empty state says the same thing.
-                        showsPostLinkNotice: !workspace.hasNoChats,
+                        showsPostLinkNotice: !visibleChats.isEmpty || model?.presentedRows.isEmpty == false,
                         onReviewOtherProfileLinkRequest: onReviewOtherProfileLinkRequest,
                         onOpenDevicesSettings: onOpenDevicesSettings,
                         onRowHeightChange: { row, height in noticeRowHeights[row] = height }
@@ -170,20 +187,39 @@ struct ChatListDrawerView: View {
                     List(selection: openChatSelection(in: visibleChats)) {
                         noticeRows
 
+                        // An account with no chats at all is told so by the detail pane, which has room
+                        // for the invitation to start one and nothing else to say. Repeating it here left
+                        // the window holding two notices about the same nothing.
                         if visibleChats.isEmpty, !showsMessageSection,
-                            isSearching || filter != .active || !workspace.hasNoChats
+                            isSearching || filter != .active || model?.hasNoChats != true
                         {
                             let noticesHeight = noticeRows.shownRows.reduce(CGFloat.zero) { height, row in
                                 height + (noticeRowHeights[row] ?? 0)
                             }
                             Group {
-                                if isSearching, search?.phase != .ready, search?.phase != .failed {
+                                if hasSearchText, search?.phase != .ready, search?.phase != .failed {
                                     ProgressView()
                                         .controlSize(.small)
                                         .allowsHitTesting(false)
-                                } else if isSearching, search?.phase == .failed {
+                                } else if hasSearchText, search?.phase == .failed {
                                     ChatListSearchFailedState(retry: retryChatSearch)
                                         .padding()
+                                } else if hasMessageSearchFilters {
+                                    ContentUnavailableView {
+                                        Label(
+                                            L10n.string("No matching messages", locale: locale),
+                                            systemImage: "magnifyingglass"
+                                        )
+                                    } actions: {
+                                        Button(L10n.string("Clear Filters", locale: locale)) {
+                                            isDateFilterPresented = false
+                                            globalSearch?.clearFilters()
+                                        }
+                                        .wnSecondaryButtonStyle()
+                                        .controlSize(.small)
+                                        .accessibilityIdentifier("message.search.empty.clearFilters")
+                                    }
+                                    .controlSize(.small)
                                 } else if isSearching {
                                     // No chats and no messages: the system's own no-results view (M-26).
                                     ContentUnavailableView.search(
@@ -192,30 +228,12 @@ struct ChatListDrawerView: View {
                                     .controlSize(.small)
                                     .allowsHitTesting(false)
                                 } else {
-                                    switch filter {
-                                    case .archived:
-                                        ArchivedEmptyDrawerState()
-                                    case .unread:
-                                        UnreadEmptyDrawerState()
-                                    case .invites:
-                                        InvitesEmptyDrawerState()
-                                    case .left:
-                                        LeftEmptyDrawerState()
-                                    case .active:
-                                        // An account with no chats at all is told so by the detail
-                                        // pane, which has room for the invitation to start one and
-                                        // nothing else to say. Repeating it here left the window
-                                        // holding two notices about the same nothing. When the
-                                        // active drawer is empty only because everything is
-                                        // archived, the detail pane is back to "No Chat Selected" and
-                                        // this rail is the only place that fact can be stated.
-                                        if !workspace.hasNoChats {
-                                            EmptyDrawerState(
-                                                allChatsAreInArchive: workspace.activeChats.isEmpty
-                                                    && !workspace.archivedChats.contains(where: \.belongsToLeft)
-                                            )
-                                        }
-                                    }
+                                    ChatListPlaceholder(
+                                        hasLoaded: model?.hasLoaded == true, failure: model?.loadFailure,
+                                        filter: filter,
+                                        allChatsAreInArchive: workspace.activeChats.isEmpty
+                                            && !workspace.archivedChats.contains(where: \.belongsToLeft)
+                                    )
                                 }
                             }
                             .frame(maxWidth: .infinity, minHeight: max(0, listHeight - noticesHeight))
@@ -244,18 +262,18 @@ struct ChatListDrawerView: View {
                                     visibleChats.first { $0.id == id }
                                         ?? model?.chatItem(groupIdHex: id, nicknames: nicknames)
                                 },
-                                resolveArchivedIds: isSearching
+                                resolveArchivedIds: hasSearchText
                                     ? { [model, rows = search?.rows ?? []] selectedIds in
                                         model?.archivedGroupIds(in: rows, selectedIds: selectedIds) ?? []
                                     } : nil,
                                 menus: rowMenus,
-                                titleHighlight: isSearching
+                                titleHighlight: hasSearchText
                                     ? MessageSearchHighlight(query: workspace.searchText) : nil,
                                 searchHighlightedChatId: isSearchFocused ? searchHighlightedChatId : nil,
                                 // A message result reached from the field owns the one fill.
                                 reachedMessageResult: isSearchFocused && messageResults?.selectedResultID != nil
                             ) { chat in
-                                if isSearching {
+                                if hasSearchText {
                                     search?.setVisibleAnchor(groupIdHex: chat.id)
                                     if chat.id == visibleChats.last?.id { search?.pageForward() }
                                     if chat.id == visibleChats.first?.id { search?.pageBackward() }
@@ -271,7 +289,7 @@ struct ChatListDrawerView: View {
                                 }
                             }
 
-                            if isSearching, search?.isTruncated == true, search?.hasMoreRows == false {
+                            if hasSearchText, search?.isTruncated == true, search?.hasMoreRows == false {
                                 ChatListSearchTruncatedNote()
                                     .listRowSeparator(.hidden)
                                     .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 8, trailing: 8))
@@ -392,7 +410,7 @@ struct ChatListDrawerView: View {
                         syncMessageSearch()
                     }
                     .onChange(
-                        of: isShowingArchived && messageResults != nil
+                        of: isShowingArchived && hasSearchText && messageResults != nil
                             ? archivedSnippetQuery(for: visibleChats)
                             : nil,
                         initial: true
@@ -422,7 +440,7 @@ struct ChatListDrawerView: View {
                     }
                     .onChange(
                         of: ChatListSelectionScope(
-                            query: isSearching
+                            query: hasSearchText
                                 ? search?.matchesQuery ?? filter.unfilteredQuery
                                 : filter.unfilteredQuery,
                             // Every tab reads Select All's universe from MDK. The inbox and search
@@ -465,26 +483,46 @@ struct ChatListDrawerView: View {
             openSearch()
         }
         .onChange(of: workspace.activeAccountId) {
+            isDateFilterPresented = false
             collapseSearchField()
         }
         .onChange(of: isSearchFocused) { _, focused in
             globalSearch?.isFieldFocused = focused
-            guard !focused else { return }
+            guard !focused else {
+                emptyCollapseTask?.cancel()
+                emptyCollapseTask = nil
+                return
+            }
             // Both keyboard highlights are transient: neither outlives the field's focus, so a
             // reached message can't stay filled beside the open chat's fill.
             searchHighlightedChatId = nil
             globalSearch?.selectedResultID = nil
-            syncMessageSearch(searchLostFocus: true)
-            // An empty field that loses focus puts its row away.
-            if !isSearching {
-                workspace.searchText = ""
-                withAnimation(searchFieldAnimation) { isSearchExpanded = false }
+            scheduleEmptySearchCollapseCheck()
+        }
+        .onChange(of: isFilterBarFocused) { _, focused in
+            if focused {
+                emptyCollapseTask?.cancel()
+                emptyCollapseTask = nil
+            } else {
+                scheduleEmptySearchCollapseCheck()
             }
+        }
+        .onChange(of: isDateFilterPresented) { _, presented in
+            if presented {
+                emptyCollapseTask?.cancel()
+                emptyCollapseTask = nil
+            } else {
+                scheduleEmptySearchCollapseCheck()
+            }
+        }
+        .onChange(of: globalSearch?.filters) { _, _ in
+            searchHighlightedChatId = nil
+            syncMessageSearch()
         }
         .animation(reduceMotion ? .none : .smooth(duration: 0.18), value: selection?.isActive == true)
         .onChange(of: showsSelectableList) { _, shows in
-            // Selection belongs to the list on screen: settings or the composer
-            // replacing it ends selection mode rather than leaving it armed out of sight.
+            // Selection belongs to the list on screen: the composer replacing it ends selection mode
+            // rather than leaving it armed out of sight.
             if !shows {
                 selection?.end()
                 // Uncovering a draft clears search. Opening New Chat normally keeps the query
@@ -499,9 +537,12 @@ struct ChatListDrawerView: View {
         // Selection would stay armed with no Done button on screen, and the conversation toolbar
         // leaves Escape to that missing button.
         .onDisappear {
+            emptyCollapseTask?.cancel()
+            emptyCollapseTask = nil
+            isDateFilterPresented = false
             selection?.end()
-            // Settings (or anything else) in the sidebar's place: stop the message search. The
-            // query stays in the field, and the list's `onAppear` resumes it on the way back.
+            // Stop the message search too. The query stays in the field, and the list's `onAppear`
+            // resumes it on the way back.
             globalSearch?.isFieldFocused = false
             globalSearch?.dismiss()
         }
@@ -509,7 +550,7 @@ struct ChatListDrawerView: View {
             if isVisible {
                 globalSearch?.dismiss()
             } else {
-                groupDraftImage = nil
+                groupDraftPicture = GroupDraftPicture()
                 // A chat or result opened from the search closed the composer it covered.
                 globalSearch?.releaseComposerCover()
                 syncMessageSearch()
@@ -523,15 +564,18 @@ struct ChatListDrawerView: View {
             SidebarGlobalSearchViewModel.uncoverComposer(in: workspace, globalSearch: globalSearch)
         }
         .onChange(of: workspace.composePane) { _, pane in
-            if pane == .newChat { groupDraftImage = nil }
+            if pane == .newChat {
+                groupDraftPicture = GroupDraftPicture()
+            } else {
+                groupDraftPicture.clearPickError()
+            }
         }
         .modifier(ChatListSelectionDialogs(model: selection))
     }
 
-    /// Whether the search field's row is under the toolbar: opened, or holding a query.
+    /// Whether the search field's row is under the toolbar: opened, holding a query, or filtered.
     private var showsSearchField: Bool {
-        isSearchExpanded || isSearchFocused
-            || !workspace.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        isSearchExpanded || isSearchFocused || isFilterBarFocused || isDateFilterPresented || isSearching
     }
 
     /// The search field's row coming in and going, with the toolbar capsule's loupe.
@@ -543,13 +587,18 @@ struct ChatListDrawerView: View {
     /// screen, through its first-responder bridge; focusing it from here would land before the field
     /// exists and leave the caret elsewhere.
     private func openSearch() {
+        emptyCollapseTask?.cancel()
+        emptyCollapseTask = nil
         withAnimation(searchFieldAnimation) { isSearchExpanded = true }
         searchFieldFocusRequest = UUID()
     }
 
-    /// Escape or the field's close button: clears the search, puts the field away and gives the
-    /// keyboard back to the chat list.
+    /// Escape or the field's close button: clears the search and any filters, puts the field away
+    /// and gives the keyboard back to the chat list.
     private func dismissSearch() {
+        emptyCollapseTask?.cancel()
+        emptyCollapseTask = nil
+        isDateFilterPresented = false
         globalSearch?.dismiss()
         workspace.searchText = ""
         collapseSearchField()
@@ -557,28 +606,72 @@ struct ChatListDrawerView: View {
     }
 
     private func collapseSearchField() {
+        emptyCollapseTask?.cancel()
+        emptyCollapseTask = nil
         withAnimation(searchFieldAnimation) { isSearchExpanded = false }
         isSearchFocused = false
+        isFilterBarFocused = false
         searchFieldFocusRequest = nil
     }
 
-    /// Keeps the Messages section on the sidebar's query. An empty query puts message search away,
-    /// except while `⇧⌘F` holds the search open over the composer: that lasts until the field
-    /// loses focus empty.
+    /// Defers collapsing an empty search row by one main-actor turn so clicking a filter control
+    /// (such as Date's popover button) or tabbing into the filter bar is not cut off by the text
+    /// field resigning first responder first.
+    private func scheduleEmptySearchCollapseCheck() {
+        emptyCollapseTask?.cancel()
+        emptyCollapseTask = Task { @MainActor in
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            emptyCollapseTask = nil
+            guard !isSearchFocused, !isFilterBarFocused, !isDateFilterPresented else { return }
+            syncMessageSearch(searchLostFocus: true)
+            if !isSearching {
+                workspace.searchText = ""
+                withAnimation(searchFieldAnimation) { isSearchExpanded = false }
+            }
+        }
+    }
+
+    /// Keeps the Messages section on the sidebar's query and active filters. An empty query with no
+    /// active filters puts message search away, except while `⇧⌘F` holds the search open over the
+    /// composer: that lasts until the field loses focus empty.
     private func syncMessageSearch(searchLostFocus: Bool = false) {
         guard let globalSearch else { return }
         let query = workspace.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !query.isEmpty {
+        if !query.isEmpty || globalSearch.hasActiveFilters {
             // The composer owns the sidebar unless `⇧⌘F` brought the search in front of it.
             guard !workspace.isNewChatComposerVisible || globalSearch.coversComposer else { return }
-            globalSearch.activate(initialQuery: query)
+            if !globalSearch.isActive {
+                globalSearch.activate(initialQuery: query)
+            } else if globalSearch.query != query {
+                globalSearch.query = query
+            }
         } else if globalSearch.isActive {
             if globalSearch.coversComposer, !searchLostFocus {
                 globalSearch.query = ""
-            } else {
+            } else if !isDateFilterPresented {
                 globalSearch.dismiss()
             }
         }
+    }
+
+    private var searchFilterChatOptions: [MessageSearchChatOption] {
+        SidebarMessageSearchFilterOptions.chatOptions(from: workspace.activeChats)
+    }
+
+    private var searchFilterSenderOptions: [MessageSearchSenderOption] {
+        SidebarMessageSearchFilterOptions.senderOptions(
+            localAccountIdHex: workspace.activeAccount?.accountIdHex,
+            localDisplayName: workspace.activeAccount?.displayName ?? "",
+            chats: workspace.activeChats,
+            filteredGroupIdHex: globalSearch?.filters.normalizedGroupIdHex,
+            selectedChatMembers: globalSearch?.selectedChatSenderOptions ?? [],
+            cachedGroupMembers: workspace.groupMemberDetailsCache,
+            results: globalSearch?.visibleResults ?? [],
+            nicknames: workspace.activeContactNicknames,
+            blockedSenders: model?.blockedAccountIDs ?? [],
+            hasKnownBlockList: model?.hasKnownBlockList ?? true
+        )
     }
 
     /// ↑ / ↓ / Return from the focused search field: one route through the results in the order
@@ -777,8 +870,16 @@ private struct SidebarSearchSection<Content: View>: View {
 }
 
 extension ChatListDrawerView {
-    private var isSearching: Bool {
+    private var hasSearchText: Bool {
         !workspace.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var hasMessageSearchFilters: Bool {
+        globalSearch?.hasActiveFilters == true
+    }
+
+    private var isSearching: Bool {
+        hasSearchText || hasMessageSearchFilters
     }
 
     /// The drawer's rows, and which of them are archived. `ChatItem` carries no archive flag, and
@@ -786,66 +887,46 @@ extension ChatListDrawerView {
     /// ones, and an archived row there must offer Unarchive rather than Pin — mdk refuses to pin
     /// an archived chat.
     fileprivate func visibleChats(for filter: ChatListFilter) -> (chats: [ChatItem], archivedIds: Set<String>) {
-        if isSearching {
+        if hasSearchText {
             // MDK matched these (`ChatListSearchViewModel`); until it answers nothing is shown.
             let rows = search?.rows ?? []
+            let filteredGroupId = globalSearch?.filters.normalizedGroupIdHex
+            let matchingRows = filteredGroupId.map { id in rows.filter { $0.row.groupIdHex == id } } ?? rows
             let chats =
                 model?.chatItems(
-                    for: rows,
+                    for: matchingRows,
                     nicknames: workspace.activeContactNicknames,
                     mentionNames: workspace.cachedMentionNames(groupIdHex:)
                 ) ?? []
-            return (chats, Set(rows.filter(\.row.archived).map(\.row.groupIdHex)))
+            return (chats, Set(matchingRows.filter(\.row.archived).map(\.row.groupIdHex)))
+        }
+        if hasMessageSearchFilters {
+            return ([], [])
         }
         let chats: [ChatItem]
-        let activeChats =
-            model?.chats(
-                view: .chats,
-                nicknames: workspace.activeContactNicknames,
-                mentionNames: workspace.cachedMentionNames(groupIdHex:)
-            )
-            ?? workspace.activeChats
-        let archivedChats =
-            model?.chats(
-                view: .archived,
-                nicknames: workspace.activeContactNicknames,
-                mentionNames: workspace.cachedMentionNames(groupIdHex:)
-            )
-            ?? workspace.archivedChats
-        switch filter {
-        case .active:
-            chats = activeChats.filter { !$0.belongsToLeft }
-        case .unread:
+        if let model {
+            // Reads only the rows this tab shows. Every message also replaces the whole list, which
+            // must not redraw an inbox that shows its own window of it.
+            let nicknames = workspace.activeContactNicknames
+            let mentionNames = workspace.cachedMentionNames(groupIdHex:)
             chats =
-                model?.chats(
-                    view: .unread,
-                    nicknames: workspace.activeContactNicknames,
-                    mentionNames: workspace.cachedMentionNames(groupIdHex:)
-                )
-                ?? activeChats.filter { $0.hasUnread && !$0.belongsToLeft }
-        case .invites:
-            chats =
-                model?.pendingInvites(
-                    nicknames: workspace.activeContactNicknames,
-                    mentionNames: workspace.cachedMentionNames(groupIdHex:)
-                )
-                ?? activeChats.filter { $0.pendingConfirmation && !$0.belongsToLeft }
-        case .archived:
+                filter == .invites
+                ? model.pendingInvites(nicknames: nicknames, mentionNames: mentionNames)
+                : model.chats(view: filter.chatListView, nicknames: nicknames, mentionNames: mentionNames)
+        } else {
+            switch filter {
+            case .active: chats = workspace.activeChats.filter { !$0.belongsToLeft }
+            case .unread: chats = workspace.activeChats.filter { $0.hasUnread && !$0.belongsToLeft }
+            case .invites: chats = workspace.activeChats.filter { $0.pendingConfirmation && !$0.belongsToLeft }
             // A chat that is archived and left is filed under Left only, as in MDK's views.
-            chats = archivedChats.filter { !$0.belongsToLeft }
-        case .left:
-            chats =
-                model?.chats(
-                    view: .left,
-                    nicknames: workspace.activeContactNicknames,
-                    mentionNames: workspace.cachedMentionNames(groupIdHex:)
-                )
-                ?? (activeChats + archivedChats).filter(\.belongsToLeft)
+            case .archived: chats = workspace.archivedChats.filter { !$0.belongsToLeft }
+            case .left: chats = (workspace.activeChats + workspace.archivedChats).filter(\.belongsToLeft)
+            }
         }
         let archivedIds: Set<String>
         switch filter {
         case .archived, .left:
-            archivedIds = model?.archivedGroupIds ?? Set(archivedChats.map(\.id))
+            archivedIds = model?.archivedGroupIds ?? Set(workspace.archivedChats.map(\.id))
         case .active, .unread, .invites:
             archivedIds = []
         }
@@ -1215,6 +1296,72 @@ private struct SidebarNoticeRowHeightReader: ViewModifier {
     }
     .listStyle(.sidebar)
     .frame(width: 300, height: 360)
+}
+
+/// What the list says in place of rows when nobody is searching it: why it could not be read, that it
+/// is being read, or that the filter in use holds nothing.
+private struct ChatListPlaceholder: View {
+    @Environment(\.locale) private var locale
+    let hasLoaded: Bool
+    /// There is no button to try again: the list is read again and again until it can be.
+    var failure: String? = nil
+    let filter: ChatListFilter
+    var allChatsAreInArchive = false
+
+    var body: some View {
+        if let failure {
+            WNEmptyStateView(
+                title: L10n.string("Couldn't load chats", locale: locale),
+                description: failure,
+                systemImage: "exclamationmark.triangle"
+            )
+            .padding()
+        } else if !hasLoaded {
+            ProgressView()
+                .controlSize(.small)
+        } else {
+            switch filter {
+            case .archived: ArchivedEmptyDrawerState()
+            case .unread: UnreadEmptyDrawerState()
+            case .invites: InvitesEmptyDrawerState()
+            case .left: LeftEmptyDrawerState()
+            // Everything is archived or left. The detail pane says "No Chat Selected" then, so this is
+            // the only place that fact can be stated.
+            case .active: EmptyDrawerState(allChatsAreInArchive: allChatsAreInArchive)
+            }
+        }
+    }
+}
+
+#Preview("Chat list couldn't load") {
+    ChatListPlaceholder(
+        hasLoaded: false, failure: "This device is out of storage. Free up some space and try again.",
+        filter: .active
+    )
+    .frame(width: 320, height: 240)
+}
+
+#Preview("Chat list loading") {
+    ChatListPlaceholder(hasLoaded: false, filter: .active)
+        .frame(width: 320, height: 240)
+}
+
+struct EmptyDrawerState: View {
+    @Environment(\.locale) private var locale
+
+    let allChatsAreInArchive: Bool
+
+    var body: some View {
+        WNEmptyStateView(
+            title: L10n.string("No Chats", locale: locale),
+            description: L10n.string(
+                allChatsAreInArchive ? "Your chats are in the Archived filter." : "Start a new chat to send a message.",
+                locale: locale
+            ),
+            systemImage: "bubble.left.and.bubble.right"
+        )
+        .padding()
+    }
 }
 
 private struct ArchivedEmptyDrawerState: View {
@@ -1731,9 +1878,8 @@ struct ChatRowContent: View {
         return prefix + SearchMatchHighlightStyle.sidebarText(searchResult.snippet.trimmedToWords())
     }
 
-    /// Recovers the sender prefix from the composed preview line rather than rebuilding it from
-    /// `publishedSenderName`, because a user's private contact nickname may have been patched into
-    /// the preview. A line of your own ("You: …") carries no attribution and stays one plain run.
+    /// The sender's name in Bold and their message. A line of your own ("You: …") carries no attribution and stays one
+    /// plain run.
     private static func attributedPreview(for chat: ChatItem) -> Text {
         let glyph: Text =
             chat.previewAttachmentKind.map { kind in

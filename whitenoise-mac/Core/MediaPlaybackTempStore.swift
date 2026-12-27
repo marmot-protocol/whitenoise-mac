@@ -33,14 +33,7 @@ nonisolated enum MediaPlaybackTempStore {
     /// sibling playback scratch directory so purges never touch Marmot storage.
     static func directoryURL(
         fileManager: FileManager = .default,
-        applicationSupportDirectory: (FileManager) throws -> URL = { fileManager in
-            try fileManager.url(
-                for: .applicationSupportDirectory,
-                in: .userDomainMask,
-                appropriateFor: nil,
-                create: true
-            )
-        }
+        applicationSupportDirectory: (FileManager) throws -> URL = MediaProtectedTempDirectory.applicationSupport
     ) throws -> URL {
         try MediaProtectedTempDirectory.directoryURL(
             directoryName: directoryName,
@@ -56,14 +49,7 @@ nonisolated enum MediaPlaybackTempStore {
     /// Resolves the outgoing voice-recording scratch directory inside the app container.
     static func voiceRecordingsDirectoryURL(
         fileManager: FileManager = .default,
-        applicationSupportDirectory: (FileManager) throws -> URL = { fileManager in
-            try fileManager.url(
-                for: .applicationSupportDirectory,
-                in: .userDomainMask,
-                appropriateFor: nil,
-                create: true
-            )
-        }
+        applicationSupportDirectory: (FileManager) throws -> URL = MediaProtectedTempDirectory.applicationSupport
     ) throws -> URL {
         try MediaProtectedTempDirectory.directoryURL(
             directoryName: voiceRecordingsDirectoryName,
@@ -197,14 +183,7 @@ nonisolated enum MediaPlaybackTempStore {
     /// when the user deletes all local data. Missing directories are treated as success.
     static func purge(
         fileManager: FileManager = .default,
-        applicationSupportDirectory: (FileManager) throws -> URL = { fileManager in
-            try fileManager.url(
-                for: .applicationSupportDirectory,
-                in: .userDomainMask,
-                appropriateFor: nil,
-                create: true
-            )
-        },
+        applicationSupportDirectory: (FileManager) throws -> URL = MediaProtectedTempDirectory.applicationSupport,
         legacyPlaybackDirectory: (FileManager) -> URL = { fileManager in
             MediaPlaybackTempStore.legacySharedTemporaryDirectory(fileManager: fileManager)
         },
@@ -267,14 +246,7 @@ nonisolated enum OutgoingMediaMetadataTempStore {
 
     static func directoryURL(
         fileManager: FileManager = .default,
-        applicationSupportDirectory: (FileManager) throws -> URL = { fileManager in
-            try fileManager.url(
-                for: .applicationSupportDirectory,
-                in: .userDomainMask,
-                appropriateFor: nil,
-                create: true
-            )
-        }
+        applicationSupportDirectory: (FileManager) throws -> URL = MediaProtectedTempDirectory.applicationSupport
     ) throws -> URL {
         try MediaProtectedTempDirectory.directoryURL(
             directoryName: directoryName,
@@ -316,14 +288,7 @@ nonisolated enum OutgoingMediaMetadataTempStore {
 
     static func purge(
         fileManager: FileManager = .default,
-        applicationSupportDirectory: (FileManager) throws -> URL = { fileManager in
-            try fileManager.url(
-                for: .applicationSupportDirectory,
-                in: .userDomainMask,
-                appropriateFor: nil,
-                create: true
-            )
-        }
+        applicationSupportDirectory: (FileManager) throws -> URL = MediaProtectedTempDirectory.applicationSupport
     ) {
         guard
             let directory = try? directoryURL(
@@ -364,6 +329,33 @@ nonisolated enum OutgoingMediaMetadataTempStore {
 }
 
 nonisolated enum MediaProtectedTempDirectory {
+    #if DEBUG
+        static var isRunningUnderTest: Bool { AppLaunchConfiguration.isRunningUnderTest }
+
+        private static let testProcessRoot = FileManager.default.temporaryDirectory
+            .appending(path: "whitenoise-mac-tests", directoryHint: .isDirectory)
+            .appending(
+                path: "media-scratch-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)",
+                directoryHint: .isDirectory
+            )
+    #else
+        static let isRunningUnderTest = false
+    #endif
+
+    /// Where every scratch directory lives. Under a test run that is a temporary root no other
+    /// process can name, never the host's Application Support directory.
+    static func applicationSupport(_ fileManager: FileManager) throws -> URL {
+        #if DEBUG
+            if isRunningUnderTest { return testProcessRoot }
+        #endif
+        return try fileManager.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+    }
+
     static func directoryURL(
         directoryName: String,
         fileManager: FileManager,
@@ -419,5 +411,20 @@ nonisolated enum MediaProtectedTempDirectory {
     private static func purgeSingleDirectory(_ directory: URL, fileManager: FileManager) {
         guard fileManager.fileExists(atPath: directory.path) else { return }
         try? fileManager.removeItem(at: directory)
+    }
+}
+
+/// Everything the app writes in plain text for its own use: playback and voice recordings, the work
+/// files of outgoing attachments, and the attachments themselves.
+nonisolated enum MediaScratch {
+    /// Wipes it all, at launch and for Erase App Data.
+    ///
+    /// Does nothing under a test run: every test that bootstraps a workspace calls this, while suites
+    /// running in parallel are using the same directories.
+    static func purge() {
+        guard !MediaProtectedTempDirectory.isRunningUnderTest else { return }
+        MediaPlaybackTempStore.purge()
+        OutgoingMediaMetadataTempStore.purge()
+        MediaUploadScratch.purge()
     }
 }

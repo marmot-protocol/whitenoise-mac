@@ -6,6 +6,7 @@ import SwiftUI
 struct GroupModerationSection: View {
     @Environment(\.locale) private var locale
     let model: GroupSafetyViewModel
+    let memberName: (_ accountIdHex: String) -> String
     @State private var isPresented = false
 
     /// Open reports, as the sheet lists them. With another page still unloaded the count is a
@@ -30,7 +31,7 @@ struct GroupModerationSection: View {
         .sheet(isPresented: $isPresented) {
             // A sheet's window starts from the system locale, not the app language the presenter
             // was given, and every string in the sheet reads `\.locale`.
-            GroupModerationSheet(model: model, dismiss: { isPresented = false })
+            GroupModerationSheet(model: model, memberName: memberName, dismiss: { isPresented = false })
                 .environment(\.locale, locale)
         }
     }
@@ -43,9 +44,10 @@ extension GroupSafetyViewModel {
     }
 }
 
-private struct GroupModerationSheet: View {
+struct GroupModerationSheet: View {
     @Environment(\.locale) private var locale
     let model: GroupSafetyViewModel
+    let memberName: (_ accountIdHex: String) -> String
     let dismiss: () -> Void
     @State private var dismissingReport: ContentReportFfi?
     @State private var actionError: String?
@@ -76,6 +78,7 @@ private struct GroupModerationSheet: View {
                     ForEach(openReports, id: \.reportIdHex) { report in
                         GroupModerationReportCard(
                             report: report,
+                            reporterName: memberName(report.reporter),
                             dismiss: { dismissingReport = report }
                         )
                     }
@@ -143,6 +146,7 @@ private struct GroupModerationSheet: View {
 private struct GroupModerationReportCard: View {
     @Environment(\.locale) private var locale
     let report: ContentReportFfi
+    let reporterName: String
     let dismiss: () -> Void
 
     var body: some View {
@@ -158,7 +162,7 @@ private struct GroupModerationReportCard: View {
             Text(
                 String(
                     format: L10n.string("Reported by %@", locale: locale),
-                    DisplayText.short(report.reporter, head: 12, tail: 8)
+                    PeerDisplayText.templateFragment(reporterName)
                 )
             )
             .font(.callout)
@@ -195,6 +199,7 @@ private struct GroupModerationReportCard: View {
             reportedAt: 1_700_000_000,
             dismissed: false
         ),
+        reporterName: "Alice",
         dismiss: {}
     )
     .padding()

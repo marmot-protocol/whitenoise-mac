@@ -8,10 +8,9 @@
 //  rather than a separate file in the bundle.
 //
 
-import AppKit
 import SwiftUI
 
-nonisolated enum WNFontWeight: String, CaseIterable, Sendable {
+nonisolated enum WNFontWeight: Sendable {
     /// Body copy and every non-emphasised run. Named for the Flutter rung it
     /// descends from (Medium), resolved one step lighter — Regular (400).
     case medium
@@ -20,17 +19,7 @@ nonisolated enum WNFontWeight: String, CaseIterable, Sendable {
     /// Bold (700) — badges, counters, and the loudest emphasis only.
     case bold
 
-    /// The SwiftUI spelling of the weight.
     var swiftUI: Font.Weight {
-        switch self {
-        case .medium: .regular
-        case .semiBold: .semibold
-        case .bold: .bold
-        }
-    }
-
-    /// The AppKit spelling of the same weight, for the TextKit-backed composer.
-    var appKit: NSFont.Weight {
         switch self {
         case .medium: .regular
         case .semiBold: .semibold

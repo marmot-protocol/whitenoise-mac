@@ -13,6 +13,7 @@ import SwiftUI
 private struct MessageDeletionConfirmationModifier: ViewModifier {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
+    let conversation: ConversationViewModel
 
     func body(content: Content) -> some View {
         @Bindable var workspace = workspace
@@ -46,7 +47,8 @@ private struct MessageDeletionConfirmationModifier: ViewModifier {
         if capability.canDeleteForEveryone {
             choices.append(
                 .init(title: L10n.string("Delete for Everyone", locale: locale)) {
-                    [workspace] in Task { await target.confirmDeletionForEveryone(in: workspace) }
+                    [workspace, conversation] in
+                    Task { await conversation.attempt { await target.confirmDeletionForEveryone(in: workspace) } }
                 })
         }
         // The body names the scopes in the order their buttons stand.
@@ -81,15 +83,17 @@ extension MessageDeletionTarget {
         return workspace.messageDeletionCapability(current) == workspace.messageDeletionCapability(self)
     }
 
+    /// Returns the message to show when the deletion failed, or `nil`.
     @MainActor
-    func confirmDeletionForEveryone(in workspace: WorkspaceState) async {
-        guard hasCurrentConfirmationScopes(in: workspace) else { return }
-        await workspace.deleteForEveryone(self)
+    @discardableResult
+    func confirmDeletionForEveryone(in workspace: WorkspaceState) async -> String? {
+        guard hasCurrentConfirmationScopes(in: workspace) else { return nil }
+        return await workspace.deleteForEveryone(self)
     }
 }
 
 extension View {
-    func messageDeletionConfirmation() -> some View {
-        modifier(MessageDeletionConfirmationModifier())
+    func messageDeletionConfirmation(in conversation: ConversationViewModel) -> some View {
+        modifier(MessageDeletionConfirmationModifier(conversation: conversation))
     }
 }

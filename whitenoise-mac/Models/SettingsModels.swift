@@ -1,9 +1,9 @@
 import Foundation
 import MarmotKit
 
+/// What the main window's detail pane shows. Settings has a window of its own.
 enum WorkspaceSelection: Equatable {
     case chat(String)
-    case settings(SettingsPage)
 }
 
 nonisolated enum SettingsPage: Equatable, Hashable, Identifiable, Sendable {
@@ -406,6 +406,14 @@ struct ProfileDraft: Equatable {
         self.nip05 = nip05
         self.lud16 = lud16
     }
+}
+
+/// What is known of the profile published for the account Settings shows.
+enum ProfileReading: Equatable {
+    case unread
+    /// It could not be read, for this reason. Not `unread`, so the page can offer to try again.
+    case failed(String)
+    case published(ProfileDraft)
 }
 
 nonisolated struct RelaySettingsSnapshot: Equatable, Sendable {

@@ -20,6 +20,8 @@ nonisolated struct ContactNicknames: Equatable, Sendable {
 
     var isEmpty: Bool { byContactIdHex.isEmpty }
 
+    var contactAccountIdsHex: some Collection<String> { byContactIdHex.keys }
+
     /// The `isEmpty` check comes first so the overwhelmingly common "this account has nicknamed
     /// nobody" case costs one flag read. Projections that fold nicknames in walk a whole roster
     /// per rebuild, and normalizing each member's hex allocates.

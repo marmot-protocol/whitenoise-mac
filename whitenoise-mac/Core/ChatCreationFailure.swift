@@ -100,6 +100,15 @@ nonisolated enum ChatCreationFailure: Equatable {
         return String(
             format: L10n.string("%@ needs to update their app before they can be invited."), recipientName)
     }
+
+    static func isOwnAccount(_ recipient: NewChatRecipient, signedInAs account: AccountItem?) -> Bool {
+        guard let account else { return false }
+        return recipient.accountIdHex.caseInsensitiveCompare(account.accountIdHex) == .orderedSame
+    }
+
+    static var ownAccountMessage: String {
+        L10n.string("You can’t start a chat with yourself.")
+    }
 }
 
 /// Which compose surface asked for the chat. The failure lands somewhere different on each, so

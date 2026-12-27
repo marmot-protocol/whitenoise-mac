@@ -71,51 +71,26 @@ final class WorkspaceState {
     let accountRoster: AccountRoster
     var accounts: [AccountItem] { accountRoster.accounts }
     var chatsByAccount: [String: [ChatItem]]
-    /// Observed invalidation token for `selectedChat`, whose actual lookup stays in the
-    /// ignored O(1) indexes below. Live chat-list deltas mutate those indexes, so the selected
-    /// conversation needs this tracked scalar to re-read fresh metadata without subscribing to
-    /// the whole chat dictionary. It is intentionally coarse: any active-account chat-list
-    /// mutation invalidates the selected conversation chrome, while transcript reads remain
-    /// scoped through per-chat timeline stores.
-    var selectedChatRevision = 0
+    /// The open chat as the active account's list has it. Stored, so that whoever draws the open
+    /// conversation is told only when that chat changes, not on every message in another one.
+    private(set) var selectedChat: ChatItem?
     var archivedChatsByAccount: [String: [ChatItem]] = [:]
     var pinnedChatIdsByAccount: [String: Set<String>] = [:]
     /// Account id → group id → the peer that conversation was last a two-person chat with.
-    /// Observed: the sidebar names a direct chat this account left from it (MDK presents no peer
-    /// once the account is no longer a member), and must re-render when a peer is recorded.
+    /// Observed: the sidebar names a direct chat from it once this account or the peer has left it
+    /// (MDK presents nobody then), and must re-render when a peer is recorded.
     /// Writes are no-ops for an unchanged peer, so steady-state snapshots invalidate nothing.
     var rememberedDirectPeersByAccount: [String: [String: RememberedDirectPeer]] = [:]
-    /// Conversations whose transcript held no other sender, so no peer can be recovered from it —
-    /// a note-to-self chat is the ordinary case. Session-scoped, purely to avoid rescanning.
-    @ObservationIgnored var unrecoverableDirectPeerGroupIds = Set<String>()
-    /// How far back to look for the newest message from someone other than this account.
-    static let directPeerRecoveryScanLimit: UInt32 = 200
-    @ObservationIgnored var chatLookupByAccount: [String: [String: ChatItem]] = [:]
-    @ObservationIgnored var chatIndexByAccount: [String: [String: Int]] = [:]
-    @ObservationIgnored var archivedChatLookupByAccount: [String: [String: ChatItem]] = [:]
-    @ObservationIgnored var archivedChatIndexByAccount: [String: [String: Int]] = [:]
-    /// Ids of the chats whose transcript window is currently cached in `messageTimelineStores`.
-    /// The message arrays themselves live only on the stores; tracking membership in a small set
-    /// (rather than a parallel `[String: [MessageItem]]`) avoids copying the open conversation's
-    /// window on every timeline delta while preserving the cached/not-cached distinction the
-    /// prune and reseed paths rely on.
-    @ObservationIgnored var cachedMessageChatIds: Set<String> = []
-    @ObservationIgnored var messageTimelineStores: [String: MessageTimelineStore] = [:]
-
-    /// Backing timeline snapshot for tests and non-UI lookups, derived from the per-chat stores.
-    /// Swift Observation tracks an observed dictionary as one property, so UI reads must still go
-    /// through `messageTimelineStores` to subscribe only to the selected chat's transcript
-    /// (whitenoise-mac#176); this derivation reads only `@ObservationIgnored` storage.
-    var messagesByChat: [String: [MessageItem]] {
-        var result: [String: [MessageItem]] = [:]
-        result.reserveCapacity(cachedMessageChatIds.count)
-        for id in cachedMessageChatIds {
-            if let store = messageTimelineStores[id] {
-                result[id] = store.messages
-            }
-        }
-        return result
-    }
+    /// By group id, for the active account's chats that lost their peer before one was recorded.
+    @ObservationIgnored var departedPeerSearches: [String: DepartedPeerSearch] = [:]
+    static let departedPeerSearchRetryDelay: TimeInterval = 60
+    /// How many of a chat's newest messages the search looks through for who else wrote in it.
+    static let departedPeerSearchMessageLimit: UInt32 = 200
+    @ObservationIgnored private var chatLookupByAccount: [String: [String: ChatItem]] = [:]
+    @ObservationIgnored private var archivedChatLookupByAccount: [String: [String: ChatItem]] = [:]
+    /// The open chat's messages. Changing the chat or the profile starts an empty one, so nothing one
+    /// chat or profile has loaded can show in another.
+    private(set) var transcript = MessageTimelineStore()
     @ObservationIgnored var mediaDownloads: [String: MediaDownloadStateStore] = [:]
     @ObservationIgnored let mediaDiskCache: MessageMediaDiskCache
     /// Single injectable owner of `UserDefaults`-backed app preferences.
@@ -134,11 +109,8 @@ final class WorkspaceState {
     @ObservationIgnored let quickReactionStore: any QuickReactionStoring
     /// Holds the one folder grant the user gave for downloads, so the panel appears once.
     @ObservationIgnored let mediaDownloadDestinationStore: any MediaDownloadDestinationStoring
-    @ObservationIgnored var mediaReferenceIndexes: [MediaReferenceCacheKey: MediaReferenceIndex] = [:]
-    @ObservationIgnored var mediaReferenceIndexTasks: [MediaReferenceCacheKey: Task<MediaReferenceIndex, Error>] = [:]
     @ObservationIgnored var mediaDiskStoreTasks: [String: MediaDiskStoreTask] = [:]
-    @ObservationIgnored var mediaAttachmentDownloadTasks: [String: MediaAttachmentDownloadTask] = [:]
-    @ObservationIgnored var nextMediaAttachmentDownloadTaskToken: UInt64 = 0
+    @ObservationIgnored let mediaAttachmentDownloads = MediaAttachmentDownloads()
     @ObservationIgnored var isMediaDiskStoreGloballySuppressed = false
     @ObservationIgnored var mediaDiskStoreSuppressedAccountIds = Set<String>()
     @ObservationIgnored var mediaDiskStoreAccountGenerations: [String: UInt64] = [:]
@@ -188,31 +160,35 @@ final class WorkspaceState {
     var activeAccountId: String? {
         didSet {
             // Two accounts can have the very same group and message open.
-            if activeAccountId != oldValue { messagePendingEditHistory = nil }
+            if activeAccountId != oldValue {
+                messagePendingEditHistory = nil
+                startEmptyTranscript()
+            }
+            updateSelectedChat()
         }
     }
     var selection: WorkspaceSelection? {
         didSet {
+            updateSelectedChat()
             // A pending delete-confirmation or edit-history sheet belongs to the conversation it
             // was opened in; drop both when the selection changes so a stale dialog can't act on a
             // different chat. A message multi-selection is per conversation too: the shell's
-            // `onChange(of: chat.id)` never sees a switch that remounts the conversation (Settings
-            // and back, or a chat whose model is not ready yet), so it ends here.
+            // `onChange(of: chat.id)` never sees a switch that remounts the conversation (to a chat
+            // whose model is not ready yet), so it ends here.
             if oldValue != selection {
                 if case .chat(let previousChatId) = oldValue, let activeAccountId {
                     let previousDraftKey = ComposerDraftKey(
                         accountId: activeAccountId,
                         chatId: previousChatId
                     )
-                    retireAdmittedPendingOutgoingMediaMessages(for: previousDraftKey)
-                    retireAdmittedPendingOutgoingTextMessages(for: previousDraftKey)
+                    outgoingMessages.leave(previousDraftKey)
                 }
                 messagePendingDeletion = nil
                 messagePendingEditHistory = nil
                 cancelMessageSelection()
+                startEmptyTranscript()
             }
             dismissGroupImagePickerIfSelectedChatUnavailable()
-            ensureSelectedMessageTimelineStore()
             persistSelectedChatForRestorationIfEnabled()
         }
     }
@@ -299,7 +275,6 @@ final class WorkspaceState {
             && draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && editingMessageContext == nil
     }
-    var isRefreshing = false
     var isSending = false
     var isRecordingVoiceMessage = false
     /// Synchronous guard for the mic-permission await in `startVoiceRecording()` so a second
@@ -332,7 +307,8 @@ final class WorkspaceState {
     /// publish resumes from there instead of minting a second one. Cleared on the way out.
     var signUpCreatedAccountRef: String?
     var profileDraft = ProfileDraft()
-    /// The profile as it is *published*, against which `profileDraft` is a set of unsaved edits.
+    /// The profile as it is *published*, against which `profileDraft` is a set of unsaved edits, or
+    /// why it is not known.
     ///
     /// Settings → Profile has no edit mode: its fields are always live and its actions appear only
     /// once the draft has moved off this value — see `hasUnsavedProfileEdits`. So this is not a
@@ -343,9 +319,9 @@ final class WorkspaceState {
     /// It lives here rather than in the view because the value it is compared against does:
     /// `profileDraft` is workspace state that the image picker, the account switcher and
     /// `saveProfile()` all write, so the thing Cancel restores has to be taken and dropped in the
-    /// same place those do their work. `nil` before the page has loaded anything, which is the one
-    /// state in which there is nothing to compare and therefore no unsaved edits.
-    var publishedProfile: ProfileDraft?
+    /// same place those do their work. Without it there is nothing to compare, and therefore no
+    /// unsaved edits.
+    var profileReading = ProfileReading.unread
     /// What the network says about the address the profile has *published*. While editing, read
     /// `profileNostrAddressSeal` instead — a draft nobody has checked cannot borrow this verdict.
     var publishedNostrAddressVerification: NostrAddressVerification = .none
@@ -356,16 +332,7 @@ final class WorkspaceState {
     var notificationAuthorizationStatus: LocalNotificationAuthorizationStatus = .notDetermined
     var developerMode: Bool {
         get { preferences.developerMode }
-        set {
-            preferences.developerMode = newValue
-            // Technical destinations hang off Developer mode and appear there only while this is
-            // on, so turning it off from a second window must not strand their readers.
-            if !newValue,
-                selection == .settings(.keyPackages) || selection == .settings(.quarantinedGroups)
-            {
-                selection = .settings(.developerMode)
-            }
-        }
+        set { preferences.developerMode = newValue }
     }
     var streamingDebugMode: Bool {
         get { preferences.streamingDebugMode }
@@ -416,8 +383,8 @@ final class WorkspaceState {
     /// Peer hex of the contact row whose direct chat is currently being created, so only
     /// that row shows a spinner.
     var creatingDirectChatIdHex: String?
-    /// Disappearing-message timer chosen on the name-group panel. Not a `createGroup`
-    /// parameter, so it is applied right after creation.
+    /// Disappearing-message timer chosen on the name-group panel, one of the options the group is
+    /// created with.
     var groupDraftRetentionSecs: UInt64 = 0
     /// Draft members MDK found no messaging setup for, by lowercased account id. Since MarmotKit
     /// 0.17 a create goes ahead with whoever is available, so these are filled in only by a create
@@ -454,7 +421,6 @@ final class WorkspaceState {
     @ObservationIgnored var discoveryResultsQuery = ""
     var newChatQuery = ""
     var newChatName = ""
-    var newChatDescription = ""
     var newChatRecipient: NewChatRecipient?
     var newChatRecipients: [NewChatRecipient] = []
     var replyDraftContext: MessageReplyContext? {
@@ -480,9 +446,6 @@ final class WorkspaceState {
     var isProfileImagePickerPresented = false
     var profileImagePickerDestination: ProfileImagePickerDestination = .activeAccount
     var isUploadingProfileImage = false
-    /// Decrypted group avatars are account/group/content-addressed. Chat items retain the payload
-    /// they render; this lookup avoids a Blossom fetch on every chat-list enrichment pass.
-    @ObservationIgnored var groupImagePayloadCache: [String: DownloadedMediaPayload] = [:]
     var isGroupDetailsPresented = false
     var groupDetailsSnapshot: GroupDetailsSnapshot?
     /// Contact currently shown over the conversation/group-details pane. Unlike direct-chat
@@ -490,12 +453,6 @@ final class WorkspaceState {
     var contactDetailsTarget: NewChatRecipient?
     var isLoadingContactDetails = false
     @ObservationIgnored var contactDetailsLoadGeneration: UInt64 = 0
-    /// Conversations whose current roster also contains the contact whose details are open.
-    /// This deliberately includes the direct-message group between the two accounts.
-    var commonGroupsForContact: [ChatItem] = []
-    var isLoadingCommonGroups = false
-    var commonGroupsLoadHadFailures = false
-    @ObservationIgnored var commonGroupsLoadGeneration: UInt64 = 0
     /// Kind-3 follow relationships for the *active* account, keyed by lowercased account-id
     /// hex. A key that is absent means the relationship is still unknown — not "not
     /// followed" — unless `hasCompleteFollowList` is set. Read it through
@@ -553,9 +510,6 @@ final class WorkspaceState {
     var messageInfoTarget: MessageItem?
     var forwardingMessageIds: [String] = []
     var isForwardPickerPresented = false
-    var groupProfileDraftName = ""
-    var groupProfileDraftDescription = ""
-    var groupInviteMemberQuery = ""
     var isLoadingGroupDetails = false
     var isSavingGroupProfile = false
     var isInvitingGroupMember = false
@@ -564,7 +518,6 @@ final class WorkspaceState {
     var isArchivingGroup = false
     var isLeavingGroup = false
     var isUpdatingDisappearingMessages = false
-    var isSecureDeletingExpired = false
     var isDeletingGroupLocally = false
     /// Group whose local copy is being deleted, or `nil`. Lets a surface name the affected chat in
     /// its progress label; `isDeletingGroupLocally` remains the re-entrancy guard.
@@ -574,8 +527,6 @@ final class WorkspaceState {
     var groupTranscriptExportStatus: String?
     var mutatingGroupMemberId: String?
     var storageRootPath = MarmotClient.defaultStorageRootPath()
-    var timelinePagingByChat: [String: TimelinePagingState] = [:]
-    var timelineInitialLoadGroupId: String?
     var draftTextByConversation: [ComposerDraftKey: String] = [:]
     var composerMentionSelectionsByConversation: [ComposerDraftKey: [ComposerMentionSelection]] = [:]
     var replyDraftContextByConversation: [ComposerDraftKey: MessageReplyContext] = [:]
@@ -584,32 +535,10 @@ final class WorkspaceState {
     /// In-flight draft file-copy tasks (`ComposerDraftStore.stageFile`) for large attachments
     /// (`> maxInlineAttachmentBytes`), so removing, sending, or dropping the draft cancels the copy.
     @ObservationIgnored var pendingMediaUploadTasks: [PendingMediaAttachment.ID: Task<Void, Never>] = [:]
-    /// Media messages the user has already sent whose blobs are still going up, keyed by the
-    /// composer they left. Rendered as loading bubbles at the foot of the transcript until the
-    /// publish lands and the real timeline row replaces them.
-    var pendingOutgoingMediaMessagesByConversation: [ComposerDraftKey: [PendingOutgoingMediaMessage]] = [:]
-    /// The publish task per outgoing message. Each one waits on its predecessor in the same
-    /// conversation, so two messages sent back to back publish in the order they were pressed even
-    /// when the second one's uploads finish first.
-    @ObservationIgnored var pendingOutgoingMediaSendTasks: [PendingOutgoingMediaMessage.ID: Task<Void, Never>] = [:]
-    /// The publish task for the last text message handed off from each conversation's composer.
-    /// One entry per composer is enough: it is what the *next* send in that conversation chains
-    /// behind, and what teardown drops.
-    @ObservationIgnored var outgoingTextSendTasks: [ComposerDraftKey: Task<Void, Never>] = [:]
-    /// Text messages the user has already sent that the core cannot yet speak for, keyed by the
-    /// composer they left.
-    ///
-    /// Text used to go without this on the grounds that the local projection puts the real row on
-    /// screen as soon as the message is stored. It does — but only once the send has *reached* the
-    /// core, and a send chained behind a predecessor that is timing out against an unreachable
-    /// relay has not. That message was in neither the composer nor the transcript for the length of
-    /// the failure, and the restore that should have returned it found the composer occupied by the
-    /// predecessor's own restored draft and dropped it.
-    var pendingOutgoingTextMessagesByConversation: [ComposerDraftKey: [PendingOutgoingTextMessage]] = [:]
-    /// The retry task per pending text message. The first attempt runs inside the conversation's
-    /// `outgoingTextSendTasks` chain, so only retries — which deliberately do not re-queue behind
-    /// anything — need a handle of their own.
-    @ObservationIgnored var pendingOutgoingTextSendTasks: [PendingOutgoingTextMessage.ID: Task<Void, Never>] = [:]
+    /// Messages already sent that have no row from MarmotKit yet, of every profile.
+    @ObservationIgnored private(set) lazy var outgoingMessages = OutgoingMessages(mediaCache: mediaDiskCache) {
+        [weak self] in self?.selectedComposerDraftKey == $0
+    }
     /// Bumped once per send the local user commits from the selected conversation's composer —
     /// text, media or a recording. The transcript scrolls to the live edge off this rather than off
     /// the message that follows it, because neither of the newest-message rules covers a send made
@@ -667,20 +596,12 @@ final class WorkspaceState {
     /// mutations), so two same-account calls should usually share the in-flight
     /// subscription/snapshot work instead of duplicating FFI fan-out and racing listener teardown.
     /// Post-mutation call sites can force a fresh snapshot to preserve immediate-refresh semantics.
-    /// Requests for a different account cancel the stale reload; the generation token prevents the
-    /// stale task from applying rows, starting a listener, or clearing the newer reload's spinner if
-    /// it resumes later.
+    /// Requests for a different account cancel the stale reload, which writes nothing once cancelled.
     var reloadChatsTask: Task<Void, Never>?
     var reloadChatsTaskAccountId: String?
-    var reloadChatsGeneration: UInt64 = 0
-    var chatListEnrichmentTask: Task<Void, Never>?
-    /// Incremental, per-row chat-list enrichment task ownership (issue #40). Single-row updates
-    /// spawn one enrichment task per group; this tracker lets `cancelChatListEnrichment` cancel
-    /// them on reload / account switch and lets a newer update for the same group supersede
-    /// (coalesce) an in-flight one. Ownership tokens are process-monotonic and never reused, so a
-    /// stale canceled task can never match a future task's token and drop its tracking slot.
-    /// See `ChatListRowEnrichmentTracker`.
-    var chatListRowEnrichment = ChatListRowEnrichmentTracker()
+    /// By account id, the chat list its chats are drawn from (`applyPresentedChatListSnapshot`). An older one does
+    /// not replace it.
+    @ObservationIgnored var newestChatLists: [String: ChatListReading] = [:]
     /// Single-owner coalescing for the aggregate settings load (issue #4). `loadSettingsData()`
     /// is invoked from more than one entry point — the settings view's `.task(id: activeAccountId)`
     /// and explicit reloads (e.g. after removing the active account) — which can otherwise issue
@@ -709,7 +630,7 @@ final class WorkspaceState {
     /// earlier load cannot clobber a newer snapshot or prematurely drop the shared spinner) and
     /// prevents a load resolving after group details are closed from repopulating closed UI state.
     /// `loadGroupDetails` is reachable concurrently for the same group from `showGroupDetails`,
-    /// `reloadSelectedGroupDetails`, `saveGroupProfile`, member-mutation paths, and
+    /// `reloadSelectedGroupDetails`, Edit Group Info, member-mutation paths, and
     /// `acceptGroupInvite`, and `applyGroupDetails` is completion-ordered, not request-ordered.
     /// Mirrors the settings-load generation guards (issues #2, #4)
     /// and uses the same wrapping-token overflow hardening (issue #182).
@@ -741,7 +662,7 @@ final class WorkspaceState {
     /// Relay set used for targeted kind:0 fetches, cached per account. Seed relays alone
     /// miss a peer who publishes only to their own NIP-65 write relays.
     @ObservationIgnored var peerProfileLookupRelaysByAccountId: [String: [String]] = [:]
-    /// Ids whose cached lookup became usable since the last re-projection pass. Drained
+    /// Ids whose lookup brought something new since the last re-projection pass. Drained
     /// by `runPeerProfileReprojection`.
     @ObservationIgnored var pendingPeerProfileReprojectionIds = Set<String>()
     @ObservationIgnored var peerProfileReprojectionTask: Task<Void, Never>?
@@ -749,7 +670,7 @@ final class WorkspaceState {
     /// Bumped by every `schedulePeerProfileReprojection` call. The debounce compares it across
     /// its sleep to detect "more resolutions landed", without needing a clock it can trust.
     @ObservationIgnored var peerProfileReprojectionArrivals: UInt64 = 0
-    /// Bumped when a refresh actually made a peer's profile resolvable. Views that read a
+    /// Bumped when a lookup brought something new about a peer. Views that read a
     /// baked projection (rather than `peerProfileFFICache` directly) can observe this to
     /// invalidate. The re-projection itself is driven by `schedulePeerProfileReprojection`,
     /// not by polling this token, so a future push-based profile stream can share the same
@@ -768,10 +689,10 @@ final class WorkspaceState {
     /// than only at the end.
     static let maxPeerProfileReprojectionDebounceExtensions = 7
 
-    /// Per-group membership cache used by chat-list enrichment and timeline sender-name
-    /// projection. Group rows already carry the latest group metadata; these call sites only
-    /// need members to identify direct chats and provide member-name fallbacks, so cache just
-    /// that membership slice and invalidate it on membership-changing subscription events.
+    /// Per-group membership cache used by mentions, the invite prompt and timeline sender-name
+    /// projection. Group rows already carry the latest group metadata; these call sites only need
+    /// members and their name fallbacks, so cache just that membership slice. The open chat's is
+    /// replaced when its group changes (`FollowsGroupChanges`), any other chat's when it is opened.
     var groupMemberDetailsCache: [String: [GroupMemberDetailsFfi]] = [:]
     /// Who sent the welcome that put the local account in each group, from the same
     /// `groupDetails` read that fills `groupMemberDetailsCache` — the only place the inviter's
@@ -790,7 +711,6 @@ final class WorkspaceState {
     /// Keeping this separate avoids rebuilding and sanitizing every member on each projection delta.
     @ObservationIgnored var mentionNamesCache: [String: NicknameStamped<MarkdownMentionNames>] = [:]
     var groupMemberDetailsLookups: [String: GroupMemberDetailsLookup] = [:]
-    var readStateMetadataEnrichmentAttempts = Set<String>()
     var nextGroupMemberDetailsLookupToken: UInt64 = 0
 
     #if DEBUG
@@ -846,18 +766,7 @@ final class WorkspaceState {
     /// from the Rust store. Incomplete lookups ignore the TTL and re-resolve every pass.
     static let peerProfileCacheTTL: TimeInterval = 300
 
-    static let activeAccountKey = AppPreferencesStore.Key.activeAccount
-    static let developerModeKey = AppPreferencesStore.Key.developerMode
-    static let streamingDebugModeKey = AppPreferencesStore.Key.streamingDebugMode
-    static let appearancePreferenceKey = AppPreferencesStore.Key.appearancePreference
-    static let notificationPreviewModeKey = AppPreferencesStore.Key.notificationPreviewMode
     static let deliveredNotificationKeyLimit = 256
-    /// Upper bound on the materialized live window, matching the runtime's
-    /// `TIMELINE_WINDOW_LIMIT`. Live projection deltas grow the window up to this cap
-    /// before the oldest rows are trimmed (and `hasMoreBefore` is re-flagged), mirroring
-    /// `apply_projection_to_window` in the core so client-side delta application stays in
-    /// lockstep with the runtime's windowing.
-    static let timelineWindowLimit = 200
     /// Reconnect immediately once when a subscription stream ends, then use a capped
     /// backoff if a broken stream keeps ending during startup. This avoids silent
     /// listener death without tight-looping on an already-closed runtime channel.
@@ -900,7 +809,7 @@ final class WorkspaceState {
     }
 
     /// Cached raw output of the per-sender profile FFI lookups.
-    struct ResolvedPeerFFI: Sendable {
+    struct ResolvedPeerFFI: Equatable, Sendable {
         var profileDisplayName: String?
         var profileName: String?
         var profilePicture: String?
@@ -950,7 +859,7 @@ final class WorkspaceState {
         var token: UInt64
         /// The whole record, not just `members`: the same read is what teaches the app who
         /// invited the local account (`AppGroupRecordFfi.welcomerAccountIdHex`), and a second
-        /// FFI hop for one string on the chat-list enrichment path would not be worth it.
+        /// FFI hop for one string would not be worth it.
         var task: Task<GroupDetailsFfi?, Never>
     }
 
@@ -959,66 +868,10 @@ final class WorkspaceState {
         var accountGeneration: UInt64
     }
 
-    struct MediaReferenceCacheKey: Hashable, Sendable {
-        var accountId: String
-        var groupIdHex: String
-    }
-
-    nonisolated struct MediaReferenceIndex: Sendable {
-        private struct Entry: Sendable {
-            var order: Int
-            var reference: MediaAttachmentReferenceFfi
-        }
-
-        private let referencesBySHA: [String: Entry]
-
-        init(records: [MediaRecordFfi]) {
-            var referencesBySHA: [String: Entry] = [:]
-            referencesBySHA.reserveCapacity(records.count * 2)
-            for (order, record) in records.enumerated() {
-                // Preserve `first(where:)` semantics from the old linear scan when duplicate
-                // hashes appear: the oldest record in list order wins for either SHA key.
-                if referencesBySHA[record.reference.plaintextSha256] == nil {
-                    referencesBySHA[record.reference.plaintextSha256] = Entry(
-                        order: order,
-                        reference: record.reference
-                    )
-                }
-                if referencesBySHA[record.reference.ciphertextSha256] == nil {
-                    referencesBySHA[record.reference.ciphertextSha256] = Entry(
-                        order: order,
-                        reference: record.reference
-                    )
-                }
-            }
-            self.referencesBySHA = referencesBySHA
-        }
-
-        func resolvedReference(matching reference: MediaAttachmentReferenceFfi) -> MediaAttachmentReferenceFfi? {
-            let plaintextEntry = referencesBySHA[reference.plaintextSha256]
-            let ciphertextEntry = referencesBySHA[reference.ciphertextSha256]
-            switch (plaintextEntry, ciphertextEntry) {
-            case (let plaintext?, let ciphertext?):
-                return plaintext.order <= ciphertext.order ? plaintext.reference : ciphertext.reference
-            case (let plaintext?, nil):
-                return plaintext.reference
-            case (nil, let ciphertext?):
-                return ciphertext.reference
-            case (nil, nil):
-                return nil
-            }
-        }
-    }
-
     struct MediaDiskStoreTask {
         var accountId: String
         var token: UInt64
         var task: Task<Void, Never>
-    }
-
-    struct MediaAttachmentDownloadTask {
-        var token: UInt64
-        var task: Task<MessageMediaDownload, Error>
     }
 
     /// Raw output of the per-account bootstrap/settings FFI lookups.
@@ -1036,7 +889,6 @@ final class WorkspaceState {
     init(
         accounts: [AccountItem] = [],
         chatsByAccount: [String: [ChatItem]] = [:],
-        messagesByChat: [String: [MessageItem]] = [:],
         localNotificationCenter: (any LocalNotificationCenter)? = nil,
         appActivityProvider: @escaping @MainActor () -> Bool = { NSApplication.shared.isActive },
         appActivationHandler: @escaping @MainActor (_ ignoringOtherApps: Bool) -> Void = {
@@ -1080,8 +932,6 @@ final class WorkspaceState {
     ) {
         self.accountRoster = AccountRoster(accounts: accounts)
         self.chatsByAccount = chatsByAccount.mapValues { Self.deduplicatedChats($0) }
-        self.messageTimelineStores = messagesByChat.mapValues { MessageTimelineStore.loaded(with: $0) }
-        self.cachedMessageChatIds = Set(messagesByChat.keys)
         self.localNotificationCenter = localNotificationCenter ?? MacLocalNotificationCenter()
         self.appActivityProvider = appActivityProvider
         self.appActivationHandler = appActivationHandler
@@ -1120,7 +970,7 @@ final class WorkspaceState {
             probe: relayHostProbe,
             policy: connectivityPolicy
         )
-        rebuildChatIndexes()
+        self.chatLookupByAccount = self.chatsByAccount.mapValues(Self.chatsById)
         self.activeAccountId =
             resolvedPreferences.savedActiveAccountId
             ?? accounts.first?.id
@@ -1137,7 +987,6 @@ final class WorkspaceState {
             guard case .open = response.action else { return }
             self?.handleNotificationResponse(response.userInfo)
         }
-        ensureSelectedMessageTimelineStore()
     }
 
     static func defaultConversationWindowVisibilityProvider() -> Bool {
@@ -1165,17 +1014,21 @@ final class WorkspaceState {
                 AccountItem.samples[1].id: Array(ChatItem.samples.dropFirst()),
                 AccountItem.samples[2].id: [ChatItem.samples[2]],
             ],
-            messagesByChat: MessageItem.samples,
             preferences: AppPreferencesStore.makeEphemeral(),
             clientFactory: { throw PreviewRuntimeError() }
         )
         state.activeAccountId = AccountItem.samples[0].id
         state.selection = .chat(ChatItem.samples[0].id)
+        state.transcript.replace(with: MessageItem.samples[ChatItem.samples[0].id] ?? [])
         return state
     }
 
     private static func deduplicatedChats(_ chats: [ChatItem]) -> [ChatItem] {
         chats.uniquedLastWins(by: \.id)
+    }
+
+    private static func chatsById(_ chats: [ChatItem]) -> [String: ChatItem] {
+        Dictionary(uniqueKeysWithValues: chats.map { ($0.id, $0) })
     }
 
     var activeAccount: AccountItem? {
@@ -1225,21 +1078,6 @@ final class WorkspaceState {
         return archivedChatsByAccount[activeAccountId] ?? []
     }
 
-    /// Whether the active account has nothing in either drawer.
-    ///
-    /// Distinct from `activeChats.isEmpty`: an account whose only chats are archived
-    /// still has something to select, and the empty detail pane says so rather than
-    /// inviting a first conversation that already happened.
-    var hasNoChats: Bool {
-        activeChats.isEmpty && archivedChats.isEmpty
-    }
-
-    var selectedChat: ChatItem? {
-        guard case .chat(let chatId) = selection else { return nil }
-        _ = selectedChatRevision
-        return activeAccountId.flatMap { chatItem(accountId: $0, chatId: chatId) }
-    }
-
     var resolvedNewChatRecipient: NewChatRecipient? {
         guard let newChatRecipient,
             newChatRecipient.matches(query: newChatQuery)
@@ -1249,270 +1087,61 @@ final class WorkspaceState {
     }
 
     func setChats(_ chats: [ChatItem], forAccountId accountId: String) {
-        chatsByAccount[accountId] = Self.deduplicatedChats(chats)
-        rebuildChatIndexes(forAccountId: accountId)
+        let chats = Self.deduplicatedChats(chats)
+        // Every name that arrives draws all of them again, mostly with nothing to change.
+        guard chats != chatsByAccount[accountId] else { return }
+        chatsByAccount[accountId] = chats
+        chatLookupByAccount[accountId] = Self.chatsById(chats)
+        updateSelectedChat()
     }
 
-    func upsertChat(_ chat: ChatItem, forAccountId accountId: String) {
-        // Mutate the stored list and lookup in place: copying them out and back made every
-        // row update O(list size), which a live chat list pays on each delta.
-        let existingIndex = chatIndex(accountId: accountId, chatId: chat.id)
-        let pinned = pinnedChatIds(forAccountId: accountId)
-        let reindexStart = ChatListOrdering.upsert(
-            chat,
-            into: &chatsByAccount[accountId, default: []],
-            existingIndex: existingIndex,
-            pinnedChatIds: pinned
-        )
-
-        if let reindexStart {
-            reindexChats(forAccountId: accountId, startingAt: reindexStart)
-        } else {
-            chatLookupByAccount[accountId, default: [:]][chat.id] = chat
-        }
-        noteChatListChanged(forAccountId: accountId)
-    }
-
-    func removeChatFromList(chatId: String, forAccountId accountId: String) -> [ChatItem] {
-        var chats = chatsByAccount[accountId] ?? []
-        if let index = chatIndex(accountId: accountId, chatId: chatId) {
-            chats.remove(at: index)
-            chatsByAccount[accountId] = chats
-
-            var lookup = chatLookupByAccount[accountId] ?? [:]
-            lookup[chatId] = nil
-            chatLookupByAccount[accountId] = lookup
-
-            var indexes = chatIndexByAccount[accountId] ?? [:]
-            indexes[chatId] = nil
-            chatIndexByAccount[accountId] = indexes
-
-            reindexChats(forAccountId: accountId, startingAt: index)
-            noteChatListChanged(forAccountId: accountId)
-            return chats
-        }
-
-        let originalCount = chats.count
-        chats.removeAll { $0.id == chatId }
-        guard chats.count != originalCount else { return chats }
-        setChats(chats, forAccountId: accountId)
-        return chats
+    func setArchivedChats(_ chats: [ChatItem], forAccountId accountId: String) {
+        let chats = Self.deduplicatedChats(chats)
+        // Every message brings the whole list again, and the Conversation menu reads this one.
+        guard chats != archivedChatsByAccount[accountId] else { return }
+        archivedChatsByAccount[accountId] = chats
+        archivedChatLookupByAccount[accountId] = Self.chatsById(chats)
+        updateSelectedChat()
     }
 
     func removeChats(forAccountId accountId: String) {
         chatsByAccount[accountId] = nil
         chatLookupByAccount[accountId] = nil
-        chatIndexByAccount[accountId] = nil
         archivedChatsByAccount[accountId] = nil
         archivedChatLookupByAccount[accountId] = nil
-        archivedChatIndexByAccount[accountId] = nil
-        noteChatListChanged(forAccountId: accountId)
+        newestChatLists[accountId] = nil
+        updateSelectedChat()
     }
 
     func resetChats() {
-        // Currently used only by `resetToNewInstallState`, which clears `activeAccountId` and
-        // `selection` in the same synchronous reset path. A future caller that keeps a selected
-        // chat alive while clearing these ignored indexes must also bump `selectedChatRevision`.
         chatsByAccount = [:]
         chatLookupByAccount = [:]
-        chatIndexByAccount = [:]
         archivedChatsByAccount = [:]
         archivedChatLookupByAccount = [:]
-        archivedChatIndexByAccount = [:]
-    }
-
-    func rebuildChatIndexes() {
-        chatLookupByAccount = [:]
-        chatIndexByAccount = [:]
-        for accountId in Array(chatsByAccount.keys) {
-            rebuildChatIndexes(forAccountId: accountId)
-        }
-        archivedChatLookupByAccount = [:]
-        archivedChatIndexByAccount = [:]
-        for accountId in Array(archivedChatsByAccount.keys) {
-            rebuildArchivedChatIndexes(forAccountId: accountId)
-        }
-    }
-
-    func rebuildChatIndexes(forAccountId accountId: String) {
-        let chats = Self.deduplicatedChats(chatsByAccount[accountId] ?? [])
-        if chatsByAccount[accountId] != nil {
-            chatsByAccount[accountId] = chats
-        }
-        chatLookupByAccount[accountId] = Dictionary(
-            chats.map { ($0.id, $0) },
-            uniquingKeysWith: { _, new in new }
-        )
-        chatIndexByAccount[accountId] = Dictionary(
-            chats.enumerated().map { ($0.element.id, $0.offset) },
-            uniquingKeysWith: { _, new in new }
-        )
-        noteChatListChanged(forAccountId: accountId)
-    }
-
-    func reindexChats(forAccountId accountId: String, startingAt startIndex: Int) {
-        guard let chats = chatsByAccount[accountId], startIndex < chats.endIndex else { return }
-
-        let moved = chats[max(0, startIndex)...]
-        chatLookupByAccount[accountId, default: [:]].merge(moved.lazy.map { ($0.id, $0) }) { _, new in new }
-        chatIndexByAccount[accountId, default: [:]].merge(zip(moved.lazy.map(\.id), moved.indices)) { _, new in new }
-    }
-
-    func rebuildArchivedChatIndexes(forAccountId accountId: String) {
-        let chats = Self.deduplicatedChats(archivedChatsByAccount[accountId] ?? [])
-        if archivedChatsByAccount[accountId] != nil {
-            archivedChatsByAccount[accountId] = chats
-        }
-        archivedChatLookupByAccount[accountId] = Dictionary(
-            chats.map { ($0.id, $0) },
-            uniquingKeysWith: { _, new in new }
-        )
-        archivedChatIndexByAccount[accountId] = Dictionary(
-            chats.enumerated().map { ($0.element.id, $0.offset) },
-            uniquingKeysWith: { _, new in new }
-        )
-        noteChatListChanged(forAccountId: accountId)
-    }
-
-    func reindexArchivedChats(forAccountId accountId: String, startingAt startIndex: Int) {
-        guard let chats = archivedChatsByAccount[accountId], startIndex < chats.endIndex else { return }
-
-        let moved = chats[max(0, startIndex)...]
-        archivedChatLookupByAccount[accountId, default: [:]].merge(moved.lazy.map { ($0.id, $0) }) { _, new in new }
-        archivedChatIndexByAccount[accountId, default: [:]].merge(zip(moved.lazy.map(\.id), moved.indices)) { _, new in
-            new
-        }
+        newestChatLists = [:]
+        updateSelectedChat()
     }
 
     func chatItem(accountId: String, chatId: String) -> ChatItem? {
         chatLookupByAccount[accountId]?[chatId] ?? archivedChatLookupByAccount[accountId]?[chatId]
     }
 
-    func chatIndex(accountId: String, chatId: String) -> Int? {
-        chatIndexByAccount[accountId]?[chatId]
-    }
-
     func archivedChatItem(accountId: String, chatId: String) -> ChatItem? {
         archivedChatLookupByAccount[accountId]?[chatId]
     }
 
-    func archivedChatIndex(accountId: String, chatId: String) -> Int? {
-        archivedChatIndexByAccount[accountId]?[chatId]
-    }
-
-    func setArchivedChats(_ chats: [ChatItem], forAccountId accountId: String) {
-        archivedChatsByAccount[accountId] = Self.deduplicatedChats(chats)
-        rebuildArchivedChatIndexes(forAccountId: accountId)
-    }
-
-    func upsertArchivedChat(_ chat: ChatItem, forAccountId accountId: String) {
-        // Mutate the stored list and lookup in place: copying them out and back made every
-        // row update O(list size), which a live chat list pays on each delta.
-        let existingIndex = archivedChatIndex(accountId: accountId, chatId: chat.id)
-        let reindexStart = ChatListOrdering.upsert(
-            chat,
-            into: &archivedChatsByAccount[accountId, default: []],
-            existingIndex: existingIndex
-        )
-
-        if let reindexStart {
-            reindexArchivedChats(forAccountId: accountId, startingAt: reindexStart)
-        } else {
-            archivedChatLookupByAccount[accountId, default: [:]][chat.id] = chat
+    /// Called after every change to the selection, the active account or a chat list.
+    private func updateSelectedChat() {
+        var chat: ChatItem?
+        if case .chat(let chatId) = selection, let activeAccountId {
+            chat = chatItem(accountId: activeAccountId, chatId: chatId)
         }
-        noteChatListChanged(forAccountId: accountId)
+        if chat != selectedChat { selectedChat = chat }
     }
 
-    @discardableResult
-    func removeArchivedChatFromList(chatId: String, forAccountId accountId: String) -> [ChatItem] {
-        var chats = archivedChatsByAccount[accountId] ?? []
-        if let index = archivedChatIndex(accountId: accountId, chatId: chatId) {
-            chats.remove(at: index)
-            archivedChatsByAccount[accountId] = chats
-
-            var lookup = archivedChatLookupByAccount[accountId] ?? [:]
-            lookup[chatId] = nil
-            archivedChatLookupByAccount[accountId] = lookup
-
-            var indexes = archivedChatIndexByAccount[accountId] ?? [:]
-            indexes[chatId] = nil
-            archivedChatIndexByAccount[accountId] = indexes
-
-            reindexArchivedChats(forAccountId: accountId, startingAt: index)
-            noteChatListChanged(forAccountId: accountId)
-            return chats
-        }
-
-        let originalCount = chats.count
-        chats.removeAll { $0.id == chatId }
-        guard chats.count != originalCount else { return chats }
-        setArchivedChats(chats, forAccountId: accountId)
-        return chats
-    }
-
-    /// Any change to the account's active or archived list re-reads the selected chat's chrome.
-    private func noteChatListChanged(forAccountId accountId: String) {
-        if activeAccountId == accountId {
-            selectedChatRevision += 1
-        }
-    }
-
-    @discardableResult
-    func ensureMessageTimelineStore(for groupIdHex: String) -> MessageTimelineStore {
-        if let store = messageTimelineStores[groupIdHex] {
-            return store
-        }
-        // A chat is only ever cached while its store exists (`cachedMessageChatIds` is kept a
-        // subset of `messageTimelineStores`), so a missing store means there is nothing to seed.
-        let store = MessageTimelineStore()
-        messageTimelineStores[groupIdHex] = store
-        return store
-    }
-
-    func ensureSelectedMessageTimelineStore() {
-        guard let selectedChat else { return }
-        ensureMessageTimelineStore(for: selectedChat.id)
-    }
-
-    var selectedMessages: [MessageItem] {
-        guard let selectedChat else { return [] }
-        return messageTimelineStores[selectedChat.id]?.messages ?? []
-    }
-
-    var selectedTimelineDisplayItems: [TimelineMessageDisplayItem] {
-        guard let selectedChat else { return [] }
-        return messageTimelineStores[selectedChat.id]?.displayItems ?? []
-    }
-
-    func refreshTimelineDisplayItems(referenceDate: Date, locale: Locale) {
-        for store in messageTimelineStores.values {
-            store.refreshDisplayItems(referenceDate: referenceDate, locale: locale)
-        }
-    }
-
-    var selectedMessageIDs: [String] {
-        guard let selectedChat else { return [] }
-        return messageTimelineStores[selectedChat.id]?.messageIDs ?? []
-    }
-
-    var selectedTimelinePaging: TimelinePagingState {
-        guard let selectedChat else { return .empty }
-        return timelinePagingByChat[selectedChat.id] ?? .empty
-    }
-
-    var selectedTimelineIsLoadingInitialPage: Bool {
-        guard let selectedChat else { return false }
-        return timelineInitialLoadGroupId == selectedChat.id
-            && !(messageTimelineStores[selectedChat.id]?.isLoaded ?? false)
-    }
-
-    func timelineMessage(groupIdHex: String, messageId: String) -> MessageItem? {
-        messageTimelineStores[groupIdHex]?.lookup[messageId]
-    }
-
-    func selectedTimelineContainsMessage(_ messageId: String) -> Bool {
-        guard let selectedChat else { return false }
-        return messageTimelineStores[selectedChat.id]?.containsMessage(id: messageId) ?? false
+    func startEmptyTranscript() {
+        transcript = MessageTimelineStore()
+        pruneMediaDownloadCache(keeping: nil)
     }
 
     var marmotBuildSummary: String {
@@ -1553,49 +1182,10 @@ final class WorkspaceState {
             && !isSending
     }
 
-    /// Media messages whose durable client token has not appeared in the authoritative projection,
-    /// oldest first — the loading bubbles the transcript appends after its real rows.
-    var selectedPendingOutgoingMediaMessages: [PendingOutgoingMediaMessage] {
-        guard let selectedComposerDraftKey else { return [] }
-        return pendingOutgoingMediaMessagesByConversation[selectedComposerDraftKey] ?? []
-    }
-
-    /// Text messages whose durable client token has not appeared in the authoritative projection,
-    /// oldest first. Projection application removes an exact token match; bodies are deliberately
-    /// irrelevant because consecutive messages may contain identical text.
-    var selectedPendingOutgoingTextMessages: [PendingOutgoingTextMessage] {
-        guard let selectedComposerDraftKey else { return [] }
-        return pendingOutgoingTextMessagesByConversation[selectedComposerDraftKey] ?? []
-    }
-
-    /// Both kinds of pending own row in one list, in the order the user sent them — the tail the
+    /// The open chat's messages that have no row from MarmotKit yet, oldest first: the tail the
     /// transcript appends after its real rows.
-    ///
-    /// Merged rather than concatenated: each source list is already in send order, so walking them
-    /// together by `createdAt` interleaves a photo and a sentence the way they were actually sent,
-    /// and keeps equal timestamps in list order instead of leaving it to an unstable sort.
-    var selectedPendingOutgoingMessageRows: [PendingOutgoingMessageRow] {
-        let text = selectedPendingOutgoingTextMessages
-        let media = selectedPendingOutgoingMediaMessages
-        if text.isEmpty { return media.map(PendingOutgoingMessageRow.media) }
-        if media.isEmpty { return text.map(PendingOutgoingMessageRow.text) }
-
-        var rows: [PendingOutgoingMessageRow] = []
-        rows.reserveCapacity(text.count + media.count)
-        var textIndex = text.startIndex
-        var mediaIndex = media.startIndex
-        while textIndex < text.endIndex, mediaIndex < media.endIndex {
-            if media[mediaIndex].createdAt < text[textIndex].createdAt {
-                rows.append(.media(media[mediaIndex]))
-                mediaIndex += 1
-            } else {
-                rows.append(.text(text[textIndex]))
-                textIndex += 1
-            }
-        }
-        rows.append(contentsOf: text[textIndex...].map(PendingOutgoingMessageRow.text))
-        rows.append(contentsOf: media[mediaIndex...].map(PendingOutgoingMessageRow.media))
-        return rows
+    var selectedOutgoingMessages: [PendingOutgoingMessage] {
+        selectedComposerDraftKey.flatMap { outgoingMessages.byChat[$0] } ?? []
     }
 
     var showsMessengerChrome: Bool {
@@ -1616,8 +1206,7 @@ final class WorkspaceState {
 
     func groupDetailsSnapshot(
         from details: GroupDetailsFfi,
-        managementState: GroupManagementStateFfi,
-        mlsState: AppGroupMlsStateFfi? = nil
+        managementState: GroupManagementStateFfi
     ) -> GroupDetailsSnapshot {
         let actionByMemberId = Dictionary(
             managementState.memberActions.map { ($0.memberIdHex, $0) },
@@ -1691,9 +1280,7 @@ final class WorkspaceState {
             disband: GroupDisbandState(managementState: managementState, group: details.group),
             reinitialized: details.group.reinitialized,
             successorStatus: details.group.successorStatus,
-            mlsState: mlsState
-                ?? (groupDetailsSnapshot?.groupIdHex == details.group.groupIdHex
-                    ? groupDetailsSnapshot?.mlsState : nil)
+            mlsState: details.mlsState
         )
     }
 
@@ -1837,11 +1424,6 @@ final class WorkspaceState {
             auditOtlpConfig: auditOtlpConfig,
             productAnalyticsRuntimeConfig: productAnalyticsRuntimeConfig
         )
-    }
-
-    var isShowingSettings: Bool {
-        if case .settings = selection { return true }
-        return false
     }
 }
 

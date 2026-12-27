@@ -1,119 +1,108 @@
 # White Noise Mac components
 
-Check this list before building a control, and reuse the component instead of a custom look-alike.
-Paths are relative to `whitenoise-mac/`. The rules for each role live in
+Check this list before building a control, and reuse the component instead of a custom look-alike. A
+screen never mixes two answers for the same role. The rules for each role live in
 [the patterns guide](../../../docs/macos-ui-patterns.md); IDs such as C01 or F04 point there.
-Before reusing a component, confirm it exists on your branch: this list follows `develop`.
 
-## One component per role
-
-A screen never mixes two answers for the same role.
-
-| Role | Component |
-| --- | --- |
-| Primary action | `.wnPrimaryButtonStyle()`, one per context (C01) |
-| Secondary action | `.wnSecondaryButtonStyle()` (C02) |
-| Confirmed destructive action | `.wnDestructiveButtonStyle()` with `role: .destructive` (C04) |
-| Button pair shape | `.wnButtonShape(_:)` on the container |
-| Copy | `CopyToClipboardButton`. Show public identifiers in a rounded field with regular text and a copy icon (C15, S02). The direct-chat and person-profile headers show the public key in a copy pill below the name (S05, S06). |
-| Text input | On develop, use native `.textFieldStyle(.roundedBorder)` for regular fields. Redesign branches that supply `.wnRoundedField()` use its 1 pt focus line (C15, M-142). `WNInput` serves onboarding’s large fields. |
-| Search | sidebar and sheets: `MessagesSearchField`; pickers: `PickerSearchField` (N08, C13) |
-| On/off | `WNToggle`: `.switch` for independent rows, `.checkbox` for option lists (C06) |
-| Pick one value | `Picker(.menu)`, `.radioGroup` or `.segmented`, as C07–C09 say |
-| Settings page / group | `SettingsScaffold` / `SettingsSection` (G01) |
-| Settings value / link / note | `SettingsValueRow` / `SettingsNavigationRow` / `SettingsFooterText` |
-| Chat info row / destructive row | `DetailsDisclosureRow` / `DetailsDestructiveRow` (S05, S07) |
-| Inline notice | `WNCallout`; above the composer: `ComposerNotice` (E07) |
-| Empty, no results | `ContentUnavailableView` in the sidebar and detail (N08, E01); `WNEmptyStateView` in other small panes |
-| Avatar | `ProfileImageAvatarView` for photos with initials as a fallback, `AvatarView` for initials alone. Sizes come from `MessagesLayout`. |
-| Shared sizes | `MessagesLayout`; never parallel constants |
+This is a short list of roles that more than one screen shares, not an inventory. For a piece that
+belongs to one place (the transcript, the composer, a setup step), look in that screen's folder. When
+a change adds, replaces, renames or removes the component for a role, update its row in the same PR.
+Paths are relative to `whitenoise-mac/`.
 
 ## Buttons
 
-| Component | Use it for | Notes | Path |
-| --- | --- | --- | --- |
-| `.wnPrimaryButtonStyle()` | The one dominant action: Save, Continue, Create. Native `.borderedProminent`, monochrome. | One per context; no glass in grouped content. | `Views/WNButtonMetrics.swift` |
-| `WNPrimaryButton(size:)` | A primary button with `.small`/`.medium`/`.large` size. | Label font still comes from legacy `WNTextStyle`. | `Views/WNPrimaryButton.swift` |
-| `.wnSecondaryButtonStyle()` | Cancel, Edit, Copy, Choose File and similar content actions. Native neutral `.bordered`. | The Mac twin of iOS `WNGrayButton`. | `Views/WNButtonMetrics.swift` |
-| `.wnDestructiveButtonStyle()` | Confirmed irreversible actions. | Pair with `Button(role: .destructive)`; never the Return default. | `Views/WNButtonMetrics.swift` |
-| `.wnButtonShape(_:)` / `WNButtonMetrics` | `.rounded`, `.capsule` or `.circle`, set once on a pane or row so paired buttons and fields match. | Set it on the container. macOS 15.6 falls back to native geometry. | `Views/WNButtonMetrics.swift` |
-| `OnboardingActionButton` / `.onboardingActionTier(_:)` | Full-width primary or secondary actions on onboarding panes. | Onboarding only. | `Views/Onboarding/OnboardingActionButton.swift` |
-| `GlassCircleCloseButton` | The close ✕ or back ‹ in column chrome (Shared Media, pushed panes). | Also the ✕ of a sheet or card with nothing to commit (M-136) and onboarding's ✕ and Back (S08); not for content actions. | `Views/MessengerDesign.swift` |
-| `.nativeGlassButtonStyle()` / `.nativeGlassCircleButtonStyle()` | Floating controls: glass on macOS 26, `.bordered` on 15.6. | Never inside cards or forms (F03). | `Views/MessengerDesign.swift` |
-| `MessagesCircleControlBackground` | The disc behind header icon controls. | Not inside the composer field: its controls are plain symbols (T08). | `Views/MessengerDesign.swift` |
-| `CopyToClipboardButton` / `CopyConfirmation` | Use the confirmation Boolean passed to the label to show a checkmark or “Copied” (E05). | `concealed` defaults to true for messenger content. | `Views/CopyToClipboardButton.swift` |
-
-## Inputs
-
-| Component | Use it for | Notes | Path |
-| --- | --- | --- | --- |
-| `WNInput` | A labeled text field or area: label above, filled box, validation message below, trailing accessory. | Use for onboarding’s large fields (C15). C10 describes field styling in custom cards. | `Views/WNInput.swift` |
-| `OnboardingKeyField` | The private-key field with reveal and paste-or-clear. | Key entry only. | `Views/Onboarding/OnboardingKeyField.swift` |
-| `WNToggle` | Boolean settings: `.switch` or `.checkbox`. | Use it instead of a raw `Toggle`. | `Views/WNToggle.swift` |
-| `WNSelectRow` | Legacy iOS-style checkmark rows. | Don't adopt in new work: use `Picker(.menu)`, `.radioGroup` or segmented (C07–C09). | `Views/WNSelect.swift` |
-| `MessagesSearchField` | The search capsule in the sidebar (including the New Chat pane, N10) and in sheets (Add Members). | | `Views/MessengerDesign.swift` |
-| `PickerSearchField` / `.pickerEscapeHandler` | Search in the emoji, GIF, emoji-set and sticker pickers. | Escape belongs to the enclosing picker (C13). | `Views/PickerSearchField.swift` |
-
-## Containers
-
-| Component | Use it for | Notes | Path |
-| --- | --- | --- | --- |
-| `SettingsScaffold` | A settings page: header, grouped `Form`, error section, optional back route. | The default for any settings page. | `Views/Settings/SettingsScaffolds.swift` |
-| `SettingsStackScaffold` | A settings page with custom layout in a scrolling column. | Only when Form rows can't express the page. | `Views/Settings/SettingsScaffolds.swift` |
-| `SettingsSection` | One question per group, title above, footer note outside the card. | Instead of `Section` plus a bare `Text`. | `Views/Settings/SettingsGroupedForm.swift` |
-| `SettingsPanelView` | The settings router, one case per `SettingsPage`. | Add new pages here. | `Views/Settings/SettingsPanelView.swift` |
-| `WNCallout` / `WNCalloutIntent` | An inline notice with title and detail. | Neutral unless the state is an error. Not for transient feedback. | `Views/WNCallout.swift` |
-| `WNCopyCard` (`.card` / `.pill`) | Legacy copyable identifier on develop. | For redesigned fields, follow C15 and M-133. S05/S06 cover the hero key pill. | `Views/WNCopyCard.swift` |
-| `ProfilePrivacyNote` | The public-profile note below About (S04, S08). | Sign Up, setup and Settings › Profile. | `Views/ProfilePrivacyNote.swift` |
-| `GlassCapsuleBackground` | The flat pill behind reaction chips. | Not behind day headers or system messages (T12). | `Views/MessengerDesign.swift` |
-| `.wnFloatingGlass(in:)` | Floating chrome: glass on macOS 26, material on 15.6. | Not for content surfaces. | `Views/MessengerDesign.swift` |
-| `Messages*Background` / `LiquidGlassBackground` / `GlassFill` | Window, transcript, header and composer surfaces. | Shell chrome only. | `Views/MessengerDesign.swift` |
-| `.glassCard()` / `GlassRoundedBackground` | Legacy material card. | Don't adopt; prefer a Form section or `GroupBox` (F03). | `Views/MessengerDesign.swift` |
-
-## Rows
-
-| Component | Use it for | Notes | Path |
-| --- | --- | --- | --- |
-| `SettingsValueRow` | A read-only name and value, with `monospaced`, `truncatesMiddle` and `isSelectable` (G02). | Editable values use real inputs. Don't use `monospaced` (M-133). | `Views/Settings/SettingsGroupedForm.swift` |
-| `SettingsNavigationRow` | A row that opens a nested settings page. | | `Views/Settings/SettingsGroupedForm.swift` |
-| `SettingsFooterText` / `SettingsVersionFooter` | The note under a group; the closing version line. | | `Views/Settings/SettingsGroupedForm.swift` |
-| `DetailsDisclosureRow` | A chat info row with name, current value and chevron; `action: nil` is read-only. | Navigation or chooser rows, not expanders (G04). | `Views/GroupDetails/DetailsDisclosureRow.swift` |
-| `DetailsDestructiveRow` | A terminal red row (Leave, Delete Local). Supports `isInProgress`. | Keep the confirmation flow. | `Views/GroupDetails/DetailsDestructiveRow.swift` |
-| `AvatarView` / `AvatarChromeModifier` | Initials avatar with colors from `AvatarPalette`. | Don't recolor: the hashing matches the other clients. | `Views/MessengerDesign.swift` |
-| `ProfileImageAvatarView` | A profile image with an initials fallback. | Accepts a local image or a sanitized picture URL. | `Views/ComposerViews.swift` |
-| `ChatAvatarPinBadge` | The pin mark on a pinned chat's avatar. | | `Views/MessengerDesign.swift` |
-| `ChatListSelectionMark` / `ChatListSelectionIndicator` | The chat-row check of the old selection mode. | Develop uses these marks for batch selection. Redesigned chat rows use Finder-style selection without checkmarks (K10, M-109). | `Views/ChatListSelectionIndicator.swift` |
-| `UnreadMessagesDivider` | The "New messages" rule in the transcript. | Placed by the transcript. | `Views/UnreadMessagesDivider.swift` |
-| `GlassSeparator` | The hairline between custom regions. | Let List and Form draw their own (G06). | `Views/MessengerDesign.swift` |
-
-## Feedback
-
-| Component | Use it for | Notes | Path |
-| --- | --- | --- | --- |
-| `WNEmptyStateView` | Empty states in small panes that aren't the sidebar or detail. | Sidebar no-results and the detail use `ContentUnavailableView` (N08, E01). | `Views/WNEmptyStateView.swift` |
-| `SettingsStatusNote` | The one-line result of a settings action. | Blocking errors use the scaffold's error section. | `Views/Settings/SettingsGroupedForm.swift` |
-| `ComposerNotice` | A persistent notice above the composer, with optional action and dismiss. | Composer only. | `Views/ComposerNotice.swift` |
-| `CatchingUpLabel` / `AccountCatchingUpRow` | A spinner and line while history is still loading. | Don't fake progress. | `Views/RecoveryStatusViews.swift` |
-
-## Color and type
-
-| Component | Use it for | Notes | Path |
-| --- | --- | --- | --- |
-| `WNColor` | SwiftUI semantic tokens: `fill*`, `fillContent*`, `border*`, `intention*`, `textPrimary`, `statusError`, `switchOnTint`. | Pair each background with its content token. Never branch on `colorScheme`. | `Views/Palette/WNColor.swift` |
-| `WNNSColor` / `NSColor.wnDynamic` | AppKit twins for the transcript and text views. | Same names as `WNColor`. | `Views/Palette/WNNSColor.swift`, `Views/Palette/NSColor+WNDynamic.swift` |
-| `WNAccentColorSet` | Identity hues for avatars and mentions. | Not app theming (F01). | `Views/Palette/WNAccentColorSet.swift` |
-| `MessagesPalette` / `MessageBubblePolarity` / `MessageEmbeddedCardPalette` / `AttachmentRowPalette` | Bubble fills and everything drawn on them. | Take bubble content colors only from these. | `Views/MessengerDesign.swift` |
-| `MessageTypography` | Fonts for message body, sender, footer, quote and day divider. | Transcript only. | `Views/MessengerDesign.swift` |
-| `SearchMatchHighlightStyle` | The find highlight in the transcript's Find. | Not for sidebar results: they use bold primary text (N08). | `Views/SearchMatchHighlightStyle.swift` |
-| `WNTextStyle` / `.wnFont(_:)` / `WNNSFont` | Legacy fixed type ladder. | Don't use in new code; use semantic `Font` styles (F04). | `Views/Palette/WNTextStyle.swift`, `Views/Palette/View+WNFont.swift`, `Views/Palette/WNNSFont.swift` |
-| `WNColor.background*`, `WNColorRamp`, `MessagesType` | Legacy palette pieces. | Don't adopt in new code. | `Views/Palette/`, `Views/MessengerDesign.swift` |
-
-## Other
-
-| Component | Use it for | Path |
+| For | Use | Path |
 | --- | --- | --- |
-| `MessagesLayout` | Shared metrics: titlebar clearance, avatar sizes, circle controls. | `Views/MessengerDesign.swift` |
-| `MessageBubbleShape` | The bubble outline. | `Views/MessengerDesign.swift` |
-| `ZoomableMediaImage` | Image viewer with zoom and pan. | `Views/ZoomableImageView.swift` |
-| `.sidebarTitlebarClearance()` | Keeps sidebar content clear of the traffic lights. | `Views/WindowTitlebarClearance.swift` |
-| `.menuLabelIcons()` | Shows title and icon for `Label`s in menus. | `Views/MessengerDesign.swift` |
+| The one main action: Save, Continue, Create | `.wnPrimaryButtonStyle()`, one per context (C01) | `Views/WNButtonMetrics.swift` |
+| Any other content action: Cancel, Edit, Choose File | `.wnSecondaryButtonStyle()` (C02) | `Views/WNButtonMetrics.swift` |
+| A confirmed irreversible action | `.wnDestructiveButtonStyle()` with `role: .destructive`, never the Return default (C04) | `Views/WNButtonMetrics.swift` |
+| A sheet's footer buttons | `.wnSheetFooterButtons()` on the row | `Views/WNButtonMetrics.swift` |
+| A text button in a Settings row | `.wnSettingsRowButton()` | `Views/WNButtonMetrics.swift` |
+| A shape other than the default capsule | `.wnButtonShape(_:)` on the container, never on one button of a pair (C15) | `Views/WNButtonMetrics.swift` |
+| Full-width onboarding actions | `OnboardingActionButton` | `Views/Onboarding/OnboardingActionButton.swift` |
+| Close ✕ or Back ‹ in a sheet, card or pushed pane | `GlassCircleCloseButton` (M-136, S08); not for content actions | `Views/MessengerDesign.swift` |
+| Copy | `CopyToClipboardButton`, which confirms in place (E05) | `Views/CopyToClipboardButton.swift` |
+
+## Fields and choices
+
+| For | Use | Path |
+| --- | --- | --- |
+| A regular text or secure field | `.wnRoundedField()` (C15, M-142) | `Views/WNRoundedField.swift` |
+| Onboarding's large fields | `WNInput` (C10, C15) | `Views/WNInput.swift` |
+| A public key or link with its actions | A rounded field with regular text and a copy icon (C15, S02), except the key pill under the name in Chat Info and profiles (S05, S06) | |
+| Search in the sidebar | `SidebarSearchField` (N08) | `Features/ChatList/SidebarSearchField.swift` |
+| Search in a pane, a sheet or the transcript's Find | `MessagesSearchField` | `Views/MessengerDesign.swift` |
+| Search in the emoji, GIF and sticker pickers | `PickerSearchField` with `.pickerEscapeHandler` (C13) | `Views/PickerSearchField.swift` |
+| A typed confirmation, as in Delete Profile | `.wnPillField(.drawn)` (S07, M-145) | `Views/WNPillField.swift` |
+| On/off | `WNToggle`: `.switch` for independent rows, `.checkbox` for option lists (C06) | `Views/WNToggle.swift` |
+| Pick one value | Native `Picker`: `.menu`, `.radioGroup` or `.segmented` (C07–C09) | |
+
+## Settings and Chat Info
+
+| For | Use | Path |
+| --- | --- | --- |
+| A Settings page | `SettingsScaffold`, with a case in `SettingsPanelView` | `Views/Settings/SettingsScaffolds.swift`, `Views/Settings/SettingsPanelView.swift` |
+| A group of rows | `SettingsSection`: title above, note below (G01) | `Views/Settings/SettingsGroupedForm.swift` |
+| A read-only name and value | `SettingsValueRow` (G02), without `monospaced` (M-133) | `Views/Settings/SettingsGroupedForm.swift` |
+| A row that opens another Settings page | `SettingsNavigationRow` | `Views/Settings/SettingsGroupedForm.swift` |
+| A row that opens a web page or Mail | `SettingsLinkRow` | `Views/Settings/SettingsLinkRow.swift` |
+| A switch's label | `SettingsToggleLabel` | `Views/Settings/SettingsToggleLabel.swift` |
+| A button's label while it works | `SettingsBusyLabel` | `Views/Settings/PrivacySecuritySettingsView.swift` |
+| A note under a group | `SettingsFooterText` | `Views/Settings/SettingsGroupedForm.swift` |
+| The result of an action | `SettingsStatusNote` | `Views/Settings/SettingsGroupedForm.swift` |
+| An error | `SettingsErrorView`; `SettingsRetryRow` when a group couldn't be read | `Views/Settings/SettingsScaffolds.swift`, `Views/Settings/SettingsGroupedForm.swift` |
+| A control people can find in Settings search | `.settingsSearchTarget(_:)` | `Features/Settings/SettingsSearchTargetModifier.swift` |
+| A Chat Info row that opens something | `DetailsDisclosureRow` (S05) | `Views/GroupDetails/DetailsDisclosureRow.swift` |
+| A red row at the end of Chat Info | `DetailsDestructiveRow`, with its confirmation (S07) | `Views/GroupDetails/DetailsDestructiveRow.swift` |
+
+## Sheets, alerts and onboarding
+
+| For | Use | Path |
+| --- | --- | --- |
+| Long content between a sheet's header and buttons | `FittedSheetScrollView` | `Views/FittedSheetScrollView.swift` |
+| A sheet with text fields | `.opensWithoutFieldFocus()` (M-31) | `Views/SheetInitialFocus.swift` |
+| An alert where Return must not pick an answer | `.noDefaultConfirmation(…)` | `Views/NoDefaultConfirmation.swift` |
+| An onboarding or account setup pane | `OnboardingScaffold` inside `OnboardingCard` (S08, M-108) | `Views/Onboarding/OnboardingScaffold.swift`, `Views/Onboarding/OnboardingCard.swift` |
+| The message under an onboarding field | `OnboardingMessageLine` | `Views/Onboarding/OnboardingMessageLine.swift` |
+| Where a setup step stands | `AccountSetupCallout` | `Views/Onboarding/AccountSetupStepScreen.swift` |
+
+## Notices, empty states and badges
+
+| For | Use | Path |
+| --- | --- | --- |
+| An inline notice | `WNCallout`, neutral unless it is an error (E07) | `Views/WNCallout.swift` |
+| A notice above the composer | `ComposerNotice` | `Views/ComposerNotice.swift` |
+| Nothing here, or no results | `ContentUnavailableView` in the sidebar and detail (N08, E01); `WNEmptyStateView` in other small panes | `Views/WNEmptyStateView.swift` |
+| History still loading | `CatchingUpLabel` | `Views/RecoveryStatusViews.swift` |
+| A count or short state beside a title | `WNBadge` | `Views/WNBadge.swift` |
+
+## People and pictures
+
+| For | Use | Path |
+| --- | --- | --- |
+| An avatar | `ProfileImageAvatarView`, or `AvatarView` for initials alone. Sizes come from `MessagesLayout`; don't recolor the initials, their colors match the other apps | `Views/ProfileImageAvatarView.swift`, `Views/MessengerDesign.swift` |
+| Choosing a profile photo | `ProfileImageSourceMenu` | `Views/Settings/ProfileImageSourceMenu.swift` |
+| Finding a picture on the web | `WebImageSearchSheet` | `Features/WebImageSearch/WebImageSearchSheet.swift` |
+| Cropping an avatar | `.avatarCropSheet(…)` | `Features/AvatarCrop/AvatarCropSheet.swift` |
+| The "your profile is public" note | `ProfilePrivacyNote` (S04, S08) | `Views/ProfilePrivacyNote.swift` |
+
+## Color, type and size
+
+| For | Use | Path |
+| --- | --- | --- |
+| Color | `WNColor`, or `WNNSColor` in AppKit. Pair a fill with its content color; never branch on `colorScheme` (F02) | `Views/Palette/WNColor.swift`, `Views/Palette/WNNSColor.swift` |
+| Anything drawn on a message bubble | `MessageBubblePolarity` | `Views/MessengerDesign.swift` |
+| Text | Apple's semantic `Font` styles (F04); `MessageTypography` in the transcript | `Views/MessengerDesign.swift` |
+| Floating controls over content | `.wnFloatingGlass(in:)` (F03); never on content | `Views/MessengerDesign.swift` |
+| Shared sizes | `MessagesLayout`; never parallel constants | `Views/MessengerDesign.swift` |
+| Icons beside menu titles | `.menuLabelIcons()` | `Views/MessengerDesign.swift` |
+
+## Don't use in new work
+
+| Old | Use instead |
+| --- | --- |
+| `WNPrimaryButton` | `.wnPrimaryButtonStyle()` |
+| `WNSelectRow` | Native `Picker` (C07–C09) |
+| `WNCopyCard`, except the key pill in Chat Info and profiles (S05, S06) | A rounded field with a copy icon (C15) |
+| `WNTextStyle`, `.wnFont(_:)` | Semantic `Font` styles (F04) |
+| `WNColor.background*`, `WNColorRamp` | The other `WNColor` roles (F02) |

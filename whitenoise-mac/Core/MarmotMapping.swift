@@ -33,6 +33,40 @@ extension GroupMemberDetailsFfi {
     nonisolated func nickname(from nicknames: ContactNicknames) -> String? {
         isSelf ? nil : nicknames.nickname(forContactAccountIdHex: memberIdHex)
     }
+
+    /// Projects a group member FFI record into a message-search sender filter option, applying
+    /// canonical id normalization, self detection, private nicknames, and blocked-sender exclusion.
+    nonisolated func messageSearchSenderOption(
+        localAccountIdHex: String?,
+        localDisplayName: String,
+        nicknames: ContactNicknames,
+        isBlocked: Bool = false,
+        fallbackDisplayName: (String) -> String? = { _ in nil }
+    ) -> MessageSearchSenderOption? {
+        let id = memberIdHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !id.isEmpty else { return nil }
+        let selfHex = localAccountIdHex?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let isOwnMember = isSelf || (selfHex.map { !$0.isEmpty && id == $0 } ?? false)
+        if !isOwnMember, isBlocked { return nil }
+        let resolvedName: String
+        if isOwnMember {
+            resolvedName = PeerDisplayText.sanitize(localDisplayName) ?? Self.abbreviatedMemberId(id)
+        } else if let nickname = nickname(from: nicknames) {
+            resolvedName = nickname
+        } else if let displayName = PeerDisplayText.sanitize(displayName) {
+            resolvedName = displayName
+        } else if let fallback = PeerDisplayText.sanitize(fallbackDisplayName(id)) {
+            resolvedName = fallback
+        } else {
+            resolvedName = Self.abbreviatedMemberId(id)
+        }
+        return MessageSearchSenderOption(accountIdHex: id, displayName: resolvedName, isSelf: isOwnMember)
+    }
+
+    private nonisolated static func abbreviatedMemberId(_ value: String) -> String {
+        guard value.count > 12 else { return value }
+        return "\(value.prefix(8))…\(value.suffix(4))"
+    }
 }
 
 extension ConversationWindowSnapshotFfi {
@@ -88,8 +122,8 @@ extension ConversationWindowSnapshotFfi {
             }
             result[identity.accountIdHex] = ChatPeerProfile(
                 accountIdHex: identity.accountIdHex,
-                displayName: nickname ?? publishedName,
-                publishedDisplayName: nickname == nil ? nil : publishedName,
+                publishedName: publishedName,
+                nickname: nickname,
                 pictureURL: pictureURL,
                 imagePayload: AvatarAssetReads.drawablePayload(
                     identity.avatarAsset?.reference.flatMap { avatarBytesByReference[$0] }
@@ -187,9 +221,42 @@ nonisolated extension RememberedDirectPeer {
         }
         self.init(accountIdHex: peerId, displayName: displayName ?? fallbackName, pictureURL: pictureURL)
     }
+
+    /// This person under the name and picture their profile has. What it lacks stays as recorded.
+    func updated(from profile: WorkspaceState.ResolvedPeerFFI?) -> RememberedDirectPeer {
+        RememberedDirectPeer(
+            accountIdHex: accountIdHex,
+            displayName: PublishedName.resolve(profile) ?? displayName,
+            pictureURL: profile?.profilePicture?.nilIfBlank ?? pictureURL
+        )
+    }
 }
 
 extension PresentedChatRowFfi {
+    /// Whether this was a chat of two, and this account or the other person has left it.
+    ///
+    /// MDK titles a chat `.unnamedGroup` when it has neither a name nor a person to name it after, and says how many
+    /// are in it. It names the other person of a chat of two for as long as both are in it. So with two, this account
+    /// has left; with one, the other person has. MDK calls the latter a `.group`, like a real unnamed group.
+    nonisolated var hasLostItsPeer: Bool {
+        guard case .unnamedGroup(let memberCount?) = presentation.title else { return false }
+        return memberCount <= 2
+    }
+
+    /// MDK gives a named two-member conversation without a group image the peer's picture, but the app
+    /// treats a named conversation as a group: `ChatItem.init(row:…)` drops its peer, so the header and
+    /// chat info draw the group's placeholder. Its row drops the peer's picture too, URL and retained
+    /// bytes alike, so the chat list draws the same avatar as the open chat.
+    nonisolated var hasOnlyPeersPictureForNamedChat: Bool {
+        PeerDisplayText.sanitize(row.groupName) != nil && presentation.avatarSource == .peerProfile
+    }
+
+    /// The picture this chat draws, if `bytesByReference` holds it.
+    nonisolated func picture(from bytesByReference: [String: AvatarBytesFfi]) -> DownloadedMediaPayload? {
+        guard !hasOnlyPeersPictureForNamedChat else { return nil }
+        return AvatarAssetReads.drawablePayload(avatarAsset?.reference.flatMap { bytesByReference[$0] })
+    }
+
     /// Whether the line this row previews carries a canonical `@npub1…` mention, so it needs the
     /// group's mention names to read as a person rather than as bech32.
     ///
@@ -259,7 +326,6 @@ extension ChatItem {
         activeAccountIdHex: String?,
         directPeer: ChatPeerProfile? = nil,
         groupAvatarURL: String? = nil,
-        groupImagePayload: DownloadedMediaPayload? = nil,
         selectedAvatarPayload: DownloadedMediaPayload? = nil,
         mentionNames: MarkdownMentionNames = [:],
         nicknames: ContactNicknames = .none
@@ -276,24 +342,15 @@ extension ChatItem {
         // whose roster has emptied out, and that case is exactly where the remembered/recovered
         // peer is the only thing left that can name the chat.
         let peer = groupName.isEmpty ? directPeer : nil
-        let peerName = PeerDisplayText.sanitize(peer?.displayName)
-        let projectedTitle = PeerDisplayText.sanitize(row.title) ?? ""
-        let fallbackId = peer?.accountIdHex ?? row.groupIdHex
+        let peerName = PeerDisplayText.sanitize(peer?.publishedName)
+        // MDK titles a chat nobody named with its raw id.
+        let projectedTitle = row.title == row.groupIdHex ? "" : PeerDisplayText.sanitize(row.title) ?? ""
         let title = Self.resolvedTitle(
             peerName: peerName,
             projectedTitle: projectedTitle,
             groupName: groupName,
-            fallbackId: fallbackId
+            fallbackId: peer?.accountIdHex ?? row.groupIdHex
         )
-
-        let publishedTitle = peer?.publishedDisplayName?.nilIfBlank.map { peerPublishedName in
-            Self.resolvedTitle(
-                peerName: PeerDisplayText.sanitize(peerPublishedName),
-                projectedTitle: projectedTitle,
-                groupName: groupName,
-                fallbackId: fallbackId
-            )
-        }
         let preview = row.lastMessage.map {
             ChatItem.previewProjection(
                 for: $0,
@@ -325,31 +382,29 @@ extension ChatItem {
 
         self.init(
             id: row.groupIdHex,
-            title: title,
-            publishedTitle: publishedTitle,
+            title: peer?.nickname ?? title,
+            publishedTitle: peer?.nickname == nil ? nil : title,
+            hasPlaceholderTitle: peerName == nil && groupName.isEmpty && projectedTitle.isEmpty,
             subtitle: subtitle,
             // Empty means "no last message"; `ChatItem.previewPlaceholder(locale:)` decides what
             // the row says instead, since that answer is localized and invite-dependent.
             preview: preview?.text ?? "",
             previewAttachmentKind: preview?.attachmentKind,
             previewAttribution: preview?.attribution,
-            previewSystemEvent: preview?.systemEvent,
             updatedAt: updatedAt,
             lastMessageAt: lastMessageAt,
             avatarSeed: peer?.accountIdHex ?? row.groupIdHex,
             directPeerAccountIdHex: peer?.accountIdHex,
             pictureURL: peer?.pictureURL ?? groupAvatarURL,
-            // MDK's own retained bytes for the avatar it selected apply to direct chats as well:
-            // for a DM they are the peer's picture. Only the legacy encrypted-group payload is
-            // group-only.
-            groupImagePayload: selectedAvatarPayload ?? (isDirect ? nil : groupImagePayload),
+            // MDK's own retained bytes for the avatar it selected. For a direct chat they are the
+            // peer's picture.
+            groupImagePayload: selectedAvatarPayload,
             groupImageHashHex: isDirect ? nil : row.avatar?.imageHashHex.nilIfBlank,
             unreadCount: Int(clamping: row.unreadCount),
             hasUnread: row.hasUnread,
             manuallyMarkedUnread: row.manuallyMarkedUnread,
             unreadMentionCount: Int(clamping: row.unreadMentionCount),
             isDirect: isDirect,
-            hasAuthoritativeConversationKind: row.conversationKind != .unknown,
             isAuthoritativeGroup: row.conversationKind == .group,
             muted: row.muted,
             mutedUntilMs: row.mutedUntilMs,
@@ -388,7 +443,6 @@ extension ChatItem {
         let text: String
         var attachmentKind: ChatPreviewAttachmentKind?
         var attribution: ChatPreviewAttribution?
-        var systemEvent: ChatPreviewSystemEvent?
     }
 
     /// The viewer's private label for `accountIdHex` in a chat-list preview, or nil where none
@@ -411,40 +465,33 @@ extension ChatItem {
         return PeerDisplayText.sanitize(nicknames.nickname(forContactAccountIdHex: accountIdHex))
     }
 
-    /// The names a chat-list preview has for a group-system event's actor and subject. The row
-    /// carries no roster, so these are MDK's names on the event itself, with your nickname for
-    /// either person taking precedence as it does in the timeline — "Alice made Bobby an admin"
-    /// in the sidebar as well as in the chat once you have nicknamed Bob "Bobby".
-    private static func systemPreviewEvent(
+    /// A group-system event as the timeline words it. The row carries no roster, so its actor and its subject go by MDK's
+    /// names on the event itself, with your nickname for either person taking precedence as it does in the timeline —
+    /// "Alice made Bobby an admin" in the sidebar as well as in the chat once you have nicknamed Bob "Bobby".
+    private static func systemPreviewText(
         for preview: ChatListMessagePreviewFfi,
         activeAccountIdHex: String?,
         nicknames: ContactNicknames
-    ) -> ChatPreviewSystemEvent? {
+    ) -> String? {
         guard let event = preview.groupSystem else { return nil }
-        var publishedNames: [String: String] = [:]
-        var appliedNicknames: [String: String] = [:]
+        var profiles: [String: ChatPeerProfile] = [:]
         func record(_ accountIdHex: String?, publishedName: String?) {
             guard let accountIdHex = accountIdHex?.nilIfBlank else { return }
             // Compared as `previewNickname` compares ids, so the two cannot disagree on who is who.
             let isSender =
                 ContactNicknames.normalizedHex(accountIdHex) == ContactNicknames.normalizedHex(preview.sender)
-            publishedNames[accountIdHex] =
-                PeerDisplayText.sanitize(publishedName)
-                ?? (isSender ? PeerDisplayText.sanitize(preview.senderDisplayName) : nil)
-            appliedNicknames[accountIdHex] = previewNickname(
-                for: accountIdHex,
-                activeAccountIdHex: activeAccountIdHex,
-                nicknames: nicknames
+            profiles[accountIdHex] = ChatPeerProfile(
+                accountIdHex: accountIdHex,
+                publishedName: PeerDisplayText.sanitize(publishedName)
+                    ?? (isSender ? PeerDisplayText.sanitize(preview.senderDisplayName) : nil),
+                nickname: previewNickname(
+                    for: accountIdHex, activeAccountIdHex: activeAccountIdHex, nicknames: nicknames),
+                pictureURL: nil
             )
         }
         record(event.actorAccountIdHex, publishedName: event.actorDisplayName)
         record(event.subjectAccountIdHex, publishedName: event.subjectDisplayName)
-        return ChatPreviewSystemEvent(
-            event: event,
-            activeAccountIdHex: activeAccountIdHex,
-            publishedNames: publishedNames,
-            nicknames: appliedNicknames
-        )
+        return MessageItem.systemText(event, activeAccountIdHex: activeAccountIdHex, senderProfiles: profiles)
     }
 
     private static func previewProjection(
@@ -470,11 +517,10 @@ extension ChatItem {
             presentation.isChatBubble ? RemoteGiphyMedia.envelopePreviewText(for: preview.plaintext) : nil
         // A group-system row reads exactly as the timeline draws it: localized from MDK's structured
         // event, never from the event's English `text`.
-        let systemEvent =
+        let systemEventText =
             presentation == .groupSystem
-            ? systemPreviewEvent(for: preview, activeAccountIdHex: activeAccountIdHex, nicknames: nicknames)
+            ? systemPreviewText(for: preview, activeAccountIdHex: activeAccountIdHex, nicknames: nicknames)
             : nil
-        let systemEventText = systemEvent?.text
         let text =
             giphyLabel
             ?? systemEventText
@@ -526,13 +572,7 @@ extension ChatItem {
                 : nil
         }
         guard presentation.isChatBubble else {
-            return PreviewProjection(
-                text: body,
-                attachmentKind: attachmentKind,
-                // Kept only when the line is the event's own wording, which is what a nickname
-                // change rewords in place.
-                systemEvent: systemEventText != nil && body == systemEventText ? systemEvent : nil
-            )
+            return PreviewProjection(text: body, attachmentKind: attachmentKind)
         }
 
         // Your own last word is attributed to you, the way the other clients do it, so a row you
@@ -547,25 +587,15 @@ extension ChatItem {
 
         // A private nickname outranks the published name here exactly as it does in the row title —
         // the last sender is the same person under the same label.
-        let publishedSenderName = PeerDisplayText.sanitize(preview.senderDisplayName)
-        let senderNickname = previewNickname(
-            for: preview.sender,
-            activeAccountIdHex: activeAccountIdHex,
-            nicknames: nicknames
+        let senderName =
+            previewNickname(for: preview.sender, activeAccountIdHex: activeAccountIdHex, nicknames: nicknames)
+            ?? PeerDisplayText.sanitize(preview.senderDisplayName)
+        let attribution = ChatPreviewAttribution(
+            senderAccountIdHex: preview.sender,
+            senderName: senderName.map(PeerDisplayText.templateFragment),
+            body: body
         )
-        return PreviewProjection(
-            text: attributedPreviewText(body: body, senderName: senderNickname ?? publishedSenderName),
-            attachmentKind: attachmentKind,
-            // Only a sender the row can name is relabelable; an unidentified one still gets
-            // whatever name came with the preview, it just cannot be renamed in place.
-            attribution: preview.sender.nilIfBlank.map { sender in
-                ChatPreviewAttribution(
-                    senderAccountIdHex: sender,
-                    publishedSenderName: publishedSenderName,
-                    body: body
-                )
-            }
-        )
+        return PreviewProjection(text: attribution.line, attachmentKind: attachmentKind, attribution: attribution)
     }
 
     private static func attachmentPreview(kind: ChatListAttachmentKindFfi?, count: UInt32) -> String {
@@ -646,68 +676,6 @@ extension MessageDeletionSource {
     }
 }
 
-nonisolated enum MessageEditMutation: Equatable, Sendable {
-    case upsert(MessageEditOverlay)
-    case retract(editMessageIdHex: String)
-}
-
-/// One revision of an edited message for the edit-history viewer: the original, then each
-/// accepted edit. `date` is derived from the record's second-granular `timelineAt`.
-nonisolated struct MessageEditVersion: Identifiable, Equatable, Sendable {
-    let id: String
-    let text: String
-    let date: Date
-    let isOriginal: Bool
-}
-
-nonisolated struct MessageEditOverlay: Equatable, Sendable {
-    let targetMessageIdHex: String
-    let editMessageIdHex: String
-    let sender: String
-    let plaintext: String
-    let timelineAt: UInt64
-    /// The core's Markdown parse of `plaintext`, so the edited bubble keeps its formatting and
-    /// mention links. `nil` renders the edit as plain text with mentions resolved into it.
-    var contentTokens: MarkdownDocumentFfi? = nil
-
-    static func mutations(from records: [TimelineMessageRecordFfi]) -> [MessageEditMutation] {
-        records.compactMap { record in
-            guard record.kind == MarmotTimelineKind.messageEdit else { return nil }
-            if record.deleted || record.invalidationStatus != nil {
-                return .retract(editMessageIdHex: record.messageIdHex)
-            }
-            guard let targetId = editTargetMessageId(in: record.tags) else {
-                return .retract(editMessageIdHex: record.messageIdHex)
-            }
-            return .upsert(
-                MessageEditOverlay(
-                    targetMessageIdHex: targetId,
-                    editMessageIdHex: record.messageIdHex,
-                    sender: record.sender,
-                    plaintext: record.plaintext,
-                    timelineAt: record.timelineAt,
-                    contentTokens: record.contentTokens
-                )
-            )
-        }
-    }
-
-    static func shouldPrefer(_ candidate: MessageEditOverlay, over existing: MessageEditOverlay?) -> Bool {
-        guard let existing else { return true }
-        if candidate.timelineAt != existing.timelineAt {
-            return candidate.timelineAt > existing.timelineAt
-        }
-        return candidate.editMessageIdHex > existing.editMessageIdHex
-    }
-
-    fileprivate static func editTargetMessageId(in tags: [MessageTagFfi]) -> String? {
-        tags.lazy
-            .filter { $0.values.first == "e" }
-            .compactMap { $0.values.dropFirst().first?.nilIfBlank }
-            .first
-    }
-}
-
 // The whole timeline record → view-model transformation is pure (it only reads the
 // `Sendable` FFI record and the resolved sender-profile map) and is deliberately run
 // off the main actor while mapping a window/projection so the attributed-string /
@@ -735,8 +703,6 @@ nonisolated extension MessageItem {
         activeAccountIdHex: String?,
         senderProfiles: [String: ChatPeerProfile],
         mentionNames: MarkdownMentionNames = [:],
-        editedPlaintext: String? = nil,
-        isEdited: Bool = false,
         reactions: [MessageReaction],
         reactionTotalCount: Int? = nil,
         omittedReactionKinds: Int = 0,
@@ -746,20 +712,13 @@ nonisolated extension MessageItem {
         // MDK keeps `thread` on a deleted row, so a retracted thread message stays a reply bubble,
         // now deleted.
         let presentation = MessageItem.presentation(for: record.kind, thread: record.thread)
-        let plaintext = editedPlaintext ?? record.plaintext
-        let projectedIsEdited = isEdited || record.edit != nil
         // A poll card and an unsupported-event card sit on their author's side like a bubble does,
         // so they need the direction too.
         let isOutgoing =
             (presentation.isChatBubble || presentation == .poll || presentation == .unsupported)
             && (record.sender == activeAccountIdHex || record.direction.lowercased() == "outbound")
         let poll = record.deleted || presentation != .poll ? nil : record.poll.map(MessagePoll.init(projection:))
-        let mediaAttachments = MessageMediaParser.attachments(
-            resolvedMedia: record.media,
-            mediaJson: record.mediaJson,
-            tags: record.tags,
-            messageIdHex: record.messageIdHex
-        )
+        let mediaAttachments = MessageMediaAttachment.attachments(record.media, messageIdHex: record.messageIdHex)
         let sticker = presentation.isChatBubble && !record.deleted ? record.sticker.map(StickerKey.init) : nil
         // A projected poll's body is the one-line label copy and search use; the card draws the
         // question and options from `poll` itself.
@@ -772,7 +731,7 @@ nonisolated extension MessageItem {
             )
             ?? MessageItem.displayText(
                 presentation: presentation,
-                plaintext: plaintext,
+                plaintext: record.plaintext,
                 tags: record.tags,
                 deleted: record.deleted,
                 deletionSource: record.deletionSource,
@@ -808,16 +767,13 @@ nonisolated extension MessageItem {
             body: body,
             // The core parses `contentTokens` from this record's own `plaintext`, which for an edited
             // record is already the latest edit, so the tokens describe the text shown here and the
-            // edit keeps its Markdown and mention links. Only a host-supplied `editedPlaintext`
-            // outruns them.
-            contentMarkdown: editedPlaintext != nil
-                ? nil
-                : MessageItem.renderableMarkdown(
-                    document: record.contentTokens,
-                    displayedBody: body,
-                    deleted: record.deleted,
-                    presentation: presentation
-                ),
+            // edit keeps its Markdown and mention links.
+            contentMarkdown: MessageItem.renderableMarkdown(
+                document: record.contentTokens,
+                displayedBody: body,
+                deleted: record.deleted,
+                presentation: presentation
+            ),
             mentionNames: mentionNames,
             sentAt: Date(timeIntervalSince1970: TimeInterval(record.timelineAt)),
             timelineAt: record.timelineAt,
@@ -826,8 +782,8 @@ nonisolated extension MessageItem {
             deletionSource: MessageDeletionSource(record.deletionSource),
             hasReports: record.hasReports,
             invalidationStatus: record.invalidationStatus,
-            isEdited: projectedIsEdited,
-            editCount: record.edit?.editCount ?? (isEdited ? 1 : 0),
+            isEdited: record.edit != nil,
+            editCount: record.edit?.editCount ?? 0,
             isOutgoing: isOutgoing,
             reactions: presentation.isChatBubble ? reactions : [],
             reactionTotalCount: presentation.isChatBubble ? reactionTotalCount : 0,
@@ -869,8 +825,7 @@ nonisolated extension MessageItem {
         // MarmotKit returns an authoritative timeline window. Keep that order
         // intact: `timelineAt` is second-granular, and re-sorting in the client
         // can reshuffle records that the runtime/database already tie-broke.
-        return page.messages.compactMap { record in
-            guard record.kind != MarmotTimelineKind.messageEdit else { return nil }
+        return page.messages.map { record in
             let prepared = preparedReactions.map {
                 $0[record.messageIdHex] ?? PreparedMessageReactions(reactions: [], totalCount: 0, omittedKinds: 0)
             }
@@ -888,7 +843,8 @@ nonisolated extension MessageItem {
                 omittedReactionKinds: prepared?.omittedKinds ?? 0,
                 replyContext: MessageItem.replyContext(
                     for: record.replyPreview,
-                    senderProfiles: senderProfiles
+                    senderProfiles: senderProfiles,
+                    mentionNames: mentionNames
                 )
             )
         }
@@ -946,514 +902,207 @@ nonisolated extension MessageItem {
         senderProfiles: [String: ChatPeerProfile]
     ) -> String? {
         guard let event else { return nil }
-        switch event.systemType {
-        case "member_added":
-            if let text = memberAddedText(
-                event,
-                activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: senderProfiles
-            ) {
-                return text
-            }
-        case "member_removed":
-            if let text = memberRemovedText(
-                event,
-                activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: senderProfiles
-            ) {
-                return text
-            }
-        case "member_left":
-            if let text = memberLeftText(
-                event,
-                activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: senderProfiles
-            ) {
-                return text
-            }
-        case "admin_added":
-            if let text = adminAddedText(
-                event,
-                activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: senderProfiles
-            ) {
-                return text
-            }
-        case "admin_removed":
-            if let text = adminRemovedText(
-                event,
-                activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: senderProfiles
-            ) {
-                return text
-            }
-        case "group_renamed":
-            if let text = groupRenamedText(
-                event,
-                activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: senderProfiles
-            ) {
-                return text
-            }
-        case "group_avatar_changed":
-            if let text = groupAvatarChangedText(
-                event,
-                activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: senderProfiles
-            ) {
-                return text
-            }
-        case GroupLifecycle.disbandedSystemType:
-            // MDK's own text for this row is unlocalized English, so it is never shown. The row
-            // names who ended the group; the chat-list row keeps the actor-less "Group ended".
-            return groupDisbandedText(
-                event,
-                activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: senderProfiles
-            )
-        case GroupLifecycle.reinitializedSystemType:
-            return GroupLifecycle.reinitializedSystemText()
-        case "disappearing_timer_changed":
-            if let text = disappearingTimerChangedText(
-                event,
-                activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: senderProfiles
-            ) {
-                return text
-            }
-        default:
-            break
-        }
-
-        return PeerDisplayText.sanitize(event.text) ?? groupSystemFallback(event.systemType)
-    }
-
-    private static func memberAddedText(
-        _ event: GroupSystemEventFfi,
-        activeAccountIdHex: String?,
-        senderProfiles: [String: ChatPeerProfile]
-    ) -> String? {
-        let actorName = systemAccountName(
-            event.actorAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-        let subjectName = systemAccountName(
-            event.subjectAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .object
-        )
-        let subjectStartName = systemAccountName(
-            event.subjectAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-
-        // See `adminAddedText`: every "you" case has its own key rather than splicing "You".
-        let actorIsYou = isActiveAccount(event.actorAccountIdHex, activeAccountIdHex)
-        let subjectIsYou = isActiveAccount(event.subjectAccountIdHex, activeAccountIdHex)
-
-        if let actorName, let subjectName {
-            if event.actorAccountIdHex == event.subjectAccountIdHex {
-                if subjectIsYou {
-                    return L10n.string("You joined")
-                }
-                return String(format: L10n.string("%@ joined"), subjectStartName ?? actorName)
-            }
-            if actorIsYou {
-                return String(format: L10n.string("You added %@"), subjectName)
-            }
-            if subjectIsYou {
-                return String(format: L10n.string("%@ added you"), actorName)
-            }
-            return String(format: L10n.string("%@ added %@"), actorName, subjectName)
-        }
-        if let subjectStartName {
-            if subjectIsYou {
-                return L10n.string("You were added")
-            }
-            return String(format: L10n.string("%@ was added"), subjectStartName)
-        }
-        if let actorName {
-            if actorIsYou {
-                return L10n.string("You added a member")
-            }
-            return String(format: L10n.string("%@ added a member"), actorName)
-        }
-        return nil
-    }
-
-    private static func memberRemovedText(
-        _ event: GroupSystemEventFfi,
-        activeAccountIdHex: String?,
-        senderProfiles: [String: ChatPeerProfile]
-    ) -> String? {
-        let actorName = systemAccountName(
-            event.actorAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-        let subjectName = systemAccountName(
-            event.subjectAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .object
-        )
-        let subjectStartName = systemAccountName(
-            event.subjectAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-
-        // See `adminAddedText`: every "you" case has its own key rather than splicing "You".
-        let actorIsYou = isActiveAccount(event.actorAccountIdHex, activeAccountIdHex)
-        let subjectIsYou = isActiveAccount(event.subjectAccountIdHex, activeAccountIdHex)
-
-        if let actorName, let subjectName {
-            if event.actorAccountIdHex == event.subjectAccountIdHex {
-                if subjectIsYou {
-                    return L10n.string("You left the group")
-                }
-                return String(format: L10n.string("%@ left the group"), subjectStartName ?? actorName)
-            }
-            if actorIsYou {
-                return String(format: L10n.string("You removed %@"), subjectName)
-            }
-            if subjectIsYou {
-                return String(format: L10n.string("You were removed from the group by %@"), actorName)
-            }
-            return String(format: L10n.string("%@ removed %@"), actorName, subjectName)
-        }
-        if let subjectStartName {
-            if subjectIsYou {
-                return L10n.string("You were removed")
-            }
-            return String(format: L10n.string("%@ was removed"), subjectStartName)
-        }
-        if let actorName {
-            if actorIsYou {
-                return L10n.string("You removed a member")
-            }
-            return String(format: L10n.string("%@ removed a member"), actorName)
-        }
-        return nil
-    }
-
-    private static func memberLeftText(
-        _ event: GroupSystemEventFfi,
-        activeAccountIdHex: String?,
-        senderProfiles: [String: ChatPeerProfile]
-    ) -> String? {
-        // The leaver is the subject, or the actor when the core recorded no subject.
-        let leaverIdHex = nonBlank(event.subjectAccountIdHex) ?? nonBlank(event.actorAccountIdHex)
-        if isActiveAccount(leaverIdHex, activeAccountIdHex) {
-            return L10n.string("You left")
-        }
-        let leaverName = systemAccountName(
-            leaverIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-        return leaverName.map { String(format: L10n.string("%@ left"), $0) }
-    }
-
-    private static func adminAddedText(
-        _ event: GroupSystemEventFfi,
-        activeAccountIdHex: String?,
-        senderProfiles: [String: ChatPeerProfile]
-    ) -> String? {
-        let actorName = systemAccountName(
-            event.actorAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-        let subjectName = systemAccountName(
-            event.subjectAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .object
-        )
-        let subjectStartName = systemAccountName(
-            event.subjectAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-
-        // "You" is never spliced into a third-person template: every target language except
-        // Chinese conjugates the verb (or case-marks the pronoun) for the subject, so
-        // "%@ made %@ an admin" with "You" reads "Tú nombró administrador a …". Each "you" case
-        // has its own key.
-        let actorIsYou = isActiveAccount(event.actorAccountIdHex, activeAccountIdHex)
-        let subjectIsYou = isActiveAccount(event.subjectAccountIdHex, activeAccountIdHex)
-
-        if let actorName, let subjectName {
-            if event.actorAccountIdHex == event.subjectAccountIdHex {
-                if actorIsYou {
-                    return L10n.string("You became an admin")
-                }
-                return String(format: L10n.string("%@ became an admin"), subjectStartName ?? actorName)
-            }
-            if actorIsYou {
-                return String(format: L10n.string("You made %@ an admin"), subjectName)
-            }
-            if subjectIsYou {
-                return String(format: L10n.string("%@ made you an admin"), actorName)
-            }
-            return String(format: L10n.string("%@ made %@ an admin"), actorName, subjectName)
-        }
-        if let subjectStartName {
-            if subjectIsYou {
-                return L10n.string("You were made an admin")
-            }
-            return String(format: L10n.string("%@ was made an admin"), subjectStartName)
-        }
-        if let actorName {
-            if actorIsYou {
-                return L10n.string("You added an admin")
-            }
-            return String(format: L10n.string("%@ added an admin"), actorName)
-        }
-        return nil
-    }
-
-    private static func adminRemovedText(
-        _ event: GroupSystemEventFfi,
-        activeAccountIdHex: String?,
-        senderProfiles: [String: ChatPeerProfile]
-    ) -> String? {
-        let actorName = systemAccountName(
-            event.actorAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-        let subjectName = systemAccountName(
-            event.subjectAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .object
-        )
-        let subjectStartName = systemAccountName(
-            event.subjectAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-
-        // See `adminAddedText`: every "you" case has its own key rather than splicing "You".
-        let actorIsYou = isActiveAccount(event.actorAccountIdHex, activeAccountIdHex)
-        let subjectIsYou = isActiveAccount(event.subjectAccountIdHex, activeAccountIdHex)
-
-        if let actorName, let subjectName {
-            if event.actorAccountIdHex == event.subjectAccountIdHex {
-                if actorIsYou {
-                    return L10n.string("You stepped down as admin")
-                }
-                return String(format: L10n.string("%@ stepped down as admin"), subjectStartName ?? actorName)
-            }
-            if actorIsYou {
-                return String(format: L10n.string("You removed %@ as admin"), subjectName)
-            }
-            if subjectIsYou {
-                return String(format: L10n.string("You were removed as admin by %@"), actorName)
-            }
-            return String(format: L10n.string("%@ removed %@ as admin"), actorName, subjectName)
-        }
-        if let subjectStartName {
-            if subjectIsYou {
-                return L10n.string("You are no longer an admin")
-            }
-            return String(format: L10n.string("%@ is no longer an admin"), subjectStartName)
-        }
-        if let actorName {
-            if actorIsYou {
-                return L10n.string("You removed an admin")
-            }
-            return String(format: L10n.string("%@ removed an admin"), actorName)
-        }
-        return nil
-    }
-
-    private static func groupRenamedText(
-        _ event: GroupSystemEventFfi,
-        activeAccountIdHex: String?,
-        senderProfiles: [String: ChatPeerProfile]
-    ) -> String? {
-        guard let name = PeerDisplayText.sanitize(event.name) else { return nil }
-        let actorName = systemAccountName(
-            event.actorAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-        let oldName = PeerDisplayText.sanitize(event.oldName)
-        let isolatedName = PeerDisplayText.templateFragment(name)
-        // See `adminAddedText`: every "you" case has its own key rather than splicing "You".
-        let actorIsYou = isActiveAccount(event.actorAccountIdHex, activeAccountIdHex)
-
-        if let actorName, let oldName {
-            if actorIsYou {
-                return String(
-                    format: L10n.string("You renamed the group from \"%@\" to \"%@\""),
-                    PeerDisplayText.templateFragment(oldName),
-                    isolatedName
+        let people = SystemEventPeople(event, activeAccountIdHex: activeAccountIdHex, senderProfiles: senderProfiles)
+        let text: String? =
+            switch event.systemType {
+            case "member_added":
+                people.sentence(
+                    youYourself: L10n.string("You joined"),
+                    someoneThemselves: L10n.string("%@ joined"),
+                    youSomeone: L10n.string("You added %@"),
+                    someoneYou: L10n.string("%@ added you"),
+                    someoneSomeone: L10n.string("%@ added %@"),
+                    nobodyYou: L10n.string("You were added"),
+                    nobodySomeone: L10n.string("%@ was added"),
+                    youNobody: L10n.string("You added a member"),
+                    someoneNobody: L10n.string("%@ added a member")
                 )
+            case "member_removed":
+                people.sentence(
+                    youYourself: L10n.string("You left the group"),
+                    someoneThemselves: L10n.string("%@ left the group"),
+                    youSomeone: L10n.string("You removed %@"),
+                    someoneYou: L10n.string("You were removed from the group by %@"),
+                    someoneSomeone: L10n.string("%@ removed %@"),
+                    nobodyYou: L10n.string("You were removed"),
+                    nobodySomeone: L10n.string("%@ was removed"),
+                    youNobody: L10n.string("You removed a member"),
+                    someoneNobody: L10n.string("%@ removed a member")
+                )
+            case "member_left":
+                memberLeftText(people)
+            case "admin_added":
+                people.sentence(
+                    youYourself: L10n.string("You became an admin"),
+                    someoneThemselves: L10n.string("%@ became an admin"),
+                    youSomeone: L10n.string("You made %@ an admin"),
+                    someoneYou: L10n.string("%@ made you an admin"),
+                    someoneSomeone: L10n.string("%@ made %@ an admin"),
+                    nobodyYou: L10n.string("You were made an admin"),
+                    nobodySomeone: L10n.string("%@ was made an admin"),
+                    youNobody: L10n.string("You added an admin"),
+                    someoneNobody: L10n.string("%@ added an admin")
+                )
+            case "admin_removed":
+                people.sentence(
+                    youYourself: L10n.string("You stepped down as admin"),
+                    someoneThemselves: L10n.string("%@ stepped down as admin"),
+                    youSomeone: L10n.string("You removed %@ as admin"),
+                    someoneYou: L10n.string("You were removed as admin by %@"),
+                    someoneSomeone: L10n.string("%@ removed %@ as admin"),
+                    nobodyYou: L10n.string("You are no longer an admin"),
+                    nobodySomeone: L10n.string("%@ is no longer an admin"),
+                    youNobody: L10n.string("You removed an admin"),
+                    someoneNobody: L10n.string("%@ removed an admin")
+                )
+            case "group_renamed":
+                groupRenamedText(event, people)
+            case "group_avatar_changed":
+                groupAvatarChangedText(people)
+            case GroupLifecycle.disbandedSystemType:
+                // MDK's own text for this row is unlocalized English, so it is never shown. The row
+                // names who ended the group; the chat-list row keeps the actor-less "Group ended".
+                groupDisbandedText(people)
+            case GroupLifecycle.reinitializedSystemType:
+                GroupLifecycle.reinitializedSystemText()
+            case "disappearing_timer_changed":
+                disappearingTimerChangedText(event, people)
+            default:
+                nil
             }
-            return String(
-                format: L10n.string("%@ renamed the group from \"%@\" to \"%@\""),
-                actorName,
-                PeerDisplayText.templateFragment(oldName),
-                isolatedName
-            )
-        }
-        if let actorName {
-            if actorIsYou {
-                return String(format: L10n.string("You renamed the group to \"%@\""), isolatedName)
+        return text ?? PeerDisplayText.sanitize(event.text) ?? groupSystemFallback(event.systemType)
+    }
+
+    /// Who did what a group-system event reports, and to whom.
+    ///
+    /// "You" is never spliced into a third-person template: every target language except Chinese
+    /// conjugates the verb (or case-marks the pronoun) for the subject, so "%@ made %@ an admin"
+    /// with "You" reads "Tú nombró administrador a …". Each "you" case has its own key instead.
+    private nonisolated struct SystemEventPeople {
+        /// The names, or nil when the event doesn't say who. Not to be shown for "you".
+        let actor: String?
+        let subject: String?
+        let actorIsYou: Bool
+        let subjectIsYou: Bool
+        private let isOnePerson: Bool
+
+        init(_ event: GroupSystemEventFfi, activeAccountIdHex: String?, senderProfiles: [String: ChatPeerProfile]) {
+            func name(_ accountIdHex: String?) -> String? {
+                nonBlank(accountIdHex).map {
+                    PeerDisplayText.templateFragment(displayName(for: $0, profile: senderProfiles[$0]))
+                }
             }
-            return String(format: L10n.string("%@ renamed the group to \"%@\""), actorName, isolatedName)
+            func isYou(_ accountIdHex: String?) -> Bool {
+                nonBlank(accountIdHex).map { $0 == activeAccountIdHex } ?? false
+            }
+            actor = name(event.actorAccountIdHex)
+            subject = name(event.subjectAccountIdHex)
+            actorIsYou = isYou(event.actorAccountIdHex)
+            subjectIsYou = isYou(event.subjectAccountIdHex)
+            isOnePerson = event.actorAccountIdHex == event.subjectAccountIdHex
         }
-        if let oldName {
-            return String(
-                format: L10n.string("The group was renamed from \"%@\" to \"%@\""),
-                PeerDisplayText.templateFragment(oldName),
-                isolatedName
-            )
+
+        /// The sentence for this pair of people, or nil when the event names neither. Each argument
+        /// is named by who did it and to whom; "nobody" is somebody the event doesn't name.
+        func sentence(
+            youYourself: @autoclosure () -> String,
+            someoneThemselves: @autoclosure () -> String,
+            youSomeone: @autoclosure () -> String,
+            someoneYou: @autoclosure () -> String,
+            someoneSomeone: @autoclosure () -> String,
+            nobodyYou: @autoclosure () -> String,
+            nobodySomeone: @autoclosure () -> String,
+            youNobody: @autoclosure () -> String,
+            someoneNobody: @autoclosure () -> String
+        ) -> String? {
+            switch (actor, subject) {
+            case (let actor?, _?) where isOnePerson:
+                actorIsYou ? youYourself() : String(format: someoneThemselves(), actor)
+            case (let actor?, let subject?):
+                if actorIsYou {
+                    String(format: youSomeone(), subject)
+                } else if subjectIsYou {
+                    String(format: someoneYou(), actor)
+                } else {
+                    String(format: someoneSomeone(), actor, subject)
+                }
+            case (nil, let subject?):
+                subjectIsYou ? nobodyYou() : String(format: nobodySomeone(), subject)
+            case (let actor?, nil):
+                actorIsYou ? youNobody() : String(format: someoneNobody(), actor)
+            case (nil, nil):
+                nil
+            }
         }
-        return String(format: L10n.string("The group was renamed to \"%@\""), isolatedName)
+    }
+
+    private static func memberLeftText(_ people: SystemEventPeople) -> String? {
+        // The leaver is the subject, or the actor when the core recorded no subject.
+        guard let leaver = people.subject ?? people.actor else { return nil }
+        let leaverIsYou = people.subject == nil ? people.actorIsYou : people.subjectIsYou
+        return leaverIsYou ? L10n.string("You left") : String(format: L10n.string("%@ left"), leaver)
+    }
+
+    private static func groupRenamedText(_ event: GroupSystemEventFfi, _ people: SystemEventPeople) -> String? {
+        guard let name = PeerDisplayText.sanitize(event.name).map(PeerDisplayText.templateFragment) else { return nil }
+        guard let oldName = PeerDisplayText.sanitize(event.oldName).map(PeerDisplayText.templateFragment) else {
+            guard let actor = people.actor else {
+                return String(format: L10n.string("The group was renamed to \"%@\""), name)
+            }
+            return people.actorIsYou
+                ? String(format: L10n.string("You renamed the group to \"%@\""), name)
+                : String(format: L10n.string("%@ renamed the group to \"%@\""), actor, name)
+        }
+        guard let actor = people.actor else {
+            return String(format: L10n.string("The group was renamed from \"%@\" to \"%@\""), oldName, name)
+        }
+        return people.actorIsYou
+            ? String(format: L10n.string("You renamed the group from \"%@\" to \"%@\""), oldName, name)
+            : String(format: L10n.string("%@ renamed the group from \"%@\" to \"%@\""), actor, oldName, name)
     }
 
     /// The timeline row a disband leaves behind: who ended the group, or `disbandedSystemText()`
     /// ("Group ended", the chat-list row's wording) when the event names no actor.
-    private static func groupDisbandedText(
-        _ event: GroupSystemEventFfi,
-        activeAccountIdHex: String?,
-        senderProfiles: [String: ChatPeerProfile]
-    ) -> String {
-        let actorName = systemAccountName(
-            event.actorAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-        guard let actorName else { return GroupLifecycle.disbandedSystemText() }
-        // See `adminAddedText`: every "you" case has its own key rather than splicing "You".
-        if isActiveAccount(event.actorAccountIdHex, activeAccountIdHex) {
-            return L10n.string("You ended the group")
-        }
-        return String(format: L10n.string("%@ ended the group"), actorName)
+    private static func groupDisbandedText(_ people: SystemEventPeople) -> String {
+        guard let actor = people.actor else { return GroupLifecycle.disbandedSystemText() }
+        return people.actorIsYou
+            ? L10n.string("You ended the group") : String(format: L10n.string("%@ ended the group"), actor)
     }
 
-    private static func groupAvatarChangedText(
-        _ event: GroupSystemEventFfi,
-        activeAccountIdHex: String?,
-        senderProfiles: [String: ChatPeerProfile]
-    ) -> String? {
-        let actorName = systemAccountName(
-            event.actorAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-        if let actorName {
-            // See `adminAddedText`: every "you" case has its own key rather than splicing "You".
-            if isActiveAccount(event.actorAccountIdHex, activeAccountIdHex) {
-                return L10n.string("You changed the group avatar")
-            }
-            return String(format: L10n.string("%@ changed the group avatar"), actorName)
-        }
-        return L10n.string("The group avatar changed")
+    private static func groupAvatarChangedText(_ people: SystemEventPeople) -> String {
+        guard let actor = people.actor else { return L10n.string("The group avatar changed") }
+        return people.actorIsYou
+            ? L10n.string("You changed the group avatar")
+            : String(format: L10n.string("%@ changed the group avatar"), actor)
     }
 
     private static func disappearingTimerChangedText(
-        _ event: GroupSystemEventFfi,
-        activeAccountIdHex: String?,
-        senderProfiles: [String: ChatPeerProfile]
+        _ event: GroupSystemEventFfi, _ people: SystemEventPeople
     ) -> String? {
-        let actorName = systemAccountName(
-            event.actorAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
         let newLabel = event.newRetentionSeconds.map(retentionDurationLabel)
         let oldLabel = event.oldRetentionSeconds.map(retentionDurationLabel)
-        // See `adminAddedText`: every "you" case has its own key rather than splicing "You".
-        let actorIsYou = isActiveAccount(event.actorAccountIdHex, activeAccountIdHex)
-
-        if let actorName, let oldLabel, let newLabel {
-            if actorIsYou {
-                return String(
-                    format: L10n.string("You changed disappearing messages from %@ to %@"),
-                    oldLabel,
-                    newLabel
-                )
-            }
-            return String(
-                format: L10n.string("%@ changed disappearing messages from %@ to %@"),
-                actorName,
-                oldLabel,
-                newLabel
-            )
-        }
         if let oldLabel, let newLabel {
-            return String(format: L10n.string("Disappearing messages changed from %@ to %@"), oldLabel, newLabel)
-        }
-        if let actorName, let newLabel {
-            if actorIsYou {
-                return String(format: L10n.string("You set disappearing messages to %@"), newLabel)
+            guard let actor = people.actor else {
+                return String(format: L10n.string("Disappearing messages changed from %@ to %@"), oldLabel, newLabel)
             }
-            return String(format: L10n.string("%@ set disappearing messages to %@"), actorName, newLabel)
+            return people.actorIsYou
+                ? String(format: L10n.string("You changed disappearing messages from %@ to %@"), oldLabel, newLabel)
+                : String(
+                    format: L10n.string("%@ changed disappearing messages from %@ to %@"), actor, oldLabel, newLabel)
         }
         if let newLabel {
-            return String(format: L10n.string("Disappearing messages set to %@"), newLabel)
-        }
-        if let actorName {
-            if actorIsYou {
-                return L10n.string("You changed disappearing messages")
+            guard let actor = people.actor else {
+                return String(format: L10n.string("Disappearing messages set to %@"), newLabel)
             }
-            return String(format: L10n.string("%@ changed disappearing messages"), actorName)
+            return people.actorIsYou
+                ? String(format: L10n.string("You set disappearing messages to %@"), newLabel)
+                : String(format: L10n.string("%@ set disappearing messages to %@"), actor, newLabel)
         }
-        return nil
-    }
-
-    private static func systemAccountName(
-        _ accountIdHex: String?,
-        activeAccountIdHex: String?,
-        senderProfiles: [String: ChatPeerProfile],
-        position: SystemAccountNamePosition
-    ) -> String? {
-        guard let accountIdHex = nonBlank(accountIdHex) else { return nil }
-        // Safety net only: every system-text template checks for the active account first and
-        // uses its own "you" key, so no template should ever splice this "You"/"you".
-        if isActiveAccount(accountIdHex, activeAccountIdHex) {
-            switch position {
-            case .subject:
-                return L10n.string("You")
-            case .object:
-                return L10n.string("you")
-            }
+        return people.actor.map {
+            people.actorIsYou
+                ? L10n.string("You changed disappearing messages")
+                : String(format: L10n.string("%@ changed disappearing messages"), $0)
         }
-        return PeerDisplayText.templateFragment(
-            displayName(for: accountIdHex, profile: senderProfiles[accountIdHex])
-        )
-    }
-
-    private static func isActiveAccount(_ accountIdHex: String?, _ activeAccountIdHex: String?) -> Bool {
-        guard let accountIdHex = nonBlank(accountIdHex) else { return false }
-        return accountIdHex == activeAccountIdHex
-    }
-
-    private enum SystemAccountNamePosition {
-        case subject
-        case object
     }
 
     private static func nonBlank(_ text: String?) -> String? {
@@ -1612,18 +1261,15 @@ nonisolated extension MessageItem {
 
     private static func replyContext(
         for preview: TimelineReplyPreviewFfi?,
-        senderProfiles: [String: ChatPeerProfile]
+        senderProfiles: [String: ChatPeerProfile],
+        mentionNames: MarkdownMentionNames
     ) -> MessageReplyContext? {
         guard let preview else { return nil }
-        let mediaAttachments = MessageMediaParser.attachments(
-            resolvedMedia: preview.media,
-            mediaJson: preview.mediaJson,
-            tags: [],
-            messageIdHex: preview.messageIdHex
-        )
+        let mediaAttachments = MessageMediaAttachment.attachments(preview.media, messageIdHex: preview.messageIdHex)
         let hasSticker = preview.sticker != nil && !preview.deleted
-        let body = displayText(
-            presentation: presentation(for: preview.kind, thread: preview.thread),
+        let previewPresentation = presentation(for: preview.kind, thread: preview.thread)
+        let rawBody = displayText(
+            presentation: previewPresentation,
             plaintext: preview.plaintext,
             tags: [],
             deleted: preview.deleted,
@@ -1633,6 +1279,21 @@ nonisolated extension MessageItem {
         let giphyLabel =
             preview.deleted || !mediaAttachments.isEmpty
             ? nil : RemoteGiphyMedia.envelopePreviewText(for: preview.plaintext)
+        // The quoted bubble renders the core's Markdown parse, so the quote reads the same words
+        // without the syntax, as the chat-list row does. Deleted, poll, GIF and caption-less
+        // sticker/media previews keep their labels; no parse (or one that is all syntax) keeps
+        // the plaintext, with canonical mentions still named.
+        let isQuotedText = previewPresentation.isChatBubble && !preview.deleted && giphyLabel == nil
+        let body: String
+        if isQuotedText, !rawBody.isEmpty,
+            let flattened = MarkdownPlainText.flatten(preview.contentTokens, mentionNames: mentionNames)
+        {
+            body = flattened
+        } else if isQuotedText {
+            body = MentionDisplayResolver.resolve(in: rawBody, mentionNames: mentionNames)
+        } else {
+            body = rawBody
+        }
         let emptyBodyLabel =
             hasSticker && mediaAttachments.isEmpty
             ? L10n.string("Sticker") : MessageMediaAttachment.previewText(for: mediaAttachments)
@@ -1662,7 +1323,7 @@ nonisolated extension MessageItem {
     ) -> String {
         switch presentation {
         case .agentActivity, .agentOperation:
-            return L10n.string("Agent")
+            return PeerDisplayText.sanitize(profile?.displayName) ?? L10n.string("Agent")
         case .groupSystem:
             return L10n.string("System")
         case .chat, .poll, .unsupported:
@@ -1680,11 +1341,11 @@ nonisolated extension MessageItem {
         presentation: MessagePresentation
     ) -> String? {
         switch presentation {
-        case .agentActivity, .agentOperation, .groupSystem:
+        case .groupSystem:
             return nil
-        case .chat, .poll, .unsupported:
-            guard profile?.publishedDisplayName != nil else { return nil }
-            return PeerDisplayText.sanitize(profile?.publishedDisplayName) ?? DisplayText.short(sender)
+        case .agentActivity, .agentOperation, .chat, .poll, .unsupported:
+            guard profile?.nickname != nil, let published = profile?.publishedName else { return nil }
+            return PeerDisplayText.sanitize(published) ?? DisplayText.short(sender)
         }
     }
 
@@ -1743,7 +1404,6 @@ nonisolated extension MessagePoll {
 private nonisolated enum MarmotTimelineKind {
     static let chat: UInt64 = 9
     static let comment: UInt64 = 1111
-    static let messageEdit: UInt64 = 1009
     static let agentActivity: UInt64 = 1201
     static let agentOperation: UInt64 = 1202
     static let groupSystem: UInt64 = 1210
@@ -1789,366 +1449,21 @@ private nonisolated enum UntrustedJSON {
     }
 }
 
-nonisolated enum MessageMediaParser {
-    // Legacy inbound fallback parsing intentionally mirrors the compose cap for now,
-    // but keeps its own policy name so it can diverge from outgoing media limits.
-    private static let maxFallbackAttachmentsPerMessage =
-        OutgoingMediaDraftProcessor.maxAttachmentCount
-    private static let maxFallbackLocatorsPerAttachment =
-        maxFallbackAttachmentsPerMessage
-    /// Mirrors MDK `ENCRYPTED_MEDIA_LOCATOR_KIND_MAX_LEN` for legacy fallback parsing.
-    private static let maxFallbackLocatorKindUTF8Bytes = 64
-    /// Mirrors MDK `ENCRYPTED_MEDIA_ENDPOINT_URL_MAX_LEN` for legacy fallback parsing.
-    private static let maxFallbackLocatorValueUTF8Bytes = 2048
-    private static let logger = Logger(subsystem: "com.whitenoise.media", category: "MessageMediaParser")
-
+nonisolated extension MessageMediaAttachment {
+    /// The attachments MarmotKit read from a message, in its order. One it rejected keeps its place.
     static func attachments(
-        resolvedMedia: [MediaAttachmentOutcomeFfi],
-        mediaJson: String?,
-        tags: [MessageTagFfi],
-        messageIdHex: String
+        _ outcomes: [MediaAttachmentOutcomeFfi], messageIdHex: String
     ) -> [MessageMediaAttachment] {
-        // Prefer the core's already-resolved and validated media references
-        // (`TimelineMessageRecordFfi.media`): they use the same resolution as
-        // `list_media`, with malformed `imeta` attachments already dropped. Fall
-        // back to local parsing only for records that predate FFI media resolution
-        // (e.g. an empty `media` list paired with a populated `mediaJson`).
-        if !resolvedMedia.isEmpty {
-            return resolvedMedia.map { outcome in
-                switch outcome {
-                case .accepted(let attachmentIndex, let reference):
-                    return MessageMediaAttachment(
-                        id: mediaAttachmentId(
-                            messageIdHex: messageIdHex,
-                            reference: reference,
-                            index: Int(attachmentIndex)
-                        ),
-                        reference: reference,
-                        attachmentIndex: attachmentIndex
-                    )
-                case .rejected(let attachmentIndex, let rejection):
-                    return MessageMediaAttachment.rejected(
-                        id: "\(messageIdHex)#\(attachmentIndex)#rejected",
-                        kind: rejection.kind
-                    )
-                }
+        outcomes.map { outcome in
+            switch outcome {
+            case .accepted(let index, let reference):
+                MessageMediaAttachment(
+                    id: "\(messageIdHex)#\(index)#\(reference.plaintextSha256)", reference: reference,
+                    attachmentIndex: index)
+            case .rejected(let index, let rejection):
+                .rejected(id: "\(messageIdHex)#\(index)#rejected", kind: rejection.kind)
             }
         }
-
-        let tagReferences = references(fromIMetaTags: tags)
-        let jsonReferences = references(fromMediaJson: mediaJson)
-        let fallbackReferences =
-            jsonReferences.references.isEmpty ? tagReferences : jsonReferences
-        if fallbackReferences.wasTruncated {
-            logFallbackOverflow()
-        }
-
-        return fallbackReferences.references.enumerated().map { index, reference in
-            MessageMediaAttachment(
-                id: mediaAttachmentId(messageIdHex: messageIdHex, reference: reference, index: index),
-                reference: reference
-            )
-        }
-    }
-
-    private struct FallbackReferenceParseResult {
-        var references: [MediaAttachmentReferenceFfi] = []
-        var wasTruncated = false
-    }
-
-    private static func references(fromIMetaTags tags: [MessageTagFfi]) -> FallbackReferenceParseResult {
-        var result = FallbackReferenceParseResult()
-        for tag in tags where tag.values.first == "imeta" {
-            guard result.references.count < maxFallbackAttachmentsPerMessage else {
-                result.wasTruncated = true
-                break
-            }
-            if let reference = reference(fromIMetaTag: tag.values, sourceEpoch: 0) {
-                result.references.append(reference)
-            }
-        }
-        return result
-    }
-
-    private static func logFallbackOverflow() {
-        logger.notice(
-            "Dropped fallback media attachment references after reaching cap \(maxFallbackAttachmentsPerMessage)"
-        )
-    }
-
-    private static func references(fromMediaJson mediaJson: String?) -> FallbackReferenceParseResult {
-        guard let mediaJson,
-            !UntrustedJSON.nestingExceedsLimit(mediaJson),
-            let data = mediaJson.data(using: .utf8),
-            let root = try? JSONSerialization.jsonObject(with: data)
-        else { return FallbackReferenceParseResult() }
-
-        var result = FallbackReferenceParseResult()
-        collectReferences(fromJSONObject: root, remainingDepth: UntrustedJSON.maxNestingDepth, into: &result)
-        return result
-    }
-
-    private static func collectReferences(
-        fromJSONObject value: Any,
-        remainingDepth: Int,
-        into result: inout FallbackReferenceParseResult
-    ) {
-        guard remainingDepth >= 0, !result.wasTruncated else { return }
-
-        if let dictionary = value as? [String: Any] {
-            // Branches are mutually exclusive in precedence order so a single object
-            // carrying multiple shapes (e.g. both `imeta` and the flat direct-reference
-            // keys) cannot emit duplicate references for the same logical attachment.
-            if let imeta = dictionary["imeta"] {
-                // any object graph deeper than UntrustedJSON.maxNestingDepth before parsing.
-                let beforeCount = result.references.count
-                collectReferences(
-                    fromIMetaValue: imeta,
-                    sourceEpoch: unsignedInteger(dictionary["source_epoch"] ?? dictionary["sourceEpoch"]),
-                    into: &result
-                )
-                if result.wasTruncated || result.references.count > beforeCount {
-                    return
-                }
-            }
-            if let media = dictionary["media"] {
-                let beforeCount = result.references.count
-                collectReferences(
-                    fromJSONObject: media,
-                    remainingDepth: remainingDepth - 1,
-                    into: &result
-                )
-                if result.wasTruncated || result.references.count > beforeCount {
-                    return
-                }
-            }
-            if let direct = reference(fromJSONObject: dictionary) {
-                append(direct, into: &result)
-            }
-            return
-        }
-
-        if let array = value as? [Any] {
-            let stringArray = array.compactMap { $0 as? String }
-            if stringArray.count == array.count, stringArray.first == "imeta" {
-                if let reference = reference(fromIMetaTag: stringArray, sourceEpoch: 0) {
-                    append(reference, into: &result)
-                }
-                return
-            }
-
-            for item in array {
-                guard result.references.count < maxFallbackAttachmentsPerMessage else {
-                    result.wasTruncated = true
-                    return
-                }
-                collectReferences(fromJSONObject: item, remainingDepth: remainingDepth - 1, into: &result)
-                if result.wasTruncated { return }
-            }
-        }
-    }
-
-    private static func collectReferences(
-        fromIMetaValue value: Any,
-        sourceEpoch: UInt64?,
-        into result: inout FallbackReferenceParseResult
-    ) {
-        guard let array = value as? [Any] else { return }
-        collectReferences(fromIMetaArray: array, sourceEpoch: sourceEpoch, into: &result)
-    }
-
-    private static func collectReferences(
-        fromIMetaArray array: [Any],
-        sourceEpoch: UInt64?,
-        into result: inout FallbackReferenceParseResult
-    ) {
-        let stringArray = array.compactMap { $0 as? String }
-        if stringArray.count == array.count, stringArray.first == "imeta" {
-            if let reference = reference(fromIMetaTag: stringArray, sourceEpoch: sourceEpoch ?? 0) {
-                append(reference, into: &result)
-            }
-            return
-        }
-
-        for item in array {
-            guard let tagArray = item as? [Any] else { continue }
-            let tag = tagArray.compactMap { $0 as? String }
-            guard tag.count == tagArray.count, tag.first == "imeta" else { continue }
-            guard result.references.count < maxFallbackAttachmentsPerMessage else {
-                result.wasTruncated = true
-                return
-            }
-            if let reference = reference(fromIMetaTag: tag, sourceEpoch: sourceEpoch ?? 0) {
-                result.references.append(reference)
-            }
-        }
-    }
-
-    private static func append(
-        _ reference: MediaAttachmentReferenceFfi,
-        into result: inout FallbackReferenceParseResult
-    ) {
-        guard result.references.count < maxFallbackAttachmentsPerMessage else {
-            result.wasTruncated = true
-            return
-        }
-        result.references.append(reference)
-    }
-
-    private static func reference(fromJSONObject dictionary: [String: Any]) -> MediaAttachmentReferenceFfi? {
-        guard let ciphertextSha256 = string(dictionary, keys: ["ciphertext_sha256", "ciphertextSha256"]),
-            let plaintextSha256 = string(dictionary, keys: ["plaintext_sha256", "plaintextSha256"]),
-            let nonceHex = string(dictionary, keys: ["nonce_hex", "nonceHex", "nonce"]),
-            let fileName = string(dictionary, keys: ["file_name", "fileName", "filename"]),
-            let mediaType = string(dictionary, keys: ["media_type", "mediaType", "m"]),
-            let version = encryptedMediaVersion(string(dictionary, keys: ["version", "v"]))
-        else { return nil }
-
-        return MediaAttachmentReferenceFfi(
-            locators: locators(fromJSONObject: dictionary["locators"]),
-            ciphertextSha256: ciphertextSha256,
-            plaintextSha256: plaintextSha256,
-            nonceHex: nonceHex,
-            fileName: fileName,
-            mediaType: mediaType,
-            version: version,
-            sourceEpoch: unsignedInteger(dictionary["source_epoch"] ?? dictionary["sourceEpoch"]) ?? 0,
-            dim: string(dictionary, keys: ["dim"]),
-            thumbhash: string(dictionary, keys: ["thumbhash"])
-        )
-    }
-
-    private static func reference(fromIMetaTag tag: [String], sourceEpoch: UInt64) -> MediaAttachmentReferenceFfi? {
-        var locators: [MediaLocatorFfi] = []
-        var fields: [String: String] = [:]
-
-        for field in tag.dropFirst() {
-            if field.hasPrefix("blurhash ") {
-                // Recognized NIP-92 placeholder; unsupported locally, but keep the attachment.
-                continue
-            }
-            if let locator = field.dropPrefix("locator "),
-                let split = locator.firstIndex(of: " ")
-            {
-                let kind = String(locator[..<split])
-                let value = String(locator[locator.index(after: split)...])
-                if locators.count < maxFallbackLocatorsPerAttachment,
-                    let validated = validatedLocator(kind: kind, value: value)
-                {
-                    locators.append(validated)
-                }
-                continue
-            }
-            guard let split = field.firstIndex(of: " ") else { continue }
-            let key = String(field[..<split])
-            let value = String(field[field.index(after: split)...])
-            fields[key] = value
-        }
-
-        guard let ciphertextSha256 = required("ciphertext_sha256", in: fields),
-            let plaintextSha256 = required("plaintext_sha256", in: fields),
-            let nonce = required("nonce", in: fields),
-            let fileName = required("filename", in: fields),
-            let mediaType = required("m", in: fields),
-            let version = encryptedMediaVersion(required("v", in: fields))
-        else { return nil }
-
-        return MediaAttachmentReferenceFfi(
-            locators: locators,
-            ciphertextSha256: ciphertextSha256,
-            plaintextSha256: plaintextSha256,
-            nonceHex: nonce,
-            fileName: fileName,
-            mediaType: mediaType,
-            version: version,
-            sourceEpoch: sourceEpoch,
-            dim: fields["dim"],
-            thumbhash: fields["thumbhash"]
-        )
-    }
-
-    private static func encryptedMediaVersion(_ value: String?) -> EncryptedMediaVersionFfi? {
-        switch value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "marmot.encrypted-media.v1", "v1", "1":
-            return .v1
-        case "marmot.encrypted-media.v2", "v2", "2":
-            return .v2
-        default:
-            return nil
-        }
-    }
-
-    private static func locators(fromJSONObject value: Any?) -> [MediaLocatorFfi] {
-        guard let locators = value as? [Any] else { return [] }
-        return locators.prefix(maxFallbackLocatorsPerAttachment).compactMap { locator in
-            guard let locator = locator as? [String: Any],
-                let kind = string(locator, keys: ["kind"]),
-                let value = string(locator, keys: ["value"])
-            else { return nil }
-            return validatedLocator(kind: kind, value: value)
-        }
-    }
-
-    private static func validatedLocator(kind: String, value: String) -> MediaLocatorFfi? {
-        guard !kind.isEmpty,
-            !value.isEmpty,
-            kind.utf8.count <= maxFallbackLocatorKindUTF8Bytes,
-            value.utf8.count <= maxFallbackLocatorValueUTF8Bytes
-        else { return nil }
-        return MediaLocatorFfi(kind: kind, value: value)
-    }
-
-    private static func string(_ dictionary: [String: Any], keys: [String]) -> String? {
-        for key in keys {
-            guard let value = dictionary[key] else { continue }
-            if let string = value as? String {
-                if let value = string.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank {
-                    return value
-                }
-            } else if let number = value as? NSNumber {
-                if CFGetTypeID(number) == CFBooleanGetTypeID() {
-                    // JSON booleans bridge as NSNumber. Skip them rather than returning
-                    // "1"/"0", and allow later alias keys to supply the real string.
-                    continue
-                }
-                return number.stringValue
-            }
-        }
-        return nil
-    }
-
-    private static func required(_ key: String, in fields: [String: String]) -> String? {
-        fields[key]?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank
-    }
-
-    private static func unsignedInteger(_ value: Any?) -> UInt64? {
-        if let number = value as? NSNumber {
-            if CFGetTypeID(number) == CFBooleanGetTypeID() {
-                return nil
-            }
-            // `uint64Value` silently wraps negatives (`-1` -> `UInt64.max`) and truncates
-            // fractions (`3.9` -> `3`). A peer-controlled `source_epoch` feeds MLS epoch
-            // selection, so reject anything that is not an exact, in-range unsigned integer
-            // rather than letting garbage flow into the crypto layer. Round-tripping through
-            // the string value keeps this path semantically aligned with the `String` branch.
-            return UInt64(number.stringValue)
-        }
-        if let string = value as? String {
-            return UInt64(string.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-        return nil
-    }
-
-    private static func mediaAttachmentId(
-        messageIdHex: String,
-        reference: MediaAttachmentReferenceFfi,
-        index: Int
-    ) -> String {
-        let stableHash =
-            reference.plaintextSha256.nilIfBlank
-            ?? reference.ciphertextSha256.nilIfBlank
-            ?? reference.fileName
-        return "\(messageIdHex)#\(index)#\(stableHash)"
     }
 }
 
@@ -2176,12 +1491,6 @@ private nonisolated struct TimelinePayload: Decodable {
             let data = text.data(using: .utf8)
         else { return nil }
         return try? decoder.decode(TimelinePayload.self, from: data)
-    }
-}
-
-private extension String {
-    nonisolated func dropPrefix(_ prefix: String) -> String? {
-        hasPrefix(prefix) ? String(dropFirst(prefix.count)) : nil
     }
 }
 
@@ -2222,39 +1531,5 @@ nonisolated extension MessageReaction {
                 reactionMessageIdHex: reaction.reactionMessageIdHex
             )
         }
-    }
-}
-
-nonisolated extension ChatPreviewSystemEvent {
-    /// The line as the timeline words this event, under the names currently applied.
-    var text: String? {
-        var profiles: [String: ChatPeerProfile] = [:]
-        for accountIdHex in [event.actorAccountIdHex, event.subjectAccountIdHex].compactMap({ $0?.nilIfBlank }) {
-            let published = publishedNames[accountIdHex]
-            guard let name = nicknames[accountIdHex] ?? published else { continue }
-            profiles[accountIdHex] = ChatPeerProfile(
-                accountIdHex: accountIdHex,
-                displayName: name,
-                publishedDisplayName: published,
-                pictureURL: nil
-            )
-        }
-        return MessageItem.systemText(event, activeAccountIdHex: activeAccountIdHex, senderProfiles: profiles)
-    }
-
-    /// A copy applying `nickname` to `contactAccountIdHex` (normalized), or nil when the event does
-    /// not name that account or already reads that way. Your own account never takes a label: it
-    /// reads as "you" whatever is on file for it.
-    func relabeling(contactAccountIdHex: String, nickname: String?) -> ChatPreviewSystemEvent? {
-        if let active = activeAccountIdHex.flatMap(ContactNicknames.normalizedHex), active == contactAccountIdHex {
-            return nil
-        }
-        let label = PeerDisplayText.sanitize(nickname)
-        var copy = self
-        for accountIdHex in [event.actorAccountIdHex, event.subjectAccountIdHex].compactMap({ $0?.nilIfBlank })
-        where ContactNicknames.normalizedHex(accountIdHex) == contactAccountIdHex {
-            copy.nicknames[accountIdHex] = label
-        }
-        return copy == self ? nil : copy
     }
 }

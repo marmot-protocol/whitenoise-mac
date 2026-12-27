@@ -213,10 +213,10 @@ struct TranscriptClusterRowTests {
     }
 
     @Test func aPendingSendContinuesTheOwnRunBeforeIt() {
-        let pending = PendingOutgoingTextMessage(text: "on its way", createdAt: Self.start.addingTimeInterval(20))
+        let pending = PendingOutgoingMessage(text: "on its way", createdAt: Self.start.addingTimeInterval(20))
         let rows = TranscriptRow.rows(
             displayItems: [Self.item("mine", from: nil, at: 0)],
-            paging: .empty, pendingOutgoingRows: [.text(pending)], unreadDividerMessageId: nil,
+            paging: .empty, pendingOutgoingRows: [pending], unreadDividerMessageId: nil,
             context: Self.context)
         let clusters = Self.clusters(rows)
         #expect(clusters["mine"] == MessageClusterPosition(startsCluster: true, endsCluster: false))
@@ -224,11 +224,12 @@ struct TranscriptClusterRowTests {
     }
 
     @Test func aFailedSendLeavesTheCommittedRowAboveItsTime() throws {
-        let failed = PendingOutgoingTextMessage(
-            text: "never went out", createdAt: Self.start.addingTimeInterval(20), state: .failed)
+        let failed = PendingOutgoingMessage(
+            text: "never went out", createdAt: Self.start.addingTimeInterval(20),
+            state: .failed(reason: nil, needsNewToken: false))
         let rows = TranscriptRow.rows(
             displayItems: [Self.item("mine", from: nil, at: 0)],
-            paging: .empty, pendingOutgoingRows: [.text(failed)], unreadDividerMessageId: nil,
+            paging: .empty, pendingOutgoingRows: [failed], unreadDividerMessageId: nil,
             context: Self.context)
         let clusters = Self.clusters(rows)
         let mine = try #require(clusters["mine"])
@@ -237,13 +238,15 @@ struct TranscriptClusterRowTests {
     }
 
     @Test func consecutiveFailedSendsStillShareARun() {
-        let first = PendingOutgoingTextMessage(
-            text: "one", createdAt: Self.start.addingTimeInterval(20), state: .failed)
-        let second = PendingOutgoingMediaMessage(
-            attachments: [], caption: "two", createdAt: Self.start.addingTimeInterval(30), state: .failed)
+        let first = PendingOutgoingMessage(
+            text: "one", createdAt: Self.start.addingTimeInterval(20),
+            state: .failed(reason: nil, needsNewToken: false))
+        let second = PendingOutgoingMessage(
+            text: "two", createdAt: Self.start.addingTimeInterval(30),
+            state: .failed(reason: nil, needsNewToken: false))
         let rows = TranscriptRow.rows(
             displayItems: [Self.item("mine", from: nil, at: 0)],
-            paging: .empty, pendingOutgoingRows: [.text(first), .media(second)], unreadDividerMessageId: nil,
+            paging: .empty, pendingOutgoingRows: [first, second], unreadDividerMessageId: nil,
             context: Self.context)
         let pending = rows.compactMap { row -> MessageClusterPosition? in
             if case .pending(_, let cluster) = row { cluster } else { nil }

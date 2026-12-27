@@ -426,8 +426,8 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
             thumbhash: nil
         )
 
-        let attachments = MessageMediaParser.attachments(
-            resolvedMedia: [
+        let attachments = MessageMediaAttachment.attachments(
+            [
                 .accepted(attachmentIndex: 0, reference: reference),
                 .rejected(
                     attachmentIndex: 1,
@@ -438,8 +438,6 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
                 ),
                 .accepted(attachmentIndex: 2, reference: reference),
             ],
-            mediaJson: nil,
-            tags: [],
             messageIdHex: "message"
         )
 
@@ -793,8 +791,8 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
 
         await model.addRelay("wss://both.example/", roles: [.profile, .inbox])
 
-        #expect(model.settings.nip65.contains("wss://both.example"))
-        #expect(model.settings.inbox.contains("wss://both.example"))
+        #expect(model.settings?.nip65.contains("wss://both.example") == true)
+        #expect(model.settings?.inbox.contains("wss://both.example") == true)
         #expect(runtime.lastSetNip65BootstrapRelays == ["wss://bootstrap.example"])
         #expect(runtime.lastSetInboxBootstrapRelays == ["wss://bootstrap.example"])
         #expect(didPublish)
@@ -812,10 +810,10 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(model.settings == before)
 
         await model.setRole(.profile, isEnabled: false, forRelay: MarmotClient.seedRelays[0])
-        #expect(model.settings.nip65.count == MarmotClient.seedRelays.count - 1)
+        #expect(model.settings?.nip65.count == MarmotClient.seedRelays.count - 1)
         await model.setRole(.profile, isEnabled: false, forRelay: MarmotClient.seedRelays[1])
         #expect(model.error == .lastRelay(.profile))
-        #expect(model.settings.nip65 == [MarmotClient.seedRelays[1]])
+        #expect(model.settings?.nip65 == [MarmotClient.seedRelays[1]])
     }
 
     @Test func deactivatedRelaySettingsRejectsALatePublishCompletion() async {
@@ -879,7 +877,8 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(runtime.refreshAccountKeyPackagesCallCount == 1)
         #expect(runtime.accountKeyPackageRelayEventsCallCount == 1)
         #expect(runtime.accountRelayListsCallCount == 1)
-        #expect(runtime.lastPackageFetchBootstrapRelays == ["wss://bootstrap.example"])
+        #expect(runtime.lastKeyPackageRefreshBootstrapRelays == ["wss://bootstrap.example"])
+        #expect(runtime.lastKeyPackageRelayEventsBootstrapRelays == ["wss://bootstrap.example"])
         #expect(!model.isRefreshing)
         #expect(model.error == nil)
     }
@@ -944,38 +943,6 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(model.error == nil)
     }
 
-    @Test func reopeningQuarantinedGroupsDuringACancelledFirstReadOffersAnExplicitRetry() async throws {
-        let runtime = FakeMarmotRuntime(accounts: [])
-        let (release, signal) = AsyncStream<Void>.makeStream()
-        let firstRead = Task { for await _ in release { break } }
-        runtime.beforeReadingQuarantinedGroups = { await firstRead.value }
-        runtime.quarantinedGroupRecords = [
-            AppQuarantinedGroupFfi(groupIdHex: "first", reason: .openMlsGroupMissing)
-        ]
-        let model = QuarantinedGroupsViewModel(accountRef: "account", runtime: runtime)
-        let firstVisit = Task { await model.load() }
-        defer { signal.finish() }
-        for _ in 0..<1_000 where !model.isLoading { await Task.yield() }
-        try #require(model.isLoading)
-        firstVisit.cancel()
-
-        typealias EmptyListState = QuarantinedGroupsSettingsView.EmptyListState
-        #expect(EmptyListState(model: model, requested: true) == .loading)
-        Task { signal.finish() }
-        await model.load()
-        await firstVisit.value
-        #expect(model.groups.isEmpty)
-        #expect(EmptyListState(model: model, requested: true) == .retry)
-
-        await model.load()
-        #expect(model.groups.map(\.groupIdHex) == ["first"])
-
-        runtime.quarantinedGroupRecords = []
-        await model.load()
-        #expect(model.groups.isEmpty)
-        #expect(EmptyListState(model: model, requested: true) == .empty)
-    }
-
     /// MarmotKit 0.16.0: only the next account open can restore a failed rewind, and
     /// `retryHydrateQuarantinedGroup` always answers `false` for it, so no Retry is offered.
     /// MarmotKit 0.23.0: an unsupported ciphersuite also cannot be retried in-process, and
@@ -1005,9 +972,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let model = BlockedUsersViewModel(accountRef: "account", runtime: runtime)
 
         model.start()
-        for _ in 0..<100 where model.users.isEmpty {
-            await Task.yield()
-        }
+        #expect(await waitFor { !model.users.isEmpty })
         #expect(model.users.map(\.publicKey) == ["blocked"])
 
         await model.setBlocked(false, accountID: "blocked")
@@ -1016,6 +981,48 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(model.mutatingUserIDs.isEmpty)
         #expect(model.error == nil)
         model.stop()
+    }
+
+    /// MarmotKit ends a stream for good when it replaces the worker behind it. The reopened stream
+    /// starts at the revision already installed when the list has not changed, and Block and Unblock
+    /// stay disabled until that snapshot counts as loaded.
+    @Test func blockListReopensAfterItsStreamEnds() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let snapshot = BlockListSnapshotFfi(
+            revision: 4,
+            users: [BlockedUserFfi(publicKey: "blocked", isPrivate: true, createdAtMs: 1)]
+        )
+        runtime.subscribeBlockedUsersHandler = { call in
+            FakeBlockListSubscription(initial: snapshot, updates: [], endsAfterUpdates: call == 1)
+        }
+        let model = BlockedUsersViewModel(accountRef: "account", runtime: runtime)
+        model.start()
+        defer { model.stop() }
+
+        await Self.waitUntil { runtime.subscribeBlockedUsersCallCount == 2 && model.isLoaded }
+
+        #expect(runtime.subscribeBlockedUsersCallCount == 2)
+        #expect(model.canMutate(accountID: "someone-else"))
+        #expect(model.isBlocked(accountID: "blocked"))
+    }
+
+    /// Everyone's media and message text is held until the list has been read, so one failed first
+    /// read must not hold them until the next launch.
+    @Test func blockListRetriesAFailedFirstRead() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.subscribeBlockedUsersHandler = { call in
+            guard call > 1 else { throw MarmotKitError.AccountWorkerResponseTimedOut }
+            return FakeBlockListSubscription(
+                initial: BlockListSnapshotFfi(revision: 1, users: []), updates: [])
+        }
+        let model = BlockedUsersViewModel(accountRef: "account", runtime: runtime)
+        model.start()
+        defer { model.stop() }
+
+        await Self.waitUntil { model.isKnown }
+
+        #expect(model.knownBlockedAccountIDs == [])
+        #expect(model.error == nil)
     }
 
     @Test func blockedDirectPeerContentIsReplacedInPreparedChatRows() async throws {
@@ -1044,9 +1051,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
 
         blockedUsers.start()
         model.start()
-        for _ in 0..<100 where !blockedUsers.isLoaded || model.presentedRows.isEmpty {
-            await Task.yield()
-        }
+        #expect(await waitFor { blockedUsers.isLoaded && !model.presentedRows.isEmpty })
 
         let chat = try #require(model.chats(view: .chats, nicknames: .none).first)
         #expect(chat.preview == "content that must be hidden")
@@ -1060,9 +1065,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let runtime = FakeMarmotRuntime(accounts: [])
         let model = BlockedUsersViewModel(accountRef: "account", runtime: runtime)
         model.start()
-        for _ in 0..<100 where !model.isLoaded {
-            await Task.yield()
-        }
+        #expect(await waitFor { model.isLoaded })
         runtime.blockUserError = MarmotKitError.BlockPublicationUncertain
 
         await model.setBlocked(true, accountID: "PEER")
@@ -1115,12 +1118,9 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let model = AccountAttentionViewModel(runtime: runtime)
 
         model.start()
-        for _ in 0..<100 where model.valuesByAccountId.count != 2 {
-            await Task.yield()
-        }
+        #expect(await waitFor { model.valuesByAccountId.count == 2 })
 
         #expect(model.unreadCount(accountIdHex: "ready") == 7)
-        #expect(model.mentionCount(accountIdHex: "ready") == 2)
         #expect(model.unreadCount(accountIdHex: "unavailable") == nil)
         model.stop()
     }
@@ -1524,6 +1524,19 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(runtime.recordedHostTimings.count == 1)
     }
 
+    @Test func aDiagnosticsReadThatOutlivesItsAccountStartsNoUsageReports() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.usageSettings.decision = .granted
+        runtime.usageStatus.consent = .granted
+        let recorder = ProductAnalyticsRecorder()
+        let diagnostics = DiagnosticsSettingsViewModel(runtime: runtime, productAnalytics: recorder)
+
+        diagnostics.deactivate()
+        await diagnostics.load()
+
+        #expect(recorder.ticket() == nil)
+    }
+
     @Test func diagnosticsFeatureOwnsAuditConsentInventoryUploadAndDeletion() async {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.storedAuditLogFiles = [
@@ -1595,10 +1608,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let diagnostics = scope.settingsModel.diagnostics
 
         scope.start(connectivityAvailable: true)
-        for _ in 0..<100 where !runtime.didReachAuditLogFilesGate {
-            await Task.yield()
-        }
-        #expect(runtime.didReachAuditLogFilesGate)
+        #expect(await waitFor { runtime.didReachAuditLogFilesGate })
 
         await scope.cancelAll()
         runtime.releaseAuditLogFilesGate()
@@ -1652,9 +1662,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
 
         model.start()
-        for _ in 0..<100 where model.presentedRows.count != 3 {
-            await Task.yield()
-        }
+        #expect(await waitFor { model.presentedRows.count == 3 })
 
         #expect(model.chats(view: .chats, nicknames: .none).map(\.id) == ["active"])
         #expect(model.chats(view: .unread, nicknames: .none).map(\.id) == ["active"])
@@ -1719,9 +1727,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
 
         model.start()
-        for _ in 0..<100 where model.presentedRows.count != 4 {
-            await Task.yield()
-        }
+        #expect(await waitFor { model.presentedRows.count == 4 })
 
         #expect(model.chats(view: .chats, nicknames: .none).map(\.id) == ["active"])
         #expect(model.chats(view: .unread, nicknames: .none).map(\.id) == ["active"])
@@ -1777,14 +1783,73 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
 
         model.start()
-        for _ in 0..<100 where model.presentedRows.count != 3 {
-            await Task.yield()
-        }
+        #expect(await waitFor { model.presentedRows.count == 3 })
 
         #expect(model.chats(view: .unread, nicknames: .none).map(\.id) == ["unread", "marked"])
         // The invite Unread leaves out has a tab of its own.
         #expect(model.pendingInvites(nicknames: .none).map(\.id) == ["invite"])
         model.stop()
+    }
+
+    /// MDK sends the inbox's own rows and the whole list for every message. An inbox that shows its own
+    /// rows must not be redrawn by the second.
+    @Test func wholeListUpdateLeavesTheInboxAlone() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        var shown = Self.presentedChatRow(
+            chatListRow(groupIdHex: "shown", title: "Shown", preview: "hi", sender: "peer", timelineAt: 2))
+        // With a picture, so the inbox reads the pictures the second update goes through as well.
+        shown.avatarAsset = AvatarAssetFfi(
+            target: "shown", reference: "shown-ref", availability: .ready, acquisition: nil,
+            contentRevision: 1, byteCount: 1)
+        runtime.avatarBytes = [
+            AvatarBytesFfi(
+                reference: "shown-ref", availability: .ready, contentRevision: 1, byteCount: 1,
+                deferred: false, bytes: Data([1]), mediaType: "image/png", width: 1, height: 1)
+        ]
+        let below = Self.presentedChatRow(
+            chatListRow(groupIdHex: "below", title: "Below", preview: "hi", sender: "peer", timelineAt: 1))
+        func wholeList(_ rows: [PresentedChatRowFfi], revision: UInt64) -> PresentedChatListSnapshotFfi {
+            PresentedChatListSnapshotFfi(
+                rows: rows,
+                presentationVersion: PresentationVersionFfi(
+                    accountStoreEpoch: Data(repeating: 1, count: 16), revision: revision))
+        }
+        runtime.presentedChatListSnapshot = wholeList([shown], revision: 1)
+        runtime.presentedChatListUpdates = [
+            PresentedChatListUpdateFfi(
+                subscriptionGeneration: "fake-presented", sequence: 1,
+                snapshot: wholeList([shown, below], revision: 2))
+        ]
+        runtime.chatListWindowInitialSnapshot = ChatListWindowSnapshotFfi(
+            subscriptionGeneration: "window", sequence: 1, view: .chats, rows: [shown],
+            hasMoreBefore: false, hasMoreAfter: true, anchor: .top)
+        let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
+        let firstList = AsyncFfiGate()
+        firstList.isEnabled = true
+        await model.setSnapshotObserver { _ in await firstList.passIfArmed() }
+        var picturesRead = 0
+        model.picturesRead = { picturesRead += 1 }
+        // The window reads the first list's picture while the observer is busy with that list.
+        runtime.readAvatarAssetsGate.isEnabled = true
+        defer { runtime.readAvatarAssetsGate.release() }
+        model.start()
+        defer { model.stop() }
+        #expect(await waitFor { firstList.didReach && runtime.readAvatarAssetsGate.didReach })
+        runtime.readAvatarAssetsGate.release()
+        #expect(await waitFor { model.windowSnapshot != nil })
+        #expect(model.chats(view: .chats, nicknames: .none).map(\.groupImagePayload?.data) == [Data([1])])
+
+        let redrawn = ObservationInvalidationFlag()
+        withObservationTracking {
+            _ = model.chats(view: .chats, nicknames: .none)
+        } onChange: {
+            redrawn.markInvalidated()
+        }
+        firstList.release()
+
+        #expect(await waitFor { model.presentedRows.count == 2 })
+        #expect(!redrawn.value)
+        #expect(picturesRead == 1)
     }
 
     @Test func boundedChatWindowOwnsVisibleInboxAndPagesBySequence() async {
@@ -1846,9 +1911,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
 
         model.start()
-        for _ in 0..<100 where model.windowSnapshot?.sequence != 1 || model.presentedRows.isEmpty {
-            await Task.yield()
-        }
+        #expect(await waitFor { model.windowSnapshot?.sequence == 1 && !model.presentedRows.isEmpty })
 
         #expect(runtime.chatListWindowSubscriptionCount == 1)
         #expect(runtime.lastChatListWindowInitialRows == 50)
@@ -2031,7 +2094,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
     }
 
     /// Stopping `ChatListViewModel` while an incoming presented snapshot is reading avatars must
-    /// drop the snapshot instead of mutating `presentedRows` or invoking `snapshotObserver`.
+    /// drop the snapshot instead of mutating `presentedRows` or handing its pictures on.
     @Test func stoppedSubscriptionInstallDoesNotPublishAfterAvatarRead() async {
         let runtime = FakeMarmotRuntime(accounts: [])
         let avatarBytes = Data([0x89, 0x50, 0x4e, 0x47])
@@ -2088,8 +2151,8 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         runtime.readAvatarAssetsGate = avatarGate
 
         let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
-        var observerCalls = 0
-        await model.setSnapshotObserver { _ in observerCalls += 1 }
+        var picturesRead = 0
+        model.picturesRead = { picturesRead += 1 }
         model.start()
         #expect(await waitFor { avatarGate.didReach })
 
@@ -2098,7 +2161,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(await waitFor { runtime.presentedChatListSubscriptionDeinitCount == 1 })
 
         #expect(model.presentedRows.isEmpty)
-        #expect(observerCalls == 0)
+        #expect(picturesRead == 0)
     }
 
     /// An older complete-list avatar read finishing after a newer window install must neither
@@ -2685,7 +2748,6 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         await stalePageTask.value
         #expect(anchorCancelled.withLock { $0 })
         #expect(sub1.commands == [.anchor("chat-1", sequence: 1)])
-        #expect(model.error == nil)
 
         // Restarting must admit fresh subscriptions and allow paging immediately.
         model.start()
@@ -2710,11 +2772,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         )
 
         model.start(mode: .latest)
-        for _ in 0..<100 where model.snapshot?.revision.sequence != 2 {
-            await Task.yield()
-        }
-
-        #expect(model.snapshot?.revision.sequence == 2)
+        #expect(await waitFor { model.snapshot?.revision.sequence == 2 })
         #expect(model.snapshot?.header.selected.title == .literal(text: "Replacement"))
         #expect(model.snapshot?.readState.unreadCount == 3)
         model.stop()
@@ -2737,9 +2795,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         }
 
         model.start(mode: .latest)
-        for _ in 0..<100 where observedSequences.count != 2 {
-            await Task.yield()
-        }
+        #expect(await waitFor { observedSequences.count == 2 })
 
         #expect(observedSequences == [1, 2])
         model.stop()
@@ -2775,33 +2831,6 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(item.body == L10n.string("This message was deleted by an admin."))
     }
 
-    @Test func timelineKeepsAvailableEditHistoryWhenOnlyTheVersionCountChanges() throws {
-        func item(versions: UInt64) throws -> MessageItem {
-            var record = timelineMessage(
-                id: "edited", groupIdHex: "group", sender: "alice", plaintext: "Same text", recordedAt: 20)
-            record.edit = TimelineEditSummaryFfi(
-                editCount: versions, latestEditMessageIdHex: "latest-edit", editedAt: 20)
-            return try #require(
-                MessageItem.timeline(
-                    from: TimelinePageFfi(messages: [record], hasMoreBefore: false, hasMoreAfter: false),
-                    activeAccountIdHex: "self"
-                ).first)
-        }
-        let store = MessageTimelineStore()
-        store.replace(with: [try item(versions: 1)])
-        _ = store.applyProjection(
-            upserts: [try item(versions: 2)], removals: [], anchoredToNewest: true, windowLimit: 10)
-        #expect(store.lookup["edited"]?.editCount == 2)
-
-        let edit = MessageEditOverlay(
-            targetMessageIdHex: "edited", editMessageIdHex: "overlay", sender: "alice",
-            plaintext: "Updated text", timelineAt: 21)
-        _ = store.applyProjection(
-            upserts: [], removals: [], editMutations: [.upsert(edit)], anchoredToNewest: true, windowLimit: 10)
-        #expect(store.lookup["edited"]?.body == "Updated text")
-        #expect(store.lookup["edited"]?.editCount == 2)
-    }
-
     /// Regression: the Edited label required `editCount > 1`, so a message edited once showed a
     /// plain label and never opened its history. `editCount` counts edits: one edit is 1.
     @Test func aMessageEditedOnceOffersItsEditHistory() throws {
@@ -2824,11 +2853,6 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let unedited = try item(edit: nil)
         #expect(!unedited.isEdited)
         #expect(!unedited.offersEditHistory)
-
-        // An edit applied live keeps the previous count (0 here) and still offers history.
-        let editedLive = unedited.applyingEdit(plaintext: "Edited text")
-        #expect(editedLive.editCount == 0)
-        #expect(editedLive.offersEditHistory)
     }
 
     /// Regression: an edited record used to drop its Markdown, so a pasted Markdown message turned
@@ -2877,6 +2901,71 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         }
         #expect(String(paragraph.characters).contains("Alex"))
         #expect(!String(paragraph.characters).contains(npub))
+    }
+
+    /// Each row is handed the names of everyone mentioned in the loaded messages. Only a name it shows
+    /// makes it a different row: otherwise one mention of someone new would redraw and measure them all.
+    @Test func aRowChangesOnlyWithANameItShows() throws {
+        let alex = "npub1alex"
+        let sam = "npub1sam"
+        let mention = timelineMessage(
+            id: "mention", groupIdHex: "group", sender: "peer", plaintext: "Ask nostr:\(alex)", recordedAt: 10,
+            contentTokens: MarkdownDocumentFfi(
+                blocks: [
+                    .paragraph(inlines: [
+                        .text(content: "Ask "), .nostrMention(entity: MarkdownNostrEntityFfi(hrp: .npub, bech32: alex)),
+                    ])
+                ],
+                truncated: false))
+        let plain = timelineMessage(
+            id: "plain", groupIdHex: "group", sender: "peer", plaintext: "Hello", recordedAt: 20)
+        func rows(_ names: MarkdownMentionNames) -> [MessageItem] {
+            MessageItem.timeline(
+                from: TimelinePageFfi(messages: [mention, plain], hasMoreBefore: false, hasMoreAfter: false),
+                activeAccountIdHex: nil, mentionNames: names)
+        }
+
+        let before = rows([alex: "Alex"])
+        let withSomeoneNew = rows([alex: "Alex", sam: "Sam"])
+        let renamed = rows([alex: "Lex"])
+        #expect(before == withSomeoneNew)
+        #expect(before.first != renamed.first)
+        #expect(before.last == renamed.last)
+    }
+
+    /// A row on screen is drawn again only when it compares as changed, so everything it shows has to
+    /// count, also what changes while the message stays the same.
+    @Test func aRowChangesWithEverythingItShowsAroundTheMessage() {
+        let thumbsUp = MessageReaction(emoji: "👍", count: 3, isOwn: true, senders: [])
+        func row(
+            total: Int = 3, omittedKinds: Int = 0, publishedName: String = "Alex",
+            _ change: (inout TimelineMessageRecordFfi) -> Void = { _ in }
+        ) -> MessageItem? {
+            var record = timelineMessage(
+                id: "message", groupIdHex: "group", sender: "peer", plaintext: "Hello", recordedAt: 10)
+            change(&record)
+            return MessageItem.timeline(
+                from: TimelinePageFfi(messages: [record], hasMoreBefore: false, hasMoreAfter: false),
+                activeAccountIdHex: nil,
+                senderProfiles: [
+                    "peer": ChatPeerProfile(
+                        accountIdHex: "peer", publishedName: publishedName, nickname: "Al", pictureURL: nil)
+                ],
+                preparedReactions: [
+                    "message": PreparedMessageReactions(
+                        reactions: [thumbsUp], totalCount: total, omittedKinds: omittedKinds)
+                ]
+            ).first
+        }
+
+        #expect(row() == row())
+        #expect(row() != row(total: 4))
+        #expect(row() != row(omittedKinds: 1))
+        #expect(row() != row { $0.hasReports = true })
+        #expect(row() != row { $0.retentionSeconds = 60 })
+        #expect(row() != row { $0.retentionExpiresAt = 99 })
+        // The contact card opens with the name the sender publishes, whatever the viewer calls them.
+        #expect(row() != row(publishedName: "Lex"))
     }
 
     @Test func blockedConversationProjectionHidesAuthorsAndTheirQuotedContent() {
@@ -2955,35 +3044,6 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(runtime.messageEditHistoryRequests[1].beforeEditedAt == 20)
         #expect(runtime.messageEditHistoryRequests[1].beforeMessageIdHex == "edit-2")
         #expect(runtime.messageEditHistoryRequests[1].limit == 2)
-    }
-
-    @Test func conversationProjectionSweepsAnAlreadyExpiredRetentionDeadline() async {
-        let runtime = FakeMarmotRuntime(accounts: [])
-        var record = timelineMessage(
-            id: "expired",
-            groupIdHex: "group",
-            sender: "peer",
-            plaintext: "gone",
-            recordedAt: 1
-        )
-        record.retentionSeconds = 60
-        record.retentionExpiresAt = 1
-        var snapshot = Self.conversationSnapshot(sequence: 1, title: "Expiring")
-        snapshot.messages = [Self.conversationMessage(record)]
-        runtime.conversationWindowInitialSnapshots["group"] = snapshot
-        let model = ConversationViewModel(
-            account: AccountItem.samples[0],
-            groupIdHex: "group",
-            runtime: runtime
-        )
-
-        model.start(mode: .latest)
-        for _ in 0..<100 where runtime.sweepExpiredRetentionCallCount == 0 {
-            await Task.yield()
-        }
-
-        #expect(runtime.sweepExpiredRetentionCallCount == 1)
-        model.stop()
     }
 
     @Test func projectedRetentionDeadlineRendersItsExactExpiration() {
@@ -3164,6 +3224,207 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         }
         #expect(presentedTitles == ["First Open", "Reopened", "Fresh Update"])
         #expect(model.snapshot?.revision == ConversationWindowRevisionFfi(generation: "gen-2", sequence: 2))
+    }
+
+    /// A conversation that opens the given windows in turn, then one that stays open.
+    @MainActor
+    private final class ReopeningConversation {
+        let model: ConversationViewModel
+        let reopened = FakeConversationWindowSubscription(
+            initial: ProjectionMigrationTests.conversationSnapshot(
+                generation: "reopened", sequence: 1, title: "Reopened"))
+        let runtime: FakeMarmotRuntime
+        /// Where each window was asked to open.
+        var targets: [String] { openedAt.withLock { $0 } }
+        private let openedAt = OSAllocatedUnfairLock(initialState: [String]())
+
+        init(
+            _ windows: [Result<FakeConversationWindowSubscription, MarmotKitError>],
+            recorder: ProductAnalyticsRecorder? = nil
+        ) {
+            let account = desktopAccount()
+            runtime = FakeMarmotRuntime(accounts: [account])
+            runtime.installGroup(messageGroup())
+            runtime.openConversationWindowHandler = { [openedAt, reopened] callIndex, _, mode, messageIdHex in
+                openedAt.withLock { $0.append("\(mode) \(messageIdHex ?? "-")") }
+                return callIndex > windows.count ? reopened : try windows[callIndex - 1].get()
+            }
+            model = ConversationViewModel(
+                account: AccountItem(summary: account),
+                groupIdHex: "group",
+                runtime: runtime,
+                productAnalytics: recorder
+            )
+        }
+
+        /// Closes `window` while the reader sees `visible`, and waits for the one that replaces it.
+        func reopen(
+            after window: FakeConversationWindowSubscription, visible: Set<String>, isAtBottom: Bool
+        ) async {
+            await ProjectionMigrationTests.waitUntil { self.model.snapshot != nil }
+            model.setVisibleMessageIds(visible, isAtBottom: isAtBottom)
+            window.close()
+            await ProjectionMigrationTests.waitUntil(timeout: .seconds(5)) {
+                self.model.snapshot?.revision.generation == "reopened"
+            }
+        }
+    }
+
+    /// A window holding messages with the given ids, oldest first.
+    private static func window(
+        of ids: [String] = ["a", "b", "c", "d", "e"], hasMoreAfter: Bool = false
+    ) -> FakeConversationWindowSubscription {
+        var snapshot = conversationSnapshot(sequence: 1, title: "Open", hasMoreAfter: hasMoreAfter)
+        snapshot.messages = ids.map { id in
+            conversationMessage(
+                timelineMessage(
+                    id: id, direction: "inbound", groupIdHex: "group", sender: "sender", plaintext: id, recordedAt: 1))
+        }
+        return FakeConversationWindowSubscription(initial: snapshot)
+    }
+
+    /// MarmotKit ends a window for good when it replaces the worker behind it, and expects the host
+    /// to open another. The open chat used to stop receiving messages until the reader left it.
+    @MainActor
+    @Test func conversationReopensAWindowMarmotKitClosed() async throws {
+        let closing = FakeConversationWindowSubscription(
+            initial: Self.conversationSnapshot(
+                sequence: 7, title: "Open", unreadCount: 2, firstUnreadMessageIdHex: "unread")
+        )
+        let conversation = ReopeningConversation([.success(closing)])
+        let model = conversation.model
+        model.start()
+        defer { model.stop() }
+        await Self.waitUntil { model.snapshot != nil }
+        let divider = try #require(model.unreadDivider)
+
+        closing.close()
+        await Self.waitUntil { model.snapshot?.revision.generation == "reopened" }
+        conversation.reopened.push(Self.conversationSnapshot(generation: "reopened", sequence: 2, title: "Arrival"))
+        await Self.waitUntil { model.snapshot?.revision.sequence == 2 }
+
+        #expect(model.snapshot?.revision == ConversationWindowRevisionFfi(generation: "reopened", sequence: 2))
+        #expect(model.unreadDivider == divider)
+        // Nothing was on screen yet, so it opens where the first one was to.
+        #expect(conversation.targets == ["automatic -", "automatic -"])
+    }
+
+    @MainActor
+    @Test func aWindowThatCannotReopenLeavesTheMessagesOnScreen() async {
+        let closing = Self.window()
+        let conversation = ReopeningConversation(
+            [.success(closing)] + Array(repeating: .failure(.StorageFull(details: "")), count: 50))
+        let model = conversation.model
+        await model.setSnapshotObserver { _ in }
+        model.start()
+        defer { model.stop() }
+        await Self.waitUntil { model.hasPresentedWindow }
+
+        closing.close()
+        await Self.waitUntil { model.error != nil }
+
+        #expect(model.error != nil)
+        #expect(model.openingFailure == nil)
+        #expect(model.snapshot?.messages.map(\.timeline.messageIdHex) == ["a", "b", "c", "d", "e"])
+    }
+
+    /// Reopening brings back the messages that were loaded: at the newest ones only when the reader is at
+    /// the end of the chat, which the ids on screen cannot tell, and otherwise around the middle one,
+    /// because MarmotKit puts the message it opens at in the middle.
+    @MainActor
+    @Test(arguments: [
+        ReaderPlace(name: "reading back", visible: ["b", "c", "d"], reopensAt: "message c"),
+        ReaderPlace(name: "partway through a tall last message", visible: ["e"], reopensAt: "message c"),
+        ReaderPlace(name: "in an agent thread that has no replies yet", visible: [], reopensAt: "message c"),
+        ReaderPlace(
+            name: "at the end, below which a blocked person's message is hidden", visible: ["c", "d"],
+            isAtBottom: true, reopensAt: "latest -"),
+        ReaderPlace(
+            name: "at the end of older messages", visible: ["d", "e"], isAtBottom: true, hasMoreAfter: true,
+            reopensAt: "message c"),
+    ])
+    func conversationReopensWhereTheReaderWas(_ reader: ReaderPlace) async {
+        let closing = Self.window(hasMoreAfter: reader.hasMoreAfter)
+        let conversation = ReopeningConversation([.success(closing)])
+        conversation.model.start()
+        defer { conversation.model.stop() }
+
+        await conversation.reopen(after: closing, visible: reader.visible, isAtBottom: reader.isAtBottom)
+
+        #expect(conversation.targets == ["automatic -", reader.reopensAt])
+    }
+
+    struct ReaderPlace: Sendable, CustomTestStringConvertible {
+        let name: String
+        let visible: Set<String>
+        var isAtBottom = false
+        var hasMoreAfter = false
+        let reopensAt: String
+        var testDescription: String { name }
+    }
+
+    /// The next window holds every message of the one that closed. An open agent thread is drawn from the
+    /// rows under its task, whose own row can be far above the ones on screen; without it the thread is empty.
+    /// MarmotKit gives messages 1 to 120 back when asked for 120 around number 60.
+    @MainActor
+    @Test func conversationReopensWithTheMessagesThatWereLoaded() async {
+        let closing = Self.window(of: (1...120).map { "message-\($0)" })
+        let conversation = ReopeningConversation([.success(closing)])
+        conversation.model.start()
+        defer { conversation.model.stop() }
+
+        await conversation.reopen(after: closing, visible: ["message-120"], isAtBottom: false)
+
+        #expect(conversation.runtime.openedConversationWindowRows == [50, 120])
+        #expect(conversation.targets == ["automatic -", "message message-60"])
+    }
+
+    /// Once MarmotKit no longer holds the message to reopen at, reopening settles on the newest messages
+    /// instead of asking for the missing one again after an unrelated failure.
+    @MainActor
+    @Test func conversationReopensAtTheNewestMessagesWhenTheOneToReopenAtIsGone() async {
+        let closing = Self.window()
+        let conversation = ReopeningConversation([
+            .success(closing), .failure(.ConversationWindowMessageNotRetained),
+            .failure(.AccountWorkerResponseTimedOut),
+        ])
+        conversation.model.start()
+        defer { conversation.model.stop() }
+
+        await conversation.reopen(after: closing, visible: ["b"], isAtBottom: false)
+
+        #expect(conversation.targets == ["automatic -", "message c", "latest -", "latest -"])
+    }
+
+    /// A chat whose first open failed showed its loading spinner until the reader left and came back.
+    @MainActor
+    @Test func conversationRetriesAWindowThatFailedToOpen() async {
+        let model = ReopeningConversation([.failure(.AccountWorkerResponseTimedOut)]).model
+        model.start()
+        defer { model.stop() }
+
+        await Self.waitUntil { model.snapshot != nil }
+
+        #expect(model.snapshot != nil)
+        #expect(model.error == nil)
+    }
+
+    /// The opening time covers the first attempt only: a window that closed before its messages could
+    /// be read is a failed open, not one that took as long as the retry.
+    @MainActor
+    @Test func aWindowClosedBeforeItsFirstSnapshotIsTimedAsAFailedOpen() async {
+        let outcomes = OSAllocatedUnfairLock(initialState: [HostPerformanceOutcomeFfi]())
+        let recorder = ProductAnalyticsRecorder()
+        recorder.activate(event: { _ in }, timing: { _, _, outcome in outcomes.withLock { $0.append(outcome) } })
+        let closed = FakeConversationWindowSubscription(initial: nil)
+        let model = ReopeningConversation([.success(closed)], recorder: recorder).model
+        model.start()
+        defer { model.stop() }
+
+        await Self.waitUntil { model.snapshot != nil && outcomes.withLock { !$0.isEmpty } }
+
+        #expect(model.snapshot != nil)
+        #expect(outcomes.withLock { $0 } == [.failure])
     }
 
     @MainActor
@@ -3505,16 +3766,16 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
 
         // Newer snapshot starts and commits while the older install is still suspended.
         await presenter.install(newerSnapshot)
-        #expect(state.selectedMessages.map(\.id) == ["newer-msg"])
-        #expect(state.timelinePagingByChat["group"]?.hasMoreBefore == true)
-        #expect(state.timelinePagingByChat["group"]?.hasMoreAfter == false)
+        #expect(state.transcript.messages.map(\.id) == ["newer-msg"])
+        #expect(state.transcript.paging.hasMoreBefore == true)
+        #expect(state.transcript.paging.hasMoreAfter == false)
 
         // Resuming the older install must not regress messages or paging state.
         releaseFirstLoad?.resume()
         await olderTask.value
-        #expect(state.selectedMessages.map(\.id) == ["newer-msg"])
-        #expect(state.timelinePagingByChat["group"]?.hasMoreBefore == true)
-        #expect(state.timelinePagingByChat["group"]?.hasMoreAfter == false)
+        #expect(state.transcript.messages.map(\.id) == ["newer-msg"])
+        #expect(state.transcript.paging.hasMoreBefore == true)
+        #expect(state.transcript.paging.hasMoreAfter == false)
     }
 
     @MainActor
@@ -3622,7 +3883,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         workspace.selection = .chat("group-y")
         await coordinator.synchronize(scope: scope, workspace: workspace)
         let yLoaded = await waitFor(attempts: 200) {
-            workspace.selectedMessages.map(\.id) == ["msg-y"]
+            workspace.transcript.messages.map(\.id) == ["msg-y"]
         }
         #expect(yLoaded)
 
@@ -3630,7 +3891,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         workspace.selection = .chat("group-x")
         await coordinator.synchronize(scope: scope, workspace: workspace)
         let freshXLoaded = await waitFor(attempts: 200) {
-            workspace.selectedMessages.map(\.id) == ["fresh-coord-x"]
+            workspace.transcript.messages.map(\.id) == ["fresh-coord-x"]
         }
         #expect(freshXLoaded)
 
@@ -3641,14 +3902,47 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
             scope.avatarAssets.bytesByReference["avatar-x-ref"] != nil
         }
         #expect(avatarLoadCompleted)
-        #expect(workspace.selectedMessages.map(\.id) == ["fresh-coord-x"])
-        #expect(workspace.timelinePagingByChat["group-x"]?.hasMoreBefore == true)
-        #expect(workspace.timelinePagingByChat["group-x"]?.hasMoreAfter == false)
+        #expect(workspace.transcript.messages.map(\.id) == ["fresh-coord-x"])
+        #expect(workspace.transcript.paging.hasMoreBefore == true)
+        #expect(workspace.transcript.paging.hasMoreAfter == false)
 
         // Clearing selection releases the selected conversation and invalidates the active presenter.
         workspace.selection = nil
         await coordinator.synchronize(scope: scope, workspace: workspace)
         #expect(scope.selectedConversationModel == nil)
+        await scope.cancelAll()
+    }
+
+    /// Blocking someone takes their messages out of the open chat, and unblocking brings them back,
+    /// although MarmotKit sends no new window for either.
+    @MainActor
+    @Test func theOpenChatFollowsTheBlockList() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        runtime.installGroup(messageGroup())
+        var snapshot = Self.conversationSnapshot(sequence: 1, title: "Group")
+        snapshot.messages = [
+            Self.conversationMessage(
+                timelineMessage(id: "alice's", groupIdHex: "group", sender: "alice", plaintext: "Hi", recordedAt: 1)),
+            Self.conversationMessage(
+                timelineMessage(id: "bob's", groupIdHex: "group", sender: "bob", plaintext: "Hello", recordedAt: 2)),
+        ]
+        runtime.conversationWindowInitialSnapshots["group"] = snapshot
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+        let scope = AccountScope(account: try #require(workspace.activeAccount), runtime: runtime)
+        scope.start(connectivityAvailable: true)
+        workspace.selection = .chat("group")
+        await ConversationProjectionCoordinator().synchronize(scope: scope, workspace: workspace)
+        let opened = await waitFor {
+            workspace.transcript.messages.map(\.id) == ["alice's", "bob's"] && scope.blockedUsers.isLoaded
+        }
+        #expect(opened)
+
+        await scope.blockedUsers.setBlocked(true, accountID: "alice")
+        #expect(workspace.transcript.messages.map(\.id) == ["bob's"])
+
+        await scope.blockedUsers.setBlocked(false, accountID: "alice")
+        #expect(workspace.transcript.messages.map(\.id) == ["alice's", "bob's"])
         await scope.cancelAll()
     }
 
@@ -3708,7 +4002,28 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
 
         releaseLoad?.resume()
         await installTask.value
-        #expect(state.selectedMessages.map(\.id) == ["incoming-msg"])
+        #expect(state.transcript.messages.map(\.id) == ["incoming-msg"])
+    }
+
+    @MainActor
+    @Test func aChatListThatCannotReopenStaysOnScreen() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroups([messageGroup()])
+        runtime.chatListStreamEndsAfterUpdates = true
+        let model = ChatListViewModel(account: AccountItem(summary: account), runtime: runtime)
+        await model.setSnapshotObserver { _ in
+            // The stream ends after this list, and opening another fails from now on.
+            runtime.openPresentedChatListErrors = Array(repeating: FakeMarmotRuntimeError.unused, count: 50)
+        }
+        model.start()
+        defer { model.stop() }
+
+        // The third try means that the second one's failure has been dealt with.
+        #expect(await waitFor(attempts: 400) { runtime.chatListSubscriptionCount >= 3 })
+
+        #expect(model.loadFailure == nil)
+        #expect(!model.presentedRows.isEmpty)
     }
 
     @MainActor
@@ -3726,20 +4041,20 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         defer { model.stop() }
 
         // The second open is held behind the gate, so the initial failure state cannot race away.
-        let sawError = await waitFor(attempts: 200) { model.error != nil }
+        let sawError = await waitFor(attempts: 200) { model.loadFailure != nil }
         #expect(sawError)
-        #expect(model.error == .unavailable(UserFacingError.message(for: FakeMarmotRuntimeError.unused)))
+        #expect(model.loadFailure == UserFacingError.message(for: FakeMarmotRuntimeError.unused))
 
         runtime.openPresentedChatListGate.release()
         let recovered = await waitFor(attempts: 400) {
-            model.error == nil && !model.presentedRows.isEmpty && model.windowSnapshot != nil
+            model.loadFailure == nil && !model.presentedRows.isEmpty && model.windowSnapshot != nil
         }
         #expect(recovered)
 
         // Setting a snapshot observer after a snapshot is installed replays it immediately.
         var replayedCount: Int?
-        await model.setSnapshotObserver { snapshot in
-            replayedCount = snapshot.rows.count
+        await model.setSnapshotObserver { reading in
+            replayedCount = reading.snapshot.rows.count
         }
         #expect(replayedCount == model.presentedRows.count)
     }

@@ -2,6 +2,25 @@
 
 All notable changes to White Noise for macOS are documented here.
 
+## 2026.12.27
+
+### Added
+- Upgraded to Stable MarmotKit 0.25.0.
+- Lock White Noise with macOS authentication (Touch ID or system password).
+- Account-wide Media & Files window to browse shared attachments across chats.
+- Filter sidebar message search by chat, sender, and date.
+- Translate composer drafts on-device with an editable preview and searchable language picker.
+- Edit captions on messages with media.
+- macOS Lockdown Mode support and hardened received-media decoding.
+
+### Fixed
+- Clear notifications when a chat is read or deleted, or when a profile is deleted, and clear the open transcript when a notification switches profiles.
+- Ask before quitting with unsent messages, explain why a message failed to deliver or a forward was only partially sent, and note when a group change was superseded by a concurrent update.
+- Reopen existing direct chats instead of opening duplicates, stop sending in direct chats the other person has left, and keep their name visible.
+- Keep deleted messages deleted across chat refreshes, follow live group changes in open chats, and open chats at the first unread message after switching profiles.
+- Prioritize on-screen photo loading, keep video stills when scrolling back, retry failed file downloads on demand, and send GIFs as replies when a reply draft is open.
+- Improve Read Aloud for links, translations, and recordings, flatten Markdown in reply quotes, and reduce transcript redraw overhead.
+
 ## 2026.12.21
 
 ### Added

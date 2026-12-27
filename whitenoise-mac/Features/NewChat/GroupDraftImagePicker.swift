@@ -13,40 +13,41 @@ import SwiftUI
 /// Set Up Group step offers.
 ///
 /// The pill is `GroupImageSourcePicker`, shared with Edit Group Info: a file on this Mac or an
-/// image found on the web, through `AvatarCropSheet`. The result stays here, held in `image`, until
-/// Create founds the group with it; nothing is uploaded before then.
+/// image found on the web, through `AvatarCropSheet`. The result stays here, held in `picture`,
+/// until Create founds the group with it; nothing is uploaded before then.
 struct GroupDraftImagePicker: View {
     let name: String
-    @Binding var image: GroupDraftImage?
+    /// The chosen picture, and where a failed file pick is reported. A failed load or crop shows in
+    /// the crop editor.
+    @Binding var picture: GroupDraftPicture
     /// Where **Find image on web** searches.
     let searchClient: any GroupImageSearchClient
     /// What downloads the result picked from the web search into the crop editor.
     let imageSourceLoader: any GroupImageSourceLoading
     var isEnabled = true
-    /// Where a failed file pick is reported. A failed load or crop shows in the crop editor.
-    var onError: (String) -> Void = { _ in }
 
     static let avatarSize: CGFloat = 84
 
     var body: some View {
         VStack(spacing: 10) {
-            GroupDraftAvatar(name: name, image: image, size: Self.avatarSize)
+            GroupDraftAvatar(name: name, image: picture.image, size: Self.avatarSize)
 
             HStack(spacing: 8) {
                 GroupImageSourcePicker(
-                    hasImage: image != nil,
+                    hasImage: picture.image != nil,
                     searchClient: searchClient,
                     imageSourceLoader: imageSourceLoader,
                     accessibilityIdentifier: "compose.groupImage",
-                    onPick: { image = $0 },
-                    onError: onError
+                    onPick: { picture.choose($0) },
+                    onError: { picture.reportPickError($0) }
                 ) {
-                    GroupDraftAvatar(name: name, image: image, size: GroupImageSourcePickerLayout.searchAvatarSize)
+                    GroupDraftAvatar(
+                        name: name, image: picture.image, size: GroupImageSourcePickerLayout.searchAvatarSize)
                 }
 
-                if image != nil {
+                if picture.image != nil {
                     Button {
-                        image = nil
+                        picture.remove()
                     } label: {
                         Text(L10n.string("Remove photo"))
                     }
@@ -100,9 +101,9 @@ private struct GroupDraftAvatar: View {
 }
 
 #Preview("No picture") {
-    @Previewable @State var image: GroupDraftImage?
+    @Previewable @State var picture = GroupDraftPicture()
     GroupDraftImagePicker(
-        name: "Hiking crew", image: $image,
+        name: "Hiking crew", picture: $picture,
         searchClient: OpenverseGroupImageSearchClient(), imageSourceLoader: SecureGroupImageSourceLoader()
     )
     .padding()
@@ -110,9 +111,9 @@ private struct GroupDraftAvatar: View {
 }
 
 #Preview("Unnamed") {
-    @Previewable @State var image: GroupDraftImage?
+    @Previewable @State var picture = GroupDraftPicture()
     GroupDraftImagePicker(
-        name: "", image: $image,
+        name: "", picture: $picture,
         searchClient: OpenverseGroupImageSearchClient(), imageSourceLoader: SecureGroupImageSourceLoader()
     )
     .padding()
@@ -120,7 +121,7 @@ private struct GroupDraftAvatar: View {
 }
 
 #Preview("With picture") {
-    @Previewable @State var image: GroupDraftImage? = {
+    @Previewable @State var picture: GroupDraftPicture = {
         // A flat 64×64 JPEG drawn inline: the test bundle's image helpers are not reachable here.
         let bitmap = NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8, samplesPerPixel: 3,
@@ -130,13 +131,16 @@ private struct GroupDraftAvatar: View {
         NSColor.systemTeal.setFill()
         NSRect(x: 0, y: 0, width: 64, height: 64).fill()
         NSGraphicsContext.restoreGraphicsState()
-        guard let data = bitmap?.representation(using: .jpeg, properties: [:]) else { return nil }
-        return GroupDraftImage(
-            attachment: PendingMediaAttachment(
-                fileName: "avatar.jpg", mediaType: "image/jpeg", data: data, dim: "64x64"))
+        var picture = GroupDraftPicture()
+        guard let data = bitmap?.representation(using: .jpeg, properties: [:]) else { return picture }
+        picture.choose(
+            GroupDraftImage(
+                attachment: PendingMediaAttachment(
+                    fileName: "avatar.jpg", mediaType: "image/jpeg", data: data, dim: "64x64")))
+        return picture
     }()
     GroupDraftImagePicker(
-        name: "Hiking crew", image: $image,
+        name: "Hiking crew", picture: $picture,
         searchClient: OpenverseGroupImageSearchClient(), imageSourceLoader: SecureGroupImageSourceLoader()
     )
     .padding()

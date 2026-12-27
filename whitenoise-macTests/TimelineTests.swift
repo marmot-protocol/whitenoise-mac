@@ -554,47 +554,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(pending.deliverySignature != confirmed.deliverySignature)
     }
 
-    @MainActor
-    @Test func messageMetadataCanShareTheFinalLineOfSimpleText() async throws {
-        let sentAt = Date(timeIntervalSince1970: 1_800_000_000)
-        let plain = MessageItem(
-            id: "plain-inline",
-            senderName: "Alice",
-            body: "Short",
-            sentAt: sentAt,
-            isOutgoing: true
-        )
-        let paragraph = MessageItem(
-            id: "paragraph-inline",
-            senderName: "Alice",
-            body: "Styled",
-            contentMarkdown: MarkdownDocumentFfi(
-                blocks: [.paragraph(inlines: [.strong(children: [.text(content: "Styled")])])],
-                truncated: false
-            ),
-            sentAt: sentAt,
-            isOutgoing: true
-        )
-        let structured = MessageItem(
-            id: "structured-blocks",
-            senderName: "Alice",
-            body: "Heading\nBody",
-            contentMarkdown: MarkdownDocumentFfi(
-                blocks: [
-                    .heading(level: 2, inlines: [.text(content: "Heading")]),
-                    .paragraph(inlines: [.text(content: "Body")]),
-                ],
-                truncated: false
-            ),
-            sentAt: sentAt,
-            isOutgoing: true
-        )
-
-        #expect(plain.supportsInlineMetadata)
-        #expect(paragraph.supportsInlineMetadata)
-        #expect(!structured.supportsInlineMetadata)
-    }
-
     /// The display model supplies a tappable profile reference. The bubble draws its weight and pill.
     @Test func mentionKeepsItsProfileLinkAndInheritsTheBubbleColor() {
         let npub = "npub1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq0l5v8"
@@ -813,334 +772,6 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func timelineStoreFoldsKind1009EditsIntoTargetChatRows() async throws {
-        let originalTokens = MarkdownDocumentFfi(
-            blocks: [.paragraph(inlines: [.strong(children: [.text(content: "Original")])])],
-            truncated: false
-        )
-        let page = TimelinePageFfi(
-            messages: [
-                timelineMessage(
-                    id: "target",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "**Original**",
-                    recordedAt: 1_800_000_000,
-                    contentTokens: originalTokens
-                ),
-                timelineMessage(
-                    id: "edit-old",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "Edited once",
-                    kind: 1_009,
-                    tags: [MessageTagFfi(values: ["e", "target"])],
-                    recordedAt: 1_800_000_030
-                ),
-                timelineMessage(
-                    id: "edit-new",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "Edited twice",
-                    kind: 1_009,
-                    tags: [MessageTagFfi(values: ["e", "target"])],
-                    recordedAt: 1_800_000_060
-                ),
-            ],
-            hasMoreBefore: false,
-            hasMoreAfter: false
-        )
-
-        let messages = MessageItem.timeline(from: page, activeAccountIdHex: "self")
-        #expect(messages.count == 1)
-        #expect(messages[0].body == "**Original**")
-        #expect(!messages[0].isEdited)
-
-        let editMutations = MessageEditOverlay.mutations(from: page.messages)
-        #expect(editMutations.filter { if case .upsert = $0 { true } else { false } }.count == 2)
-
-        let store = MessageTimelineStore.loaded(with: messages)
-        store.replace(with: messages, editMutations: editMutations)
-
-        #expect(store.messages.count == 1)
-        let message = try #require(store.messages.first)
-        #expect(message.id == "target")
-        #expect(message.timelineKind == 9)
-        #expect(message.body == "Edited twice")
-        #expect(message.isEdited)
-        #expect(message.metadataLabel.contains("Edited"))
-        #expect(message.contentMarkdown == nil)
-    }
-
-    @MainActor
-    @Test func messageEditAcceptsNip10RelayHintedTargetTag() async throws {
-        let editRecord = timelineMessage(
-            id: "edit",
-            groupIdHex: "group",
-            sender: "alice",
-            plaintext: "Edited",
-            kind: 1_009,
-            tags: [MessageTagFfi(values: ["e", "target", "wss://relay.example", "reply"])],
-            recordedAt: 1_800_000_030
-        )
-
-        #expect(
-            MessageEditOverlay.mutations(from: [editRecord]) == [
-                .upsert(
-                    MessageEditOverlay(
-                        targetMessageIdHex: "target",
-                        editMessageIdHex: "edit",
-                        sender: "alice",
-                        plaintext: "Edited",
-                        timelineAt: 1_800_000_030,
-                        contentTokens: editRecord.contentTokens
-                    ))
-            ])
-    }
-
-    @MainActor
-    @Test func messageEditUsesFirstValidTargetWhenAdditionalETagsArePresent() async throws {
-        let editRecord = timelineMessage(
-            id: "edit",
-            groupIdHex: "group",
-            sender: "alice",
-            plaintext: "Edited",
-            kind: 1_009,
-            tags: [
-                MessageTagFfi(values: ["e", "target"]),
-                MessageTagFfi(values: ["e", "reply-target", "wss://relay.example", "reply"]),
-            ],
-            recordedAt: 1_800_000_030
-        )
-
-        #expect(
-            MessageEditOverlay.mutations(from: [editRecord]) == [
-                .upsert(
-                    MessageEditOverlay(
-                        targetMessageIdHex: "target",
-                        editMessageIdHex: "edit",
-                        sender: "alice",
-                        plaintext: "Edited",
-                        timelineAt: 1_800_000_030,
-                        contentTokens: editRecord.contentTokens
-                    ))
-            ])
-    }
-
-    @MainActor
-    @Test func messageEditWithoutValidTargetRetractsCandidate() async throws {
-        let missingTarget = timelineMessage(
-            id: "missing-target",
-            groupIdHex: "group",
-            sender: "alice",
-            plaintext: "Edited",
-            kind: 1_009,
-            recordedAt: 1_800_000_030
-        )
-        let blankTarget = timelineMessage(
-            id: "blank-target",
-            groupIdHex: "group",
-            sender: "alice",
-            plaintext: "Edited",
-            kind: 1_009,
-            tags: [MessageTagFfi(values: ["e", "   ", "wss://relay.example"])],
-            recordedAt: 1_800_000_031
-        )
-
-        #expect(
-            MessageEditOverlay.mutations(from: [missingTarget, blankTarget]) == [
-                .retract(editMessageIdHex: "missing-target"),
-                .retract(editMessageIdHex: "blank-target"),
-            ])
-    }
-
-    @MainActor
-    @Test func timelineStoreIgnoresKind1009EditsFromDifferentAuthors() async throws {
-        let page = TimelinePageFfi(
-            messages: [
-                timelineMessage(
-                    id: "target",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "Original",
-                    recordedAt: 1_800_000_000
-                ),
-                timelineMessage(
-                    id: "mallory-edit",
-                    groupIdHex: "group",
-                    sender: "mallory",
-                    plaintext: "Forged edit",
-                    kind: 1_009,
-                    tags: [MessageTagFfi(values: ["e", "target"])],
-                    recordedAt: 1_800_000_030
-                ),
-            ],
-            hasMoreBefore: false,
-            hasMoreAfter: false
-        )
-
-        let messages = MessageItem.timeline(from: page, activeAccountIdHex: "self")
-        let editMutations = MessageEditOverlay.mutations(from: page.messages)
-        let store = MessageTimelineStore.loaded(with: messages)
-        store.replace(with: messages, editMutations: editMutations)
-
-        #expect(store.messages.count == 1)
-        let message = try #require(store.messages.first)
-        #expect(message.id == "target")
-        #expect(message.body == "Original")
-        #expect(!message.isEdited)
-        #expect(!message.metadataLabel.contains("Edited"))
-    }
-
-    @MainActor
-    @Test func messageEditRecordInvalidationAndDeletionRetractCandidates() async throws {
-        func editRecord(
-            id: String,
-            plaintext: String,
-            recordedAt: UInt64,
-            deleted: Bool = false,
-            invalidationStatus: String? = nil
-        ) -> TimelineMessageRecordFfi {
-            timelineMessage(
-                id: id,
-                groupIdHex: "group",
-                sender: "alice",
-                plaintext: plaintext,
-                kind: 1_009,
-                tags: [MessageTagFfi(values: ["e", "target"])],
-                recordedAt: recordedAt,
-                deleted: deleted,
-                invalidationStatus: invalidationStatus
-            )
-        }
-
-        let oldEdit = editRecord(id: "edit-old", plaintext: "Older", recordedAt: 1_800_000_030)
-        let newEdit = editRecord(id: "edit-new", plaintext: "Newer", recordedAt: 1_800_000_060)
-        let store = MessageTimelineStore.loaded(with: [
-            MessageItem(
-                id: "target",
-                groupIdHex: "group",
-                senderAccountIdHex: "alice",
-                senderName: "alice",
-                body: "Original",
-                sentAt: Date(timeIntervalSince1970: 1_800_000_000),
-                timelineAt: 1_800_000_000,
-                isOutgoing: false
-            )
-        ])
-
-        _ = store.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: MessageEditOverlay.mutations(from: [oldEdit, newEdit]),
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        #expect(store.lookup["target"]?.body == "Newer")
-
-        let invalidatedNew = editRecord(
-            id: "edit-new",
-            plaintext: "Newer",
-            recordedAt: 1_800_000_060,
-            invalidationStatus: "losing-branch"
-        )
-        _ = store.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: MessageEditOverlay.mutations(from: [invalidatedNew]),
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        #expect(store.lookup["target"]?.body == "Older")
-
-        let deletedOld = editRecord(
-            id: "edit-old",
-            plaintext: "Older",
-            recordedAt: 1_800_000_030,
-            deleted: true
-        )
-        _ = store.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: MessageEditOverlay.mutations(from: [deletedOld]),
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        let restored = try #require(store.lookup["target"])
-        #expect(restored.body == "Original")
-        #expect(!restored.isEdited)
-    }
-
-    @MainActor
-    @Test func timelineWindowAppliesEditOverlayToTargetInFullWindow() async throws {
-        // Complete-window replacement folds kind-1009 edit overlays into their target message
-        // rather than emitting a separate row.
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let accountItem = AccountItem(summary: account)
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        let chat = ChatItem(
-            id: "group",
-            title: "Test Group",
-            subtitle: "Group message",
-            preview: "Original",
-            updatedAt: nil,
-            avatarSeed: "group",
-            pictureURL: nil,
-            unreadCount: 0
-        )
-        let state = WorkspaceState(
-            accounts: [accountItem],
-            chatsByAccount: [accountItem.id: [chat]],
-            appActivityProvider: { true },
-            conversationWindowVisibilityProvider: { true },
-            clientFactory: { runtime }
-        )
-        state.activeAccountId = accountItem.id
-        state.selection = .chat("group")
-
-        await state.applyTimelineWindow(
-            TimelinePageFfi(
-                messages: [
-                    timelineMessage(
-                        id: "target",
-                        groupIdHex: "group",
-                        sender: "alice",
-                        plaintext: "Original",
-                        recordedAt: 1_800_000_000
-                    ),
-                    timelineMessage(
-                        id: "edit-new",
-                        groupIdHex: "group",
-                        sender: "alice",
-                        plaintext: "Edited via projection",
-                        kind: 1_009,
-                        tags: [MessageTagFfi(values: ["e", "target"])],
-                        recordedAt: 1_800_000_060
-                    ),
-                ],
-                hasMoreBefore: false,
-                hasMoreAfter: false
-            ),
-            groupIdHex: "group",
-            account: accountItem,
-            client: runtime
-        )
-
-        let message = try #require(state.ensureMessageTimelineStore(for: "group").lookup["target"])
-        #expect(message.body == "Edited via projection")
-        #expect(message.isEdited)
-        #expect(state.ensureMessageTimelineStore(for: "group").messages.count == 1)
-    }
-
-    @MainActor
     @Test func deeplyNestedMarkdownBlocksCollapseInsteadOfRecursing() async throws {
         // Regression for whitenoise-mac#231: contentTokens is parsed from untrusted peer
         // content. A block quote nested far beyond the Swift-side depth bound must collapse
@@ -1342,41 +973,6 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func timelineStoreProjectionApplyPerformanceGuard() async throws {
-        let messages = performanceMessageItems(count: 200)
-        let store = MessageTimelineStore.loaded(with: messages)
-        let sentAt = Date(timeIntervalSince1970: 1_800_000_000)
-
-        let projectionMilliseconds = measuredMilliseconds {
-            for index in 0..<2_000 {
-                let messageIndex = index % messages.count
-                let updated = MessageItem(
-                    id: "perf-\(messageIndex)",
-                    groupIdHex: "perf-group",
-                    senderAccountIdHex: messageIndex.isMultiple(of: 2) ? "self" : "alice",
-                    senderName: messageIndex.isMultiple(of: 2) ? "Jeff" : "Alice",
-                    body: "Edited projection body \(index)",
-                    contentMarkdown: nil,
-                    sentAt: sentAt.addingTimeInterval(TimeInterval(messageIndex)),
-                    timelineAt: UInt64(1_800_000_000 + messageIndex),
-                    isOutgoing: messageIndex.isMultiple(of: 2)
-                )
-                _ = store.applyProjection(
-                    upserts: [updated],
-                    removals: [],
-                    anchoredToNewest: true,
-                    windowLimit: WorkspaceState.timelineWindowLimit
-                )
-            }
-        }
-
-        print("PERF timeline_projection_apply_ms=\(formatMilliseconds(projectionMilliseconds)) updates=2000")
-        #expect(store.messageIDs.count == 200)
-        #expect(store.messages[199].body == "Edited projection body 1999")
-        #expect(projectionMilliseconds < 1_500 * performanceSlack)
-    }
-
-    @MainActor
     @Test func messageActionEligibilityTracksOwnershipAndState() async throws {
         let sentAt = Date(timeIntervalSince1970: 1_800_000_000)
         let outgoing = MessageItem(
@@ -1538,9 +1134,9 @@ struct TimelineTests: WorkspaceTestSupport {
         let bob = String(repeating: "b", count: 64)
         let carol = String(repeating: "c", count: 64)
         let profiles = [
-            alice: ChatPeerProfile(accountIdHex: alice, displayName: "Alice", pictureURL: nil),
-            bob: ChatPeerProfile(accountIdHex: bob, displayName: "Bob", pictureURL: nil),
-            carol: ChatPeerProfile(accountIdHex: carol, displayName: "Carol", pictureURL: nil),
+            alice: ChatPeerProfile(accountIdHex: alice, publishedName: "Alice", pictureURL: nil),
+            bob: ChatPeerProfile(accountIdHex: bob, publishedName: "Bob", pictureURL: nil),
+            carol: ChatPeerProfile(accountIdHex: carol, publishedName: "Carol", pictureURL: nil),
         ]
 
         func systemMessage(
@@ -1703,7 +1299,7 @@ struct TimelineTests: WorkspaceTestSupport {
     @MainActor
     @Test func timelineMappingKeepsVerbAgreementForActorlessSelfSystemEvents() async throws {
         let bob = String(repeating: "b", count: 64)
-        let profiles = [bob: ChatPeerProfile(accountIdHex: bob, displayName: "Bob", pictureURL: nil)]
+        let profiles = [bob: ChatPeerProfile(accountIdHex: bob, publishedName: "Bob", pictureURL: nil)]
 
         func selfEvent(_ id: String, systemType: String, text: String, recordedAt: UInt64)
             -> TimelineMessageRecordFfi
@@ -1776,8 +1372,8 @@ struct TimelineTests: WorkspaceTestSupport {
         let alice = String(repeating: "a", count: 64)
         let bob = String(repeating: "b", count: 64)
         let profiles = [
-            alice: ChatPeerProfile(accountIdHex: alice, displayName: "Alice", pictureURL: nil),
-            bob: ChatPeerProfile(accountIdHex: bob, displayName: "Bob", pictureURL: nil),
+            alice: ChatPeerProfile(accountIdHex: alice, publishedName: "Alice", pictureURL: nil),
+            bob: ChatPeerProfile(accountIdHex: bob, publishedName: "Bob", pictureURL: nil),
         ]
 
         func adminEvent(_ id: String, _ systemType: String, actor: String?, subject: String?, at: UInt64)
@@ -1830,6 +1426,20 @@ struct TimelineTests: WorkspaceTestSupport {
                 String(format: L10n.string("%@ made you an admin"), isolated("Bob")),
                 String(format: L10n.string("You were removed as admin by %@"), isolated("Bob")),
             ])
+
+        let bystander = MessageItem.timeline(
+            from: page, activeAccountIdHex: String(repeating: "c", count: 64), senderProfiles: profiles)
+        #expect(
+            bystander.map(\.body) == [
+                String(format: L10n.string("%@ made %@ an admin"), isolated("Alice"), isolated("Bob")),
+                String(format: L10n.string("%@ became an admin"), isolated("Alice")),
+                String(format: L10n.string("%@ added an admin"), isolated("Alice")),
+                String(format: L10n.string("%@ removed %@ as admin"), isolated("Alice"), isolated("Bob")),
+                String(format: L10n.string("%@ stepped down as admin"), isolated("Alice")),
+                String(format: L10n.string("%@ removed an admin"), isolated("Alice")),
+                String(format: L10n.string("%@ made %@ an admin"), isolated("Bob"), isolated("Alice")),
+                String(format: L10n.string("%@ removed %@ as admin"), isolated("Bob"), isolated("Alice")),
+            ])
     }
 
     @MainActor
@@ -1837,8 +1447,8 @@ struct TimelineTests: WorkspaceTestSupport {
         let alice = String(repeating: "a", count: 64)
         let bob = String(repeating: "b", count: 64)
         let profiles = [
-            alice: ChatPeerProfile(accountIdHex: alice, displayName: "Alice", pictureURL: nil),
-            bob: ChatPeerProfile(accountIdHex: bob, displayName: "Bob", pictureURL: nil),
+            alice: ChatPeerProfile(accountIdHex: alice, publishedName: "Alice", pictureURL: nil),
+            bob: ChatPeerProfile(accountIdHex: bob, publishedName: "Bob", pictureURL: nil),
         ]
 
         func event(
@@ -1896,6 +1506,20 @@ struct TimelineTests: WorkspaceTestSupport {
                 ),
                 event("timer-set", "disappearing_timer_changed", actor: alice, newRetentionSeconds: 604_800, at: 14),
                 event("timer-changed", "disappearing_timer_changed", actor: alice, at: 15),
+                event(
+                    "nobody-renamed-from", "group_renamed", actor: nil, name: "Team Two", oldName: "Team One", at: 16),
+                event("nobody-renamed-to", "group_renamed", actor: nil, name: "Team Two", at: 17),
+                event("nobody-avatar", "group_avatar_changed", actor: nil, at: 18),
+                event(
+                    "nobody-timer-from",
+                    "disappearing_timer_changed",
+                    actor: nil,
+                    oldRetentionSeconds: 0,
+                    newRetentionSeconds: 604_800,
+                    at: 19
+                ),
+                event(
+                    "nobody-timer-set", "disappearing_timer_changed", actor: nil, newRetentionSeconds: 604_800, at: 20),
             ],
             hasMoreBefore: false,
             hasMoreAfter: false
@@ -1907,6 +1531,14 @@ struct TimelineTests: WorkspaceTestSupport {
         // sentence was chosen.
         let off = L10n.string("off")
         let oneWeek = L10n.plural("%llu weeks", UInt64(1))
+        let renamedFrom = [isolated("Team One"), isolated("Team Two")]
+        let withoutAnActor = [
+            String(format: L10n.string("The group was renamed from \"%@\" to \"%@\""), arguments: renamedFrom),
+            String(format: L10n.string("The group was renamed to \"%@\""), isolated("Team Two")),
+            L10n.string("The group avatar changed"),
+            String(format: L10n.string("Disappearing messages changed from %@ to %@"), off, oneWeek),
+            String(format: L10n.string("Disappearing messages set to %@"), oneWeek),
+        ]
         let messages = MessageItem.timeline(from: page, activeAccountIdHex: alice, senderProfiles: profiles)
         #expect(
             messages.map(\.body) == [
@@ -1919,17 +1551,38 @@ struct TimelineTests: WorkspaceTestSupport {
                 L10n.string("You removed a member"),
                 L10n.string("You left"),
                 L10n.string("You left"),
-                String(
-                    format: L10n.string("You renamed the group from \"%@\" to \"%@\""),
-                    isolated("Team One"),
-                    isolated("Team Two")
-                ),
+                String(format: L10n.string("You renamed the group from \"%@\" to \"%@\""), arguments: renamedFrom),
                 String(format: L10n.string("You renamed the group to \"%@\""), isolated("Team Two")),
                 L10n.string("You changed the group avatar"),
                 String(format: L10n.string("You changed disappearing messages from %@ to %@"), off, oneWeek),
                 String(format: L10n.string("You set disappearing messages to %@"), oneWeek),
                 L10n.string("You changed disappearing messages"),
-            ])
+            ] + withoutAnActor)
+
+        let bystander = MessageItem.timeline(
+            from: page, activeAccountIdHex: String(repeating: "c", count: 64), senderProfiles: profiles)
+        #expect(
+            bystander.map(\.body) == [
+                String(format: L10n.string("%@ added %@"), isolated("Alice"), isolated("Bob")),
+                String(format: L10n.string("%@ added %@"), isolated("Bob"), isolated("Alice")),
+                String(format: L10n.string("%@ joined"), isolated("Alice")),
+                String(format: L10n.string("%@ added a member"), isolated("Alice")),
+                String(format: L10n.string("%@ removed %@"), isolated("Alice"), isolated("Bob")),
+                String(format: L10n.string("%@ left the group"), isolated("Alice")),
+                String(format: L10n.string("%@ removed a member"), isolated("Alice")),
+                String(format: L10n.string("%@ left"), isolated("Alice")),
+                String(format: L10n.string("%@ left"), isolated("Alice")),
+                String(
+                    format: L10n.string("%@ renamed the group from \"%@\" to \"%@\""),
+                    arguments: [isolated("Alice")] + renamedFrom),
+                String(format: L10n.string("%@ renamed the group to \"%@\""), isolated("Alice"), isolated("Team Two")),
+                String(format: L10n.string("%@ changed the group avatar"), isolated("Alice")),
+                String(
+                    format: L10n.string("%@ changed disappearing messages from %@ to %@"), isolated("Alice"), off,
+                    oneWeek),
+                String(format: L10n.string("%@ set disappearing messages to %@"), isolated("Alice"), oneWeek),
+                String(format: L10n.string("%@ changed disappearing messages"), isolated("Alice")),
+            ] + withoutAnActor)
     }
 
     @Test func spanishMemberAndGroupSentencesConjugateForYou() {
@@ -2064,10 +1717,10 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         await state.applyTimelineWindow(page, groupIdHex: "group", account: activeAccount, client: runtime)
 
-        #expect(state.messagesByChat["group"]?.count == 1)
-        #expect(state.messagesByChat["group"]?.first?.body == "The launch plan is ready.")
+        #expect(state.transcript.messages.count == 1)
+        #expect(state.transcript.messages.first?.body == "The launch plan is ready.")
         #expect(
-            state.messagesByChat["group"]?.first?.reactions == [
+            state.transcript.messages.first?.reactions == [
                 MessageReaction(
                     emoji: "👍",
                     count: 1,
@@ -2146,8 +1799,8 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         await state.applyTimelineWindow(page, groupIdHex: "group", account: activeAccount, client: runtime)
 
-        #expect(state.messagesByChat["group"]?.count == 1)
-        #expect(state.messagesByChat["group"]?.first?.reactions.isEmpty == true)
+        #expect(state.transcript.messages.count == 1)
+        #expect(state.transcript.messages.first?.reactions.isEmpty == true)
     }
 
     @MainActor
@@ -2205,11 +1858,11 @@ struct TimelineTests: WorkspaceTestSupport {
             account: activeAccount,
             client: runtime,
             preparedSenderProfiles: [
-                aliceId: ChatPeerProfile(accountIdHex: aliceId, displayName: "Alice", pictureURL: nil)
+                aliceId: ChatPeerProfile(accountIdHex: aliceId, publishedName: "Alice", pictureURL: nil)
             ]
         )
 
-        let messages = state.messagesByChat["group"] ?? []
+        let messages = state.transcript.messages
         #expect(messages.map(\.id) == ["parent", "reply"])
         #expect(
             messages.last?.replyContext
@@ -2270,7 +1923,7 @@ struct TimelineTests: WorkspaceTestSupport {
             account: activeAccount,
             client: runtime
         )
-        #expect(state.messagesByChat["direct-group"]?.map(\.id) == ["stale"])
+        #expect(state.transcript.messages.map(\.id) == ["stale"])
 
         await state.applyTimelineWindow(
             TimelinePageFfi(
@@ -2291,142 +1944,49 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime
         )
 
-        #expect(state.messagesByChat["direct-group"]?.map(\.id) == ["stream"])
-        #expect(state.messagesByChat["direct-group"]?.first?.body == "Streaming…")
+        #expect(state.transcript.messages.map(\.id) == ["stream"])
+        #expect(state.transcript.messages.first?.body == "Streaming…")
     }
 
     @MainActor
-    @Test func selectedMessagesObservationIgnoresUnselectedChatMutations() async throws {
-        // Regression for #176: observing the visible transcript must not subscribe the
-        // conversation view to the whole messagesByChat dictionary. A background-chat
-        // timeline delta should leave the selected transcript's observation token alone,
-        // while a selected-chat replacement must still invalidate it.
-        let account = AccountItem.samples[0]
-        let selectedChat = ChatItem.samples[0]
-        let backgroundChat = ChatItem.samples[1]
-        let selectedMessage = MessageItem(
-            id: "selected-1",
-            groupIdHex: selectedChat.id,
-            senderName: "Alice",
-            body: "Visible",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_000),
-            isOutgoing: false
-        )
-        let backgroundMessage = MessageItem(
-            id: "background-1",
-            groupIdHex: backgroundChat.id,
-            senderName: "Bob",
-            body: "Background",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_001),
-            isOutgoing: false
-        )
-        let state = WorkspaceState(
-            accounts: [account],
-            chatsByAccount: [account.id: [selectedChat, backgroundChat]],
-            messagesByChat: [
-                selectedChat.id: [selectedMessage],
-                backgroundChat.id: [backgroundMessage],
-            ],
-            clientFactory: { FakeMarmotRuntime(accounts: []) }
-        )
-        state.activeAccountId = account.id
-        state.selection = .chat(selectedChat.id)
-
-        #expect(state.selectedMessages.map(\.id) == ["selected-1"])
-
-        let backgroundInvalidated = ObservationInvalidationFlag()
+    @Test func openingAnotherChatTellsWhoeverReadsTheTranscript() {
+        // Some readers stay mounted across a chat switch, such as the window's audio transcriptions.
+        // They read through `state.transcript`, so it has to report that another one took its place.
+        let state = WorkspaceState.preview()
+        let changed = ObservationInvalidationFlag()
         withObservationTracking {
-            _ = state.selectedMessages.map(\.id)
+            _ = state.transcript.messages
         } onChange: {
-            backgroundInvalidated.markInvalidated()
+            changed.markInvalidated()
         }
 
-        let backgroundUpdatedMessage = MessageItem(
-            id: "background-2",
-            groupIdHex: backgroundChat.id,
-            senderName: "Bob",
-            body: "Background update",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_002),
-            isOutgoing: false
-        )
-        let backgroundTimelineStore = state.ensureMessageTimelineStore(for: backgroundChat.id)
-        state.cachedMessageChatIds.insert(backgroundChat.id)
-        backgroundTimelineStore.replace(with: [backgroundUpdatedMessage])
+        state.selectChat(ChatItem.samples[1])
 
-        #expect(!backgroundInvalidated.value)
-        #expect(backgroundTimelineStore.messages.map(\.id) == ["background-2"])
-        #expect(state.selectedMessages.map(\.id) == ["selected-1"])
+        #expect(changed.value)
+        #expect(state.transcript.messages.isEmpty)
+    }
 
-        let selectedInvalidated = ObservationInvalidationFlag()
-        withObservationTracking {
-            _ = state.selectedMessages.map(\.id)
-        } onChange: {
-            selectedInvalidated.markInvalidated()
+    @MainActor
+    @Test func transcriptLookupFollowsTheWindowShown() {
+        func message(_ id: String) -> MessageItem {
+            MessageItem(id: id, senderName: "Alice", body: id, sentAt: .now, isOutgoing: false)
         }
+        let transcript = MessageTimelineStore()
 
-        state.replaceMessages(
-            [
-                MessageItem(
-                    id: "selected-2",
-                    groupIdHex: selectedChat.id,
-                    senderName: "Alice",
-                    body: "Visible update",
-                    sentAt: Date(timeIntervalSince1970: 1_700_000_003),
-                    isOutgoing: false
-                )
-            ],
-            groupIdHex: selectedChat.id
-        )
+        transcript.replace(with: [message("m1")])
+        #expect(transcript.lookup["m1"]?.body == "m1")
+        #expect(transcript.containsMessage(id: "m1"))
 
-        #expect(selectedInvalidated.value)
-        #expect(state.selectedMessages.map(\.id) == ["selected-2"])
+        transcript.replace(with: [message("m2")])
+        #expect(transcript.lookup["m2"]?.body == "m2")
+        #expect(transcript.lookup["m1"] == nil)
+        #expect(!transcript.containsMessage(id: "m1"))
     }
 
     @MainActor
-    @Test func timelineMessageResolvesFromStoreLookup() async throws {
-        // The per-chat id → message lookup lives on `MessageTimelineStore` (not a parallel
-        // `messageLookupByChat` dict); `timelineMessage(groupIdHex:messageId:)` resolves through
-        // it and stays in sync across window replacements.
-        let account = AccountItem.samples[0]
-        let chat = ChatItem.samples[0]
-        let first = MessageItem(
-            id: "m1",
-            groupIdHex: chat.id,
-            senderName: "Alice",
-            body: "First",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_000),
-            isOutgoing: false
-        )
-        let state = WorkspaceState(
-            accounts: [account],
-            chatsByAccount: [account.id: [chat]],
-            messagesByChat: [chat.id: [first]],
-            clientFactory: { FakeMarmotRuntime(accounts: []) }
-        )
-        state.activeAccountId = account.id
-        state.selection = .chat(chat.id)
-
-        #expect(state.timelineMessage(groupIdHex: chat.id, messageId: "m1")?.body == "First")
-        #expect(state.timelineMessage(groupIdHex: chat.id, messageId: "missing") == nil)
-
-        let second = MessageItem(
-            id: "m2",
-            groupIdHex: chat.id,
-            senderName: "Alice",
-            body: "Second",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_001),
-            isOutgoing: false
-        )
-        state.replaceMessages([second], groupIdHex: chat.id)
-        #expect(state.timelineMessage(groupIdHex: chat.id, messageId: "m2")?.body == "Second")
-        #expect(state.timelineMessage(groupIdHex: chat.id, messageId: "m1") == nil)
-    }
-
-    @MainActor
-    @Test func selectedMessageIDsCacheStaysInSyncAcrossTimelineMutations() async throws {
-        // Regression for #44: selectedMessageIDs is served from the selected timeline
-        // store's cached id array. Verify the cached ids always equal the live message ids
-        // before and after the timeline window is replaced.
+    @Test func transcriptMessageIDsStayInSyncAcrossTimelineMutations() async throws {
+        // Regression for #44: `messageIDs` is a cached array. Verify the cached ids always equal
+        // the live message ids before and after the timeline window is replaced.
         let account = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -2470,8 +2030,8 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime
         )
 
-        #expect(state.selectedMessageIDs == state.selectedMessages.map(\.id))
-        #expect(state.selectedMessageIDs == ["m1", "m2"])
+        #expect(state.transcript.messageIDs == state.transcript.messages.map(\.id))
+        #expect(state.transcript.messageIDs == ["m1", "m2"])
 
         await state.applyTimelineWindow(
             TimelinePageFfi(messages: [m2, projected], hasMoreBefore: false, hasMoreAfter: false),
@@ -2480,8 +2040,8 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime
         )
 
-        #expect(state.selectedMessageIDs == state.selectedMessages.map(\.id))
-        #expect(state.selectedMessageIDs == ["m2", "stream"])
+        #expect(state.transcript.messageIDs == state.transcript.messages.map(\.id))
+        #expect(state.transcript.messageIDs == ["m2", "stream"])
     }
 
     @Test func failedReadMarkerRollbackUsesLastConfirmedMarker() {
@@ -2591,20 +2151,17 @@ struct TimelineTests: WorkspaceTestSupport {
             clientFactory: { runtime }
         )
 
-        await state.bootstrap()
-        state.replaceMessages(
-            [
-                MessageItem(
-                    id: "latest",
-                    groupIdHex: "direct-group",
-                    senderName: "Alice",
-                    body: "Latest message",
-                    sentAt: Date(timeIntervalSince1970: 1_700_000_010),
-                    isOutgoing: false
-                )
-            ],
-            groupIdHex: "direct-group"
+        let latest = MessageItem(
+            id: "latest",
+            groupIdHex: "direct-group",
+            senderName: "Alice",
+            body: "Latest message",
+            sentAt: Date(timeIntervalSince1970: 1_700_000_010),
+            isOutgoing: false
         )
+
+        await state.bootstrap()
+        state.transcript.replace(with: [latest])
         let activeAccount = try #require(state.activeAccount)
         runtime.markTimelineMessageReadGateEnabled = true
         runtime.markTimelineMessageReadError = NSError(
@@ -2620,7 +2177,7 @@ struct TimelineTests: WorkspaceTestSupport {
         let didReachReadMarker = await waitFor { runtime.didReachMarkTimelineMessageReadGate }
         #expect(didReachReadMarker)
 
-        state.selection = .settings(.overview)
+        state.selection = nil
         runtime.releaseMarkTimelineMessageReadGate()
         _ = await firstMark
 
@@ -2631,6 +2188,7 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.markTimelineMessageReadGateEnabled = false
         runtime.markTimelineMessageReadError = nil
         state.selection = .chat("direct-group")
+        state.transcript.replace(with: [latest])
         await state.markLatestVisibleMessageRead(
             groupIdHex: "direct-group",
             account: activeAccount,
@@ -2666,19 +2224,16 @@ struct TimelineTests: WorkspaceTestSupport {
         )
 
         await state.bootstrap()
-        state.replaceMessages(
-            [
-                MessageItem(
-                    id: "latest",
-                    groupIdHex: "direct-group",
-                    senderName: "Alice",
-                    body: "Latest message",
-                    sentAt: Date(timeIntervalSince1970: 1_700_000_010),
-                    isOutgoing: false
-                )
-            ],
-            groupIdHex: "direct-group"
-        )
+        state.transcript.replace(with: [
+            MessageItem(
+                id: "latest",
+                groupIdHex: "direct-group",
+                senderName: "Alice",
+                body: "Latest message",
+                sentAt: Date(timeIntervalSince1970: 1_700_000_010),
+                isOutgoing: false
+            )
+        ])
         let activeAccount = try #require(state.activeAccount)
         runtime.markTimelineMessageReadGateEnabled = true
         async let firstMark: Void = state.markLatestVisibleMessageRead(
@@ -2689,7 +2244,7 @@ struct TimelineTests: WorkspaceTestSupport {
         let didReachReadMarker = await waitFor { runtime.didReachMarkTimelineMessageReadGate }
         #expect(didReachReadMarker)
 
-        state.selection = .settings(.overview)
+        state.selection = nil
         runtime.releaseMarkTimelineMessageReadGate()
         _ = await firstMark
 
@@ -2755,7 +2310,7 @@ struct TimelineTests: WorkspaceTestSupport {
         )
 
         #expect(
-            state.messagesByChat["direct-group"]?.first(where: { $0.id == "older" })?.body
+            state.transcript.messages.first(where: { $0.id == "older" })?.body
                 == "Earlier message edited by projection")
         #expect(runtime.markedReadMessageIds == ["latest"])
     }
@@ -2808,7 +2363,7 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime
         )
 
-        #expect(state.messagesByChat["direct-group"]?.count == 1)
+        #expect(state.transcript.messages.count == 1)
         #expect(runtime.markedReadMessageIds.isEmpty)
     }
 
@@ -2864,7 +2419,7 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime
         )
 
-        #expect(state.messagesByChat["direct-group"]?.count == 1)
+        #expect(state.transcript.messages.count == 1)
         #expect(runtime.markedReadMessageIds.isEmpty)
     }
 
@@ -3268,11 +2823,11 @@ struct TimelineTests: WorkspaceTestSupport {
             account: activeAccount,
             client: runtime
         )
-        #expect(state.messagesByChat["group"]?.map(\.id) == ["group-message"])
-        #expect(Set(state.messagesByChat.keys) == ["group"])
+        #expect(state.transcript.messages.map(\.id) == ["group-message"])
 
         state.selectChat(direct)
-        #expect(state.messagesByChat["group"] == nil)
+        #expect(!state.transcript.isLoaded)
+        #expect(state.transcript.messages.isEmpty)
         await state.applyTimelineWindow(
             TimelinePageFfi(
                 messages: [
@@ -3287,8 +2842,7 @@ struct TimelineTests: WorkspaceTestSupport {
             account: activeAccount,
             client: runtime
         )
-        #expect(state.messagesByChat["direct-group"]?.map(\.id) == ["direct-message"])
-        #expect(Set(state.messagesByChat.keys) == ["direct-group"])
+        #expect(state.transcript.messages.map(\.id) == ["direct-message"])
     }
 
     @MainActor
@@ -3320,7 +2874,6 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.bootstrap()
         let activeAccount = try #require(state.activeAccount)
         #expect(state.selection == .chat("direct-group"))
-        #expect(state.messagesByChat["group"] == nil)
         guard let group = state.activeChats.first(where: { $0.id == "group" }) else {
             Issue.record("Expected group chat")
             return
@@ -3328,9 +2881,8 @@ struct TimelineTests: WorkspaceTestSupport {
 
         state.selectChat(group)
 
-        #expect(state.selectedTimelineIsLoadingInitialPage)
-        #expect(state.selectedMessages.isEmpty)
-        #expect(state.messagesByChat["group"] == nil)
+        #expect(!state.transcript.isLoaded)
+        #expect(state.transcript.messages.isEmpty)
 
         await state.applyTimelineWindow(
             TimelinePageFfi(
@@ -3346,8 +2898,8 @@ struct TimelineTests: WorkspaceTestSupport {
             account: activeAccount,
             client: runtime
         )
-        #expect(!state.selectedTimelineIsLoadingInitialPage)
-        #expect(state.selectedMessages.map(\.id) == ["group-message"])
+        #expect(state.transcript.isLoaded)
+        #expect(state.transcript.messages.map(\.id) == ["group-message"])
     }
 
     /// History loads from which messages are on screen: older when a visible message is near the
@@ -3475,332 +3027,6 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime
         )
         #expect(secondPass?.profileDisplayName == "Alice Cooper")
-    }
-
-    @MainActor
-    @Test func lateArrivingPeerMetadataRelabelsDirectChatRow() async throws {
-        // When a peer's kind:0 lands after the chat list was hydrated, profile re-projection
-        // re-titles the direct-chat sidebar row and updates its picture URL.
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        // Blank roster name and no profile: the npub fallback is the only name available.
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "",
-            otherProfile: UserProfileMetadataFfi(
-                name: nil,
-                displayName: nil,
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        runtime.accountIdsMissingProfiles.insert(aliceId)
-        let clock = MutableClock(now: Date(timeIntervalSince1970: 2_000_000_000))
-        let state = WorkspaceState(nowProvider: { clock.now }, clientFactory: { runtime })
-
-        await state.bootstrap()
-        let activeAccount = try #require(state.activeAccount)
-        _ = await state.cachedGroupMembers(groupIdHex: "direct-group", account: activeAccount, client: runtime)
-        await state.settlePeerProfileRefreshQueue()
-
-        // The relays were asked, which is what eventually makes the metadata available.
-        #expect(runtime.refreshedProfileIds.contains(aliceId))
-
-        // Alice's kind:0 lands. Advance past the gate's first backoff rung so the peer is
-        // admitted again.
-        runtime.accountIdsMissingProfiles.remove(aliceId)
-        runtime.installProfile(
-            accountIdHex: aliceId,
-            profile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice Cooper",
-                about: nil,
-                picture: "https://example.com/alice.png",
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        clock.now = clock.now.addingTimeInterval(PeerProfileRefreshGate.retryCooldown + 1)
-        state.requestPeerProfileRefresh([aliceId])
-        await state.settlePeerProfileRefreshQueue()
-        await state.runPeerProfileReprojectionForTesting()
-
-        // The sidebar row for the direct chat picks the peer up.
-        #expect(state.activeChats.first?.title == "Alice Cooper")
-        #expect(state.activeChats.first?.pictureURL == "https://example.com/alice.png")
-    }
-
-    /// A mention is baked into the bubble's attributed string when the window is projected, so
-    /// nicknaming someone the open conversation mentions has to reach rows already on screen.
-    /// Every earlier message has to change, including ones no live delta would ever revisit, and
-    /// clearing the nickname has to give the published name back.
-    @MainActor
-    @Test func nicknamingAMentionedMemberRepaintsTheOpenTranscript() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let aliceNpub = "npub1alyce"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "Alice Cooper",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice Cooper",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        let mentionTokens = MarkdownDocumentFfi(
-            blocks: [
-                .paragraph(inlines: [
-                    .text(content: "ping "),
-                    .nostrMention(entity: MarkdownNostrEntityFfi(hrp: .npub, bech32: aliceNpub)),
-                ])
-            ],
-            truncated: false
-        )
-        let baseTime: UInt64 = 1_700_000_000
-        let records = (0..<3).map { index in
-            timelineMessage(
-                id: "message-\(index)",
-                groupIdHex: "direct-group",
-                sender: aliceId,
-                plaintext: "ping @\(aliceNpub)",
-                recordedAt: baseTime + UInt64(index),
-                contentTokens: mentionTokens
-            )
-        }
-        let nicknames = isolatedContactNicknameStore()
-        defer { try? FileManager.default.removeItem(at: nicknames.directoryURL) }
-        let state = WorkspaceState(contactNicknameStore: nicknames.store, clientFactory: { runtime })
-
-        await state.bootstrap()
-        let activeAccount = try #require(state.activeAccount)
-        _ = await state.cachedGroupMembers(groupIdHex: "direct-group", account: activeAccount, client: runtime)
-        await state.applyTimelineWindow(
-            TimelinePageFfi(messages: records, hasMoreBefore: false, hasMoreAfter: false),
-            groupIdHex: "direct-group",
-            account: activeAccount,
-            client: runtime
-        )
-
-        func renderedMentions() -> [String] {
-            (state.messagesByChat["direct-group"] ?? []).map { message in
-                message.contentMarkdown?.inlineParagraph.map { String($0.characters) } ?? ""
-            }
-        }
-
-        #expect(renderedMentions() == Array(repeating: "ping @Alice Cooper", count: 3))
-        let projectedIds = (state.messagesByChat["direct-group"] ?? []).map(\.id)
-
-        state.setContactNickname("Mum", forContactAccountIdHex: aliceId)
-
-        #expect(renderedMentions() == Array(repeating: "ping @Mum", count: 3))
-        // Relabeled, not reloaded: the same rows in the same order.
-        #expect((state.messagesByChat["direct-group"] ?? []).map(\.id) == projectedIds)
-
-        state.setContactNickname(nil, forContactAccountIdHex: aliceId)
-
-        #expect(renderedMentions() == Array(repeating: "ping @Alice Cooper", count: 3))
-    }
-
-    /// The regression behind "I renamed a member, came back to the chat, and the old mentions still
-    /// showed the old name; it only fixed itself after I navigated away and back".
-    ///
-    /// A rename must reach the mentions in a materialized window with no live timeline
-    /// subscription to snapshot — the state between a listener teardown and its next subscribe,
-    /// during a reconnect, or whenever the runtime has no window to hand back. The transcript is
-    /// still on screen throughout, and re-selecting the conversation (which re-projects from
-    /// scratch) is exactly the workaround this test forbids. It also has to be free of FFI: the
-    /// rows are rewritten in place, not re-fetched.
-    @MainActor
-    @Test func nicknamingAMentionedGroupMemberRelabelsWithoutReplayingTheWindow() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let bobId = "bob1234567890bob1234567890bob1234567890bob1234567890bob1"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
-        // Alice publishes the name the roster carries. Without it the fake answers a peer-profile
-        // read with its default "Desktop Account" profile, and a profile read that lands before
-        // the first assertion would outrank the roster name and relabel the mentions with it.
-        runtime.installProfile(
-            accountIdHex: aliceId,
-            profile: UserProfileMetadataFfi(
-                name: "alice", displayName: "Alice", about: nil, picture: nil, nip05: nil, lud16: nil)
-        )
-        let mentionTokens = MarkdownDocumentFfi(
-            blocks: [
-                .paragraph(inlines: [
-                    .text(content: "ping "),
-                    .nostrMention(entity: MarkdownNostrEntityFfi(hrp: .npub, bech32: "npub1alyce")),
-                ])
-            ],
-            truncated: false
-        )
-        let baseTime: UInt64 = 1_700_000_000
-        let records = (0..<3).map { index in
-            timelineMessage(
-                id: "message-\(index)",
-                groupIdHex: "group",
-                sender: bobId,
-                plaintext: "ping @npub1alyce",
-                recordedAt: baseTime + UInt64(index),
-                contentTokens: mentionTokens
-            )
-        }
-        let nicknames = isolatedContactNicknameStore()
-        defer { try? FileManager.default.removeItem(at: nicknames.directoryURL) }
-        let state = WorkspaceState(contactNicknameStore: nicknames.store, clientFactory: { runtime })
-
-        await state.bootstrap()
-        let activeAccount = try #require(state.activeAccount)
-        _ = await state.cachedGroupMembers(groupIdHex: "group", account: activeAccount, client: runtime)
-        await state.applyTimelineWindow(
-            TimelinePageFfi(messages: records, hasMoreBefore: false, hasMoreAfter: false),
-            groupIdHex: "group",
-            account: activeAccount,
-            client: runtime
-        )
-
-        func renderedMentions() -> [String] {
-            (state.messagesByChat["group"] ?? []).map { message in
-                message.contentMarkdown?.inlineParagraph.map { String($0.characters) } ?? ""
-            }
-        }
-
-        #expect(renderedMentions() == Array(repeating: "ping @Alice", count: 3))
-        let projectedIds = (state.messagesByChat["group"] ?? []).map(\.id)
-
-        runtime.clearSyncCallThreadRecords()
-        runtime.clearTimelineMessageQueries()
-        let buildsBefore = state.messageTimelineStores["group"]?.displayItemsBuildCount ?? 0
-
-        state.setContactNickname("Mum", forContactAccountIdHex: aliceId)
-
-        // Landed on the gesture, with no window fetched and no re-anchoring of the window.
-        #expect(renderedMentions() == Array(repeating: "ping @Mum", count: 3))
-        #expect((state.messagesByChat["group"] ?? []).map(\.id) == projectedIds)
-        #expect(runtime.timelineMessageQueries.isEmpty)
-        #expect(state.messageTimelineStores["group"]?.displayItemsBuildCount == buildsBefore + 1)
-
-        // The mention keeps everything the projection gave it besides the label: it is still a
-        // tappable `nostr:` reference to the same person, still un-underlined, still uncolored.
-        let relabeled = try #require((state.messagesByChat["group"] ?? []).first?.contentMarkdown?.inlineParagraph)
-        let mentionRun = relabeled.runs.first { $0.link != nil }
-        #expect(mentionRun?.link == MarkdownLinkPolicy.nostrURL(for: "npub1alyce"))
-        #expect(mentionRun?.underlineStyle == nil)
-        #expect(mentionRun?.foregroundColor == nil)
-
-        // Renaming somebody this conversation neither mentions nor lists must not touch a row.
-        let buildsAfterRename = state.messageTimelineStores["group"]?.displayItemsBuildCount ?? 0
-        state.setContactNickname("Carol", forContactAccountIdHex: String(repeating: "c0", count: 32))
-        #expect(state.messageTimelineStores["group"]?.displayItemsBuildCount == buildsAfterRename)
-
-        // Renaming the *sender* relabels their name above the bubble (`relabelTimelineSenders`)
-        // and must leave the mention inside it alone.
-        state.setContactNickname("Bobby", forContactAccountIdHex: bobId)
-        #expect(renderedMentions() == Array(repeating: "ping @Mum", count: 3))
-        #expect((state.messagesByChat["group"] ?? []).allSatisfy { $0.senderName == "Bobby" })
-
-        // Clearing hands the label back to the name the member published.
-        state.setContactNickname(nil, forContactAccountIdHex: aliceId)
-        #expect(renderedMentions() == Array(repeating: "ping @Alice", count: 3))
-    }
-
-    /// The in-place relabel has to agree with what a full re-projection of the same window would
-    /// produce, or the label would flip back on the next update. Renaming in place and then
-    /// re-projecting the window must land on the same text.
-    @MainActor
-    @Test func mentionRelabelMatchesTheNextReprojectionOfTheWindow() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let bobId = "bob1234567890bob1234567890bob1234567890bob1234567890bob1"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
-        let mentionTokens = MarkdownDocumentFfi(
-            blocks: [
-                .paragraph(inlines: [
-                    .text(content: "ping "),
-                    .nostrMention(entity: MarkdownNostrEntityFfi(hrp: .npub, bech32: "npub1alyce")),
-                ])
-            ],
-            truncated: false
-        )
-        let page = TimelinePageFfi(
-            messages: [
-                timelineMessage(
-                    id: "message-0",
-                    groupIdHex: "group",
-                    sender: bobId,
-                    plaintext: "ping @npub1alyce",
-                    recordedAt: 1_700_000_000,
-                    contentTokens: mentionTokens
-                )
-            ],
-            hasMoreBefore: false,
-            hasMoreAfter: false
-        )
-        let nicknames = isolatedContactNicknameStore()
-        defer { try? FileManager.default.removeItem(at: nicknames.directoryURL) }
-        let state = WorkspaceState(contactNicknameStore: nicknames.store, clientFactory: { runtime })
-
-        await state.bootstrap()
-        let activeAccount = try #require(state.activeAccount)
-        _ = await state.cachedGroupMembers(groupIdHex: "group", account: activeAccount, client: runtime)
-        await state.applyTimelineWindow(page, groupIdHex: "group", account: activeAccount, client: runtime)
-
-        func renderedMention() -> String? {
-            (state.messagesByChat["group"] ?? []).first?.contentMarkdown?.inlineParagraph
-                .map { String($0.characters) }
-        }
-
-        state.setContactNickname("Mum", forContactAccountIdHex: aliceId)
-        let afterRelabel = renderedMention()
-        #expect(afterRelabel == "ping @Mum")
-
-        await state.applyTimelineWindow(page, groupIdHex: "group", account: activeAccount, client: runtime)
-        #expect(renderedMention() == afterRelabel)
     }
 
     @MainActor
@@ -3936,7 +3162,7 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.settlePeerProfileRefreshQueue()
 
         #expect(runtime.refreshedProfileIds.contains(reactorId))
-        #expect(state.messagesByChat["direct-group"]?.first?.reactions.first?.senders == [reactorId])
+        #expect(state.transcript.messages.first?.reactions.first?.senders == [reactorId])
 
         // Rendering her row asks for nothing: no admission, no queue, no relay hop.
         let requestsBeforeRender = state.peerProfileRefreshRequestCount
@@ -4033,10 +3259,8 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.peerProfileRefreshRequestCount > requestsBefore)
 
         await state.settlePeerProfileRefreshQueue()
-        await state.runPeerProfileReprojectionForTesting()
 
-        // The row lands on the published name rather than sitting on the fallback.
-        #expect(state.activeChats.first?.title == "Alice Cooper")
+        #expect(state.peerProfileFFICache[aliceId]?.resolved.profileDisplayName == "Alice Cooper")
     }
 
     @MainActor
@@ -4219,7 +3443,7 @@ struct TimelineTests: WorkspaceTestSupport {
             Issue.record("second account missing")
             return
         }
-        state.prepareForActiveAccountSwitch(to: secondAccount, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: secondAccount)
 
         #expect(state.queuedPeerProfileRefreshIds.isEmpty)
         #expect(state.peerProfileRefreshTask == nil)
@@ -4430,7 +3654,7 @@ struct TimelineTests: WorkspaceTestSupport {
             ))
         state.draftText = "Looks good to me."
         await state.sendDraft()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(
             runtime.repliedMessage
@@ -4485,8 +3709,7 @@ struct TimelineTests: WorkspaceTestSupport {
             MessageItem(
                 id: "message-to-edit",
                 senderName: "You",
-                body: "Hi @Alex",
-                wireBody: originalWireText,
+                body: originalWireText,
                 sentAt: Date(timeIntervalSince1970: 1_700_000_000),
                 isOutgoing: true
             ))
@@ -4574,6 +3797,76 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.replyDraftContext?.targetMessageId == replyTarget.id)
     }
 
+    /// Editing a caption sends only the new text, and a file staged for the next message neither
+    /// goes out with the edit nor is lost to it.
+    @MainActor
+    @Test func editingAMediaCaptionSendsTheTextAndRestoresStagedAttachments() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installDirectGroup(
+            directGroup(),
+            selfAccountIdHex: account.accountIdHex,
+            otherAccountIdHex: "alice1234567890alice1234567890alice1234567890alice1234567890",
+            otherDisplayName: "Alice",
+            otherProfile: UserProfileMetadataFfi(
+                name: "alice",
+                displayName: "Alice",
+                about: nil,
+                picture: nil,
+                nip05: nil,
+                lud16: nil
+            )
+        )
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let draftKey = try #require(state.selectedComposerDraftKey)
+        let staged = PendingMediaAttachment(
+            fileName: "notes.txt",
+            mediaType: "text/plain",
+            data: Data("next message".utf8),
+            dim: nil
+        )
+        state.appendPendingMediaAttachment(staged, for: draftKey)
+
+        state.startEditingMessage(
+            MessageItem(
+                id: "photo-message",
+                senderName: "You",
+                body: "Old caption",
+                sentAt: Date(timeIntervalSince1970: 1_700_000_000),
+                isOutgoing: true,
+                mediaAttachments: [
+                    MessageMediaAttachment(
+                        id: "photo",
+                        reference: MediaAttachmentReferenceFfi(
+                            locators: [MediaLocatorFfi(kind: "blossom", value: "https://media.example/photo.png")],
+                            ciphertextSha256: "ciphertext",
+                            plaintextSha256: "plaintext",
+                            nonceHex: "00",
+                            fileName: "photo.png",
+                            mediaType: "image/png",
+                            version: .v1,
+                            sourceEpoch: 1,
+                            dim: nil,
+                            thumbhash: nil
+                        ))
+                ]
+            ))
+        #expect(state.editingMessageContext?.targetMessageId == "photo-message")
+        #expect(state.draftText == "Old caption")
+        #expect(state.pendingMediaAttachments.isEmpty)
+
+        state.draftText = "New caption"
+        await state.sendDraft()
+
+        #expect(
+            runtime.editedMessage
+                == EditedMessage(
+                    groupIdHex: "direct-group", targetMessageId: "photo-message", content: "New caption"))
+        #expect(state.editingMessageContext == nil)
+        #expect(state.pendingMediaAttachments.map(\.id) == [staged.id])
+    }
+
     @MainActor
     @Test func mediaSentWithAReplyOpenGoesOutAsThatReply() async throws {
         // MarmotKit 0.16.0 keeps a `send: true` upload's reply target, so the reply banner and
@@ -4632,7 +3925,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.pendingMediaAttachments.count == 1)
 
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
         #expect(runtime.replyToMessageCallCount == 0)
@@ -4699,7 +3992,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         state.appendPendingMediaAttachment(attachment, for: draftKey)
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         let sent = try #require(runtime.tokenizedMediaSubmissions.last { $0.request.send })
         #expect(sent.request.messageTags.isEmpty)
@@ -4758,15 +4051,15 @@ struct TimelineTests: WorkspaceTestSupport {
         state.startReply(to: parent)
         state.appendPendingMediaAttachment(attachment, for: draftKey)
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let failed = try #require(state.selectedPendingOutgoingMediaMessages.first)
-        #expect(failed.state == .failed)
+        let failed = try #require(state.selectedOutgoingMessages.first)
+        #expect(failed.isFailed)
         #expect(failed.replyContext?.targetMessageId == "parent")
 
         runtime.sendMediaAttachmentsError = nil
-        state.retryPendingOutgoingMediaMessage(failed.id)
-        await Self.settlePendingOutgoingMediaSends(state)
+        state.retryOutgoingMessage(failed.id)
+        await Self.settleOutgoingSends(state)
 
         let sends = runtime.tokenizedMediaSubmissions.filter { $0.request.send }
         #expect(sends.count == 2)
@@ -4873,7 +4166,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(runtime.uploadMediaCallCount == 0)
 
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.uploadMediaCallCount == 1)
         #expect(runtime.uploadedMedia?.groupIdHex == "direct-group")
@@ -4928,7 +4221,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(!state.canRecordVoiceMessage)
         #expect(await state.startVoiceRecording() == .sentAlone)
         #expect(!state.isRecordingVoiceMessage)
-        state.lastError = nil
 
         let recording = recordedVoiceMessage()
         state.appendPendingMediaAttachment(recording, for: draftKey)
@@ -4938,7 +4230,6 @@ struct TimelineTests: WorkspaceTestSupport {
 
         // Every other staging path is refused while the recording is staged.
         #expect(!state.canBeginMediaAttachmentSelection())
-        #expect(state.lastError == L10n.string("A voice message is sent on its own"))
         #expect(state.pendingMediaAttachments.map(\.id) == [recording.id])
     }
 
@@ -4980,7 +4271,7 @@ struct TimelineTests: WorkspaceTestSupport {
         // The composer is free the moment Send is pressed; the publish finishes behind it.
         #expect(state.stagedVoiceMessage == nil)
         #expect(state.pendingMediaAttachments.isEmpty)
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
         #expect(runtime.sentMediaAttachments.last?.fileNames == ["voice-note.m4a"])
@@ -5010,13 +4301,13 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.sendDraft()
         let afterRecording = state.outgoingSendScrollGeneration
         #expect(afterRecording == beforeAnySend &+ 1)
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
 
         state.draftText = "and one typed after it"
         await state.sendDraft()
         #expect(state.outgoingSendScrollGeneration == afterRecording &+ 1)
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
         #expect(runtime.publishedTexts.map(\.text) == ["and one typed after it"])
     }
 
@@ -5069,19 +4360,19 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.stagedVoiceMessage == nil)
         #expect(state.canRecordVoiceMessage)
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
-        let pending = try #require(state.selectedPendingOutgoingMediaMessages.first)
-        #expect(pending.state == .uploading)
+        let pending = try #require(state.selectedOutgoingMessages.first)
+        #expect(pending.state == .sending)
         #expect(pending.attachments.first?.isVoiceMessage == true)
         // Audio goes out on its own, so the bubble carries no caption to render either.
-        #expect(pending.caption.isEmpty)
+        #expect(pending.text.isEmpty)
 
         await runtime.uploadReleaseGate.release("voice-note.m4a")
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
         #expect(runtime.sentMediaAttachments.last?.fileNames == ["voice-note.m4a"])
         #expect(runtime.sentMediaAttachments.last?.caption == nil)
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.admitted])
     }
 
     @MainActor
@@ -5106,8 +4397,8 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.messageActionGateEnabled = true
         await state.sendDraft()
         await Self.waitUntil { runtime.didReachMessageActionGate }
-        let pending = try #require(state.selectedPendingOutgoingMediaMessages.first)
-        #expect(pending.state == .uploading)
+        let pending = try #require(state.selectedOutgoingMessages.first)
+        #expect(pending.state == .sending)
         let publishedReference = try #require(runtime.sentMediaAttachments.last?.attachments.first)
 
         // Matching content is not matching identity. A different token must leave this send's
@@ -5134,7 +4425,7 @@ struct TimelineTests: WorkspaceTestSupport {
             account: activeAccount,
             client: runtime
         )
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.clientToken) == [pending.clientToken])
+        #expect(state.selectedOutgoingMessages.map(\.clientToken) == [pending.clientToken])
 
         await state.applyTimelineWindow(
             TimelinePageFfi(
@@ -5160,13 +4451,13 @@ struct TimelineTests: WorkspaceTestSupport {
 
         // One bubble, not two: the real row is on screen and the loading one is already gone, even
         // though the publish has not returned yet.
-        #expect(state.selectedMessages.map(\.id) == ["published-voice"])
-        #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
-        #expect(state.pendingOutgoingMediaMessagesByConversation[draftKey] == nil)
+        #expect(state.transcript.messages.map(\.id) == ["published-voice"])
+        #expect(state.selectedOutgoingMessages.isEmpty)
+        #expect(state.outgoingMessages.byChat[draftKey] == nil)
 
         runtime.releaseMessageActionGate()
-        await Self.settlePendingOutgoingMediaSends(state)
-        #expect(state.pendingOutgoingMediaMessagesByConversation.isEmpty)
+        await Self.settleOutgoingSends(state)
+        #expect(state.outgoingMessages.byChat.isEmpty)
     }
 
     @MainActor
@@ -5179,7 +4470,6 @@ struct TimelineTests: WorkspaceTestSupport {
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let activeAccount = try #require(state.activeAccount)
-        let draftKey = try #require(state.selectedComposerDraftKey)
 
         let attachment = PendingMediaAttachment(
             fileName: "photo.png",
@@ -5187,11 +4477,14 @@ struct TimelineTests: WorkspaceTestSupport {
             data: Data("photo".utf8),
             dim: "20x20"
         )
-        let pendingMedia = PendingOutgoingMediaMessage(attachments: [attachment], caption: "")
-        let unrelatedMedia = PendingOutgoingMediaMessage(attachments: [attachment], caption: "other")
-        let pendingText = PendingOutgoingTextMessage(text: "hello")
-        state.pendingOutgoingMediaMessagesByConversation[draftKey] = [pendingMedia, unrelatedMedia]
-        state.pendingOutgoingTextMessagesByConversation[draftKey] = [pendingText]
+        let pendingMedia = PendingOutgoingMessage(text: "", attachments: [attachment])
+        let unrelatedMedia = PendingOutgoingMessage(text: "other", attachments: [attachment])
+        let pendingText = PendingOutgoingMessage(text: "hello")
+        for message in [pendingMedia, unrelatedMedia, pendingText] {
+            state.outgoingMessages.send(message, to: "group", from: activeAccount, client: runtime)
+        }
+        await Self.settleOutgoingSends(state)
+        #expect(state.selectedOutgoingMessages.map(\.id) == [pendingMedia.id, unrelatedMedia.id, pendingText.id])
 
         let mediaRef = MediaAttachmentReferenceFfi(
             locators: [MediaLocatorFfi(kind: "blossom", value: "https://example.com/photo")],
@@ -5236,10 +4529,9 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime
         )
 
-        #expect(state.selectedMessages.map(\.id) == ["projected-media", "projected-text"])
-        #expect(state.selectedPendingOutgoingTextMessages.isEmpty)
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.id) == [unrelatedMedia.id])
-        let projectedMessage = try #require(state.selectedMessages.first { $0.id == "projected-media" })
+        #expect(state.transcript.messages.map(\.id) == ["projected-media", "projected-text"])
+        #expect(state.selectedOutgoingMessages.map(\.id) == [unrelatedMedia.id])
+        let projectedMessage = try #require(state.transcript.messages.first { $0.id == "projected-media" })
         let projectedAttachment = try #require(projectedMessage.mediaAttachments.first)
         if case .loaded = state.mediaDownloadStateStore(
             for: projectedMessage,
@@ -5289,47 +4581,39 @@ struct TimelineTests: WorkspaceTestSupport {
             for: chatAKey
         )
         await state.sendDraft()
-        #expect(state.pendingOutgoingMediaMessagesByConversation[chatAKey]?.map(\.state) == [.uploading])
+        #expect(state.outgoingMessages.byChat[chatAKey]?.map(\.state) == [.sending])
 
         state.selectChat(chatB)
         // Still uploading, so switching away must not discard it prematurely.
-        #expect(state.pendingOutgoingMediaMessagesByConversation[chatAKey]?.map(\.state) == [.uploading])
+        #expect(state.outgoingMessages.byChat[chatAKey]?.map(\.state) == [.sending])
 
         await runtime.uploadReleaseGate.release("photo.png")
-        await Self.settlePendingOutgoingMediaSends(state)
-        #expect(state.pendingOutgoingMediaMessagesByConversation[chatAKey] == nil)
+        await Self.settleOutgoingSends(state)
+        #expect(state.outgoingMessages.byChat[chatAKey] == nil)
 
-        // Case 2: Already admitted (`.publishing`) while waiting on the selected chat's snapshot;
-        // switching away retires it, while a `.failed` bubble survives so the user can still retry.
+        // Case 2: Already admitted while waiting on the selected chat's snapshot; switching away
+        // retires it, while a failed bubble survives so the user can still retry.
         state.selectChat(chatA)
-        let publishing = PendingOutgoingMediaMessage(
-            attachments: [
-                PendingMediaAttachment(
-                    fileName: "sent.png",
-                    mediaType: "image/png",
-                    data: Data("sent".utf8),
-                    dim: "10x10"
-                )
-            ],
-            caption: "",
-            state: .publishing
-        )
-        let failed = PendingOutgoingMediaMessage(
-            attachments: [
-                PendingMediaAttachment(
-                    fileName: "failed.png",
-                    mediaType: "image/png",
-                    data: Data("failed".utf8),
-                    dim: "10x10"
-                )
-            ],
-            caption: "",
-            state: .failed
-        )
-        state.pendingOutgoingMediaMessagesByConversation[chatAKey] = [publishing, failed]
+        let firstAccountItem = try #require(state.activeAccount)
+        func photo(_ fileName: String) -> PendingOutgoingMessage {
+            PendingOutgoingMessage(
+                text: "",
+                attachments: [
+                    PendingMediaAttachment(
+                        fileName: fileName, mediaType: "image/png", data: Data(fileName.utf8), dim: "10x10")
+                ])
+        }
+        let sent = photo("sent.png")
+        await state.outgoingMessages.send(sent, to: "group", from: firstAccountItem, client: runtime).value
+        runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
+        let failed = photo("failed.png")
+        await state.outgoingMessages.send(failed, to: "group", from: firstAccountItem, client: runtime).value
+        runtime.sendMediaAttachmentsError = nil
+        #expect(state.outgoingMessages.byChat[chatAKey]?.map(\.id) == [sent.id, failed.id])
 
         state.selectChat(chatB)
-        #expect(state.pendingOutgoingMediaMessagesByConversation[chatAKey]?.map(\.id) == [failed.id])
+        #expect(state.outgoingMessages.byChat[chatAKey]?.map(\.id) == [failed.id])
+        state.outgoingMessages.remove { $1.id == failed.id }
 
         // Case 3: Text sends follow the same rule — in-flight sends survive switching away and
         // retire on off-screen admission, and already-admitted text sends retire when leaving.
@@ -5339,30 +4623,32 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.sendDraft()
         await Self.waitUntil { runtime.didReachMessageActionGate }
         state.selectChat(chatB)
-        #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey]?.map(\.text) == ["in-flight text"])
+        #expect(state.outgoingMessages.byChat[chatAKey]?.map(\.text) == ["in-flight text"])
         runtime.releaseMessageActionGate()
-        await Self.settleOutgoingTextSends(state)
-        #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey] == nil)
+        await Self.settleOutgoingSends(state)
+        #expect(state.outgoingMessages.byChat[chatAKey] == nil)
 
         state.selectChat(chatA)
         state.draftText = "admitted text"
         await state.sendDraft()
-        await Self.settleOutgoingTextSends(state)
-        #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey]?.map(\.state) == [.admitted])
-        state.selectChat(chatB)
-        #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey] == nil)
+        await Self.settleOutgoingSends(state)
+        #expect(state.outgoingMessages.byChat[chatAKey]?.map(\.state) == [.admitted])
+        // As a chat just started takes the place of the open one: nobody leaves that first.
+        state.selection = .chat(chatB.id)
+        #expect(state.outgoingMessages.byChat[chatAKey] == nil)
 
         // Case 4: Switching accounts retires admitted placeholders for the departed conversation
         // through `leaveActiveConversation()`, even when both accounts share a group id.
         state.selectChat(chatA)
-        state.pendingOutgoingMediaMessagesByConversation[chatAKey] = [publishing]
+        await state.outgoingMessages.send(
+            photo("last.png"), to: "group", from: firstAccountItem, client: runtime
+        ).value
         state.draftText = "admitted before account switch"
         await state.sendDraft()
-        await Self.settleOutgoingTextSends(state)
-        #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey]?.map(\.state) == [.admitted])
+        await Self.settleOutgoingSends(state)
+        #expect(state.outgoingMessages.byChat[chatAKey]?.map(\.state) == [.admitted, .admitted])
         state.selectAccount(secondAccountItem)
-        #expect(state.pendingOutgoingMediaMessagesByConversation[chatAKey] == nil)
-        #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey] == nil)
+        #expect(state.outgoingMessages.byChat[chatAKey] == nil)
     }
 
     @MainActor
@@ -5391,7 +4677,7 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.messageActionGateEnabled = true
         await state.sendDraft()
         await Self.waitUntil { runtime.didReachMessageActionGate }
-        let pending = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        let pending = try #require(state.selectedOutgoingMessages.first)
 
         // The row the core commits locally inside the publish carries the reference the send just
         // published, which is what the held plaintext is keyed by.
@@ -5419,7 +4705,7 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime
         )
 
-        let row = try #require(state.selectedMessages.first)
+        let row = try #require(state.transcript.messages.first)
         let attachment = try #require(row.mediaAttachments.first)
         let downloadState = state.mediaDownloadStateStore(for: row, attachment: attachment)
         guard case .loaded(let download) = downloadState.state else {
@@ -5432,11 +4718,11 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(!downloadState.shouldStartAutomaticDownload)
 
         runtime.releaseMessageActionGate()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         // The plaintext is the outgoing message's own, so retiring the send lets it go — and the row
         // keeps rendering from the payload it was already handed.
-        #expect(state.pendingOutgoingMediaMessagesByConversation.isEmpty)
+        #expect(state.outgoingMessages.byChat.isEmpty)
         guard case .loaded = downloadState.state else {
             Issue.record("retiring the send must not walk its published row back to loading")
             return
@@ -5464,7 +4750,7 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         state.appendPendingMediaAttachment(photo, for: draftKey)
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         let publishedReference = try #require(runtime.sentMediaAttachments.last?.attachments.first)
         #expect(photo.plaintextSHA256 == publishedReference.plaintextSha256.lowercased())
@@ -5497,7 +4783,7 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.messageActionGateEnabled = true
         await state.sendDraft()
         await Self.waitUntil { runtime.didReachMessageActionGate }
-        let pending = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        let pending = try #require(state.selectedOutgoingMessages.first)
 
         let publishedReference = try #require(runtime.sentMediaAttachments.last?.attachments.first)
         let publishedPage = TimelinePageFfi(
@@ -5518,19 +4804,19 @@ struct TimelineTests: WorkspaceTestSupport {
         )
 
         runtime.releaseMessageActionGate()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
-        // Durable local admission moved the placeholder to `.publishing`, and it stays on screen
+        // Durable local admission moved the placeholder to `.admitted`, and it stays on screen
         // until the conversation projection delivers the published row with its client token.
-        #expect(!state.selectedMessages.contains { $0.id == "published-photo" })
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
+        #expect(!state.transcript.messages.contains { $0.id == "published-photo" })
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.admitted])
 
         let activeAccount = try #require(state.activeAccount)
         await state.applyTimelineWindow(publishedPage, groupIdHex: "group", account: activeAccount, client: runtime)
 
-        #expect(state.selectedMessages.map(\.id) == ["published-photo"])
-        #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
-        #expect(state.pendingOutgoingMediaMessagesByConversation.isEmpty)
+        #expect(state.transcript.messages.map(\.id) == ["published-photo"])
+        #expect(state.selectedOutgoingMessages.isEmpty)
+        #expect(state.outgoingMessages.byChat.isEmpty)
     }
 
     @MainActor
@@ -5576,10 +4862,10 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime
         )
 
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.uploading])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.sending])
 
         runtime.releaseMessageActionGate()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
     }
 
     @Test func onlyAnAudioOnlyMessageCarriesItsLoadingStateInsideTheRow() {
@@ -5604,15 +4890,15 @@ struct TimelineTests: WorkspaceTestSupport {
         )
 
         #expect(
-            PendingOutgoingMediaMessage(attachments: [voice], caption: "")
+            PendingOutgoingMessage(text: "", attachments: [voice])
                 .inlineLoadingAudioAttachment == voice
         )
         #expect(
-            PendingOutgoingMediaMessage(attachments: [voice, photo], caption: "")
+            PendingOutgoingMessage(text: "", attachments: [voice, photo])
                 .inlineLoadingAudioAttachment == nil
         )
         #expect(
-            PendingOutgoingMediaMessage(attachments: [photo], caption: "")
+            PendingOutgoingMessage(text: "", attachments: [photo])
                 .inlineLoadingAudioAttachment == nil
         )
     }
@@ -5669,7 +4955,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.replyDraftContext?.targetMessageId == "parent")
 
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.replyToMessageCallCount == 0)
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
@@ -5698,19 +4984,22 @@ struct TimelineTests: WorkspaceTestSupport {
         state.appendPendingMediaAttachment(attachment, for: draftKey)
 
         state.draftText = "Project notes"
-        runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
+        runtime.sendMediaAttachmentsError = NSError(
+            domain: "test.upload", code: 1, userInfo: [NSLocalizedDescriptionKey: "relay unreachable"])
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
         // The composer stays empty — the attachments and caption are held by the failed bubble.
         #expect(state.pendingMediaAttachments.isEmpty)
         #expect(state.draftText.isEmpty)
-        let failed = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        let failed = try #require(state.selectedOutgoingMessages.first)
         let clientToken = failed.clientToken
-        #expect(failed.state == .failed)
+        #expect(failed.isFailed)
         #expect(failed.attachments == [attachment])
-        #expect(failed.caption == "Project notes")
+        #expect(failed.text == "Project notes")
+        #expect(failed.failureReason == "relay unreachable")
+        #expect(state.lastError == nil)
 
         runtime.sendMediaAttachmentsError = nil
         let size = CGSize(width: 480, height: 180)
@@ -5728,15 +5017,18 @@ struct TimelineTests: WorkspaceTestSupport {
         state.selectedTimelineMessageIds.removeAll()
         let footer = try #require(await host.settleDrawing { DrawnText.contains("Retry", in: $0) })
         #expect(DrawnText.contains("Not delivered", in: footer))
-        // The footer ends with Retry, just inside the bubble's trailing inset.
-        host.click(at: CGPoint(x: size.width - 24, y: size.height - 7))
-        await Self.settlePendingOutgoingMediaSends(state)
+        #expect(DrawnText.contains("relay unreachable", in: footer))
+        // The footer's first line ends with Retry, just inside the bubble's trailing inset.
+        let status = try #require(DrawnText.center(of: "Not delivered", in: footer))
+        host.click(at: CGPoint(x: size.width - 24, y: status.y))
+        await Self.settleOutgoingSends(state)
 
         // One upload on the failed send, one on the retry — no wasted stage-time pre-upload.
         #expect(runtime.uploadMediaCallCount == 2)
         #expect(runtime.sendMediaAttachmentsCallCount == 2)
         #expect(runtime.tokenizedMediaSubmissions.map(\.clientToken) == [clientToken, clientToken])
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.admitted])
+        #expect(state.selectedOutgoingMessages.first?.failureReason == nil)
     }
 
     @MainActor
@@ -5768,7 +5060,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(runtime.uploadedMediaRequests.isEmpty)
 
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.uploadMediaCallCount == 1)
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
@@ -5796,24 +5088,24 @@ struct TimelineTests: WorkspaceTestSupport {
 
         runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let failed = try #require(state.selectedPendingOutgoingMediaMessages.first)
-        #expect(failed.state == .failed)
+        let failed = try #require(state.selectedOutgoingMessages.first)
+        #expect(failed.isFailed)
 
         runtime.sendMediaAttachmentsError = nil
         await runtime.uploadReleaseGate.hold("photo.png")
-        state.retryPendingOutgoingMediaMessage(failed.id)
+        state.retryOutgoingMessage(failed.id)
         // Second press before the UI hides Retry (or from the overflow menu) must be ignored.
-        state.retryPendingOutgoingMediaMessage(failed.id)
+        state.retryOutgoingMessage(failed.id)
 
         await Self.waitUntil { runtime.sendMediaAttachmentsCallCount >= 2 }
         await runtime.uploadReleaseGate.release("photo.png")
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sendMediaAttachmentsCallCount == 2)
         #expect(runtime.uploadMediaCallCount == 2)
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.admitted])
     }
 
     @MainActor
@@ -5840,9 +5132,9 @@ struct TimelineTests: WorkspaceTestSupport {
 
         runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let failed = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        let failed = try #require(state.selectedOutgoingMessages.first)
         let actions = MessageRowAction.all(for: failed, workspace: state)
         #expect(actions.map(\.kind) == [.retry, .delete])
         // "Remove", not "Delete": nothing has been committed anywhere yet.
@@ -5851,10 +5143,10 @@ struct TimelineTests: WorkspaceTestSupport {
 
         runtime.sendMediaAttachmentsError = nil
         try #require(actions.first { $0.kind == .retry }).run()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sendMediaAttachmentsCallCount == 2)
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.admitted])
     }
 
     @MainActor
@@ -5867,7 +5159,8 @@ struct TimelineTests: WorkspaceTestSupport {
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
 
-        let sending = PendingOutgoingMediaMessage(
+        let sending = PendingOutgoingMessage(
+            text: "",
             attachments: [
                 PendingMediaAttachment(
                     fileName: "notes.txt",
@@ -5876,8 +5169,7 @@ struct TimelineTests: WorkspaceTestSupport {
                     dim: nil
                 )
             ],
-            caption: "",
-            state: .uploading
+            state: .sending
         )
 
         #expect(MessageRowAction.all(for: sending, workspace: state).isEmpty)
@@ -5904,16 +5196,54 @@ struct TimelineTests: WorkspaceTestSupport {
 
         runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let failed = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        let failed = try #require(state.selectedOutgoingMessages.first)
         var dismissed = false
         let actions = MessageRowAction.all(for: failed, workspace: state) { dismissed = true }
         try #require(actions.first { $0.kind == .delete }).run()
 
         #expect(dismissed)
-        #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
-        #expect(state.pendingOutgoingMediaMessagesByConversation.isEmpty)
+        #expect(state.selectedOutgoingMessages.isEmpty)
+        #expect(state.outgoingMessages.byChat.isEmpty)
+    }
+
+    @MainActor
+    @Test func failedFileKeepsItsHoverControlsBesideTheBubble() async throws {
+        // Why it failed is wider than a small file's bubble and stands below it.
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let draftKey = try #require(state.selectedComposerDraftKey)
+        state.appendPendingMediaAttachment(
+            PendingMediaAttachment(
+                fileName: "notes.txt", mediaType: "text/plain", data: Data("hello media".utf8), dim: nil),
+            for: draftKey)
+        runtime.sendMediaAttachmentsError = MarmotKitError.AccountUnlinked(accountRef: account.label)
+        await state.sendDraft()
+        await Self.settleOutgoingSends(state)
+        let failed = try #require(state.selectedOutgoingMessages.first)
+
+        let size = CGSize(width: 620, height: 160)
+        let row = PendingOutgoingMessageBubble(
+            message: failed, timestampReferenceDate: failed.createdAt, timestampLocale: Locale(identifier: "en")
+        )
+        .environment(state)
+        .frame(width: size.width, height: size.height)
+        let host = HostedViewWindow(row, size: size)
+        defer { host.close() }
+        let drawing = try #require(await host.settleDrawing { DrawnText.contains("notes.txt", in: $0) })
+        let name = try #require(DrawnText.center(of: "notes.txt", in: drawing))
+        host.hover(at: name)
+        _ = await host.steadyDrawing()
+        // Remove ends the strip: a 32 pt disc, 8 pt off the bubble's open side.
+        let bubbleWidth =
+            MessageBubbleMedia.fileCardWidth(fileName: "notes.txt") + 2 * MessageReplyMediaLayout.outerInset
+        host.click(at: CGPoint(x: size.width - bubbleWidth - 8 - 16, y: name.y))
+
+        #expect(await waitFor { state.selectedOutgoingMessages.isEmpty })
     }
 
     @Test func failedOutgoingMediaBubbleCarriesRetryAndTheSharedMenu() throws {
@@ -5926,7 +5256,7 @@ struct TimelineTests: WorkspaceTestSupport {
             source.contains("MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))"))
         // Remove belongs in the menu with the other destructive actions, never as a control of its
         // own on the bubble.
-        #expect(!source.contains("discardPendingOutgoingMediaMessage"))
+        #expect(!source.contains("outgoingMessages.remove"))
     }
 
     @MainActor
@@ -6016,7 +5346,9 @@ struct TimelineTests: WorkspaceTestSupport {
             isOutgoing: true
         )
 
-        let actions = MessageRowAction.all(for: unconfirmed, workspace: state)
+        let actions = MessageRowAction.all(
+            for: unconfirmed, workspace: state,
+            retryDelivery: { Task { await state.retryDelivery(of: unconfirmed) } })
         // Retry leads, then only what works on a message nobody received.
         #expect(actions.first?.kind == .retry)
         #expect(actions.contains { $0.kind == .copy })
@@ -6040,7 +5372,8 @@ struct TimelineTests: WorkspaceTestSupport {
             isOutgoing: false
         )
         #expect(!incoming.canRetryDelivery(at: .now))
-        #expect(!MessageRowAction.all(for: incoming, workspace: state).contains { $0.kind == .retry })
+        #expect(
+            !MessageRowAction.all(for: incoming, workspace: state, retryDelivery: {}).contains { $0.kind == .retry })
     }
 
     @MainActor
@@ -6060,7 +5393,7 @@ struct TimelineTests: WorkspaceTestSupport {
                 senderName: "Desktop Account", body: id, sentAt: .now, invalidationStatus: invalidationStatus,
                 isOutgoing: true)
         }
-        state.messageTimelineStores["group"] = .loaded(with: [
+        state.transcript.replace(with: [
             own("failed", invalidationStatus: "local_publish_failed"), own("delivered", invalidationStatus: nil),
         ])
         state.selectedTimelineMessageIds = ["failed", "delivered"]
@@ -6096,7 +5429,7 @@ struct TimelineTests: WorkspaceTestSupport {
                 senderName: "Desktop Account", body: id, sentAt: .now, invalidationStatus: invalidationStatus,
                 isOutgoing: true)
         }
-        state.messageTimelineStores["group"] = .loaded(with: [
+        state.transcript.replace(with: [
             own("failed", invalidationStatus: "local_publish_failed"), own("delivered", invalidationStatus: nil),
         ])
         state.selectedTimelineMessageIds = ["failed", "delivered"]
@@ -6121,22 +5454,6 @@ struct TimelineTests: WorkspaceTestSupport {
 
         state.selectChat(ChatItem.samples[1])
 
-        #expect(!state.isTimelineSelectionMode)
-    }
-
-    @MainActor
-    @Test func openingSettingsEndsMessageSelectionForGood() {
-        // Settings unmounts the conversation, so the view's own chat-change reset never runs; the
-        // selection must not be waiting for the user when they come back.
-        let state = WorkspaceState.preview()
-        let design = ChatItem.samples[0]
-        state.selectedTimelineMessageIds = ["design-parent"]
-
-        state.showSettings()
-        #expect(!state.isTimelineSelectionMode)
-
-        state.selectChat(design)
-        #expect(state.selectedChat?.id == design.id)
         #expect(!state.isTimelineSelectionMode)
     }
 
@@ -6295,7 +5612,7 @@ struct TimelineTests: WorkspaceTestSupport {
     @Test func retriedOutgoingMediaBubbleStillOffersItsOverflowMenuAfterFailingAgain() async throws {
         // The reported shape of the bug: the ⋯ was missing on a message that had already been
         // retried, not only on one that had just failed. A retry walks the bubble back through
-        // `.uploading`, so the menu has to come back with the failure rather than being a
+        // `.sending`, so the menu has to come back with the failure rather than being a
         // first-failure-only affordance.
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
@@ -6316,22 +5633,22 @@ struct TimelineTests: WorkspaceTestSupport {
 
         runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let failed = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        let failed = try #require(state.selectedOutgoingMessages.first)
         let clientToken = failed.clientToken
 
-        // Two failed retries, not one: the menu must survive every trip through `.uploading`, not
+        // Two failed retries, not one: the menu must survive every trip through `.sending`, not
         // just the first.
         for _ in 0..<2 {
             let retry = try #require(
                 MessageRowAction.all(for: failed, workspace: state).first { $0.kind == .retry }
             )
             retry.run()
-            await Self.settlePendingOutgoingMediaSends(state)
+            await Self.settleOutgoingSends(state)
 
-            let retried = try #require(state.selectedPendingOutgoingMediaMessages.first)
-            #expect(retried.state == .failed)
+            let retried = try #require(state.selectedOutgoingMessages.first)
+            #expect(retried.isFailed)
             #expect(MessageRowAction.all(for: retried, workspace: state).map(\.kind) == [.retry, .delete])
         }
 
@@ -6360,13 +5677,13 @@ struct TimelineTests: WorkspaceTestSupport {
 
         runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let failed = try #require(state.selectedPendingOutgoingMediaMessages.first)
-        state.discardPendingOutgoingMediaMessage(failed.id)
+        let failed = try #require(state.selectedOutgoingMessages.first)
+        state.outgoingMessages.remove { $1.id == failed.id }
 
-        #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
-        #expect(state.pendingOutgoingMediaMessagesByConversation.isEmpty)
+        #expect(state.selectedOutgoingMessages.isEmpty)
+        #expect(state.outgoingMessages.byChat.isEmpty)
     }
 
     @MainActor
@@ -6401,14 +5718,14 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(!state.isSending)
         await Self.waitUntil { runtime.didReachMessageActionGate }
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.uploading])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.sending])
 
         runtime.releaseMessageActionGate()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(state.pendingMediaAttachments.isEmpty)
         #expect(state.draftText.isEmpty)
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.admitted])
     }
 
     @MainActor
@@ -6432,7 +5749,7 @@ struct TimelineTests: WorkspaceTestSupport {
         await Self.waitUntil { runtime.didReachMessageActionGate }
 
         runtime.releaseMessageActionGate()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sentText == SentText(groupIdHex: "group", text: "Project notes"))
         #expect(state.draftText.isEmpty)
@@ -6462,7 +5779,7 @@ struct TimelineTests: WorkspaceTestSupport {
         await Self.waitUntil { runtime.didReachMessageActionGate }
 
         runtime.releaseMessageActionGate()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(
             runtime.repliedMessage
@@ -6501,7 +5818,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(!state.isSending)
 
         runtime.releaseMessageActionGate()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
         // Both went out, and in the order Send was pressed — the second waits on the first rather
         // than overtaking it through the gate.
@@ -6549,16 +5866,18 @@ struct TimelineTests: WorkspaceTestSupport {
             userInfo: [NSLocalizedDescriptionKey: "relay unreachable"]
         )
         await state.sendDraft()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let failed = try #require(state.selectedPendingOutgoingTextMessages.first)
-        #expect(failed.state == .failed)
+        let failed = try #require(state.selectedOutgoingMessages.first)
+        #expect(failed.isFailed)
         // The wire form, not what was typed: the bubble reads npubs back as names through
         // `MentionDisplayResolver`, which only works because this is what the row carries.
         #expect(failed.text == "@npub1alyce ping")
         // Carried so the retry re-sends it as the reply it was, not as a loose message.
         #expect(failed.replyContext?.targetMessageId == "parent")
-        #expect(state.lastError == "relay unreachable")
+        // Said on the row alone: Chat Info would draw `lastError` as a failure of its own.
+        #expect(failed.failureReason == "relay unreachable")
+        #expect(state.lastError == nil)
         // The composer stays free: the failure has a home of its own now, so nothing is pushed back
         // into an input the user may already be typing their next message into.
         #expect(state.draftText.isEmpty)
@@ -6569,7 +5888,7 @@ struct TimelineTests: WorkspaceTestSupport {
         // canonicalized text — the composer that could have re-derived it is already empty.
         runtime.replyToMessageError = nil
         let size = CGSize(width: 480, height: 180)
-        let row = PendingOutgoingTextBubble(
+        let row = PendingOutgoingMessageBubble(
             message: failed, timestampReferenceDate: failed.createdAt, timestampLocale: Locale(identifier: "en")
         )
         .environment(state)
@@ -6580,11 +5899,14 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(DrawnText.contains("Alice", in: drawing))
         #expect(!DrawnText.contains("npub1alyce", in: drawing))
         #expect(DrawnText.contains("Not delivered", in: drawing))
-        // The footer ends with Retry, just inside the bubble's trailing inset.
-        host.click(at: CGPoint(x: size.width - 24, y: size.height - 7))
-        await Self.settlePendingOutgoingTextSends(state)
-        #expect(state.selectedPendingOutgoingTextMessages.first?.state == .admitted)
-        #expect(state.selectedPendingOutgoingTextMessages.first?.clientToken == failed.clientToken)
+        #expect(DrawnText.contains("relay unreachable", in: drawing))
+        // The footer's first line ends with Retry, just inside the bubble's trailing inset.
+        let status = try #require(DrawnText.center(of: "Not delivered", in: drawing))
+        host.click(at: CGPoint(x: size.width - 24, y: status.y))
+        await Self.settleOutgoingSends(state)
+        #expect(state.selectedOutgoingMessages.first?.state == .admitted)
+        #expect(state.selectedOutgoingMessages.first?.failureReason == nil)
+        #expect(state.selectedOutgoingMessages.first?.clientToken == failed.clientToken)
         #expect(runtime.repliedMessage?.text == "@npub1alyce ping")
     }
 
@@ -6607,25 +5929,25 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         state.draftText = "ping"
         await state.sendDraft()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let failed = try #require(state.selectedPendingOutgoingTextMessages.first)
-        #expect(failed.state == .failed)
+        let failed = try #require(state.selectedOutgoingMessages.first)
+        #expect(failed.isFailed)
         #expect(runtime.sendTextCallCount == 1)
 
         runtime.sendTextError = nil
-        state.retryPendingOutgoingTextMessage(failed.id)
-        state.retryPendingOutgoingTextMessage(failed.id)
+        state.retryOutgoingMessage(failed.id)
+        state.retryOutgoingMessage(failed.id)
         // Read before any suspension point, so this is the synchronous transition itself and not
         // the task's: leaving `.failed` here is what makes the guard a single-flight lock.
-        #expect(state.selectedPendingOutgoingTextMessages.first?.state == .publishing)
+        #expect(state.selectedOutgoingMessages.first?.state == .sending)
 
-        await Self.settlePendingOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
         // The failed attempt plus one retry. Counted at the top of the fake's `sendText`, ahead of
         // its own error, so a second retry that got as far as the core would be visible here.
         #expect(runtime.sendTextCallCount == 2)
-        #expect(state.selectedPendingOutgoingTextMessages.first?.state == .admitted)
-        #expect(state.selectedPendingOutgoingTextMessages.first?.clientToken == failed.clientToken)
+        #expect(state.selectedOutgoingMessages.first?.state == .admitted)
+        #expect(state.selectedOutgoingMessages.first?.clientToken == failed.clientToken)
     }
 
     @MainActor
@@ -6641,39 +5963,36 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.localSendStatusFallback = .refusedNewMembers
         state.draftText = "hello updated group"
         await state.sendDraft()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let refused = try #require(state.selectedPendingOutgoingTextMessages.first)
+        let refused = try #require(state.selectedOutgoingMessages.first)
         let firstToken = refused.clientToken
-        #expect(refused.state == .failed)
-        #expect(refused.needsFreshClientTokenOnRetry)
+        #expect(refused.state == .failed(reason: refused.failureReason, needsNewToken: true))
         #expect(runtime.sentTextClientTokens == [firstToken])
 
         // Retrying after `.refusedNewMembers` must mint a fresh client token because MDK treats the
         // refused token as final. If that retry then fails with `.rejected`, the new token stays
         // pinned so a subsequent retry does not create a duplicate semantic send.
         runtime.localSendStatusFallback = .rejected
-        state.retryPendingOutgoingTextMessage(refused.id)
-        let afterFirstRetry = try #require(state.selectedPendingOutgoingTextMessages.first)
+        state.retryOutgoingMessage(refused.id)
+        let afterFirstRetry = try #require(state.selectedOutgoingMessages.first)
         let secondToken = afterFirstRetry.clientToken
         #expect(afterFirstRetry.id == refused.id)
         #expect(secondToken != firstToken)
-        #expect(!afterFirstRetry.needsFreshClientTokenOnRetry)
-        #expect(afterFirstRetry.state == .publishing)
+        #expect(afterFirstRetry.state == .sending)
 
-        await Self.settlePendingOutgoingTextSends(state)
-        let rejected = try #require(state.selectedPendingOutgoingTextMessages.first)
-        #expect(rejected.state == .failed)
-        #expect(!rejected.needsFreshClientTokenOnRetry)
+        await Self.settleOutgoingSends(state)
+        let rejected = try #require(state.selectedOutgoingMessages.first)
+        #expect(rejected.state == .failed(reason: rejected.failureReason, needsNewToken: false))
         #expect(rejected.clientToken == secondToken)
 
         runtime.sendTextError = nil
         runtime.localSendStatusFallback = nil
-        state.retryPendingOutgoingTextMessage(rejected.id)
-        await Self.settlePendingOutgoingTextSends(state)
+        state.retryOutgoingMessage(rejected.id)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sentTextClientTokens == [firstToken, secondToken, secondToken])
-        let admitted = try #require(state.selectedPendingOutgoingTextMessages.first)
+        let admitted = try #require(state.selectedOutgoingMessages.first)
         #expect(admitted.state == .admitted)
         #expect(admitted.clientToken == secondToken)
     }
@@ -6690,15 +6009,16 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.localSendStatusFallback = .queued(messageIdHex: "admitted-1")
         state.draftText = "already queued"
         await state.sendDraft()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let pending = try #require(state.selectedPendingOutgoingTextMessages.first)
+        let pending = try #require(state.selectedOutgoingMessages.first)
         #expect(pending.state == .admitted)
-        #expect(!pending.needsFreshClientTokenOnRetry)
         #expect(runtime.sentTextClientTokens == [pending.clientToken])
+        // The lookup reads MarmotKit's database, which a busy moment can hold up: not on the main thread.
+        #expect(runtime.syncCallThreadRecord("localSendStatus") == [false])
         // Retrying an admitted row is a no-op and never sends a duplicate.
-        state.retryPendingOutgoingTextMessage(pending.id)
-        await Self.settlePendingOutgoingTextSends(state)
+        state.retryOutgoingMessage(pending.id)
+        await Self.settleOutgoingSends(state)
         #expect(runtime.sentTextClientTokens == [pending.clientToken])
     }
 
@@ -6722,35 +6042,32 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.localSendStatusFallback = .refusedNewMembers
         state.appendPendingMediaAttachment(attachment, for: draftKey)
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let refused = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        let refused = try #require(state.selectedOutgoingMessages.first)
         let firstToken = refused.clientToken
-        #expect(refused.state == .failed)
-        #expect(refused.needsFreshClientTokenOnRetry)
+        #expect(refused.state == .failed(reason: refused.failureReason, needsNewToken: true))
 
         // Two Retry presses in one turn stay single-flight and mint exactly one fresh client token.
         runtime.localSendStatusFallback = .rejected
-        state.retryPendingOutgoingMediaMessage(refused.id)
-        state.retryPendingOutgoingMediaMessage(refused.id)
-        let afterFirstRetry = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        state.retryOutgoingMessage(refused.id)
+        state.retryOutgoingMessage(refused.id)
+        let afterFirstRetry = try #require(state.selectedOutgoingMessages.first)
         let secondToken = afterFirstRetry.clientToken
         #expect(afterFirstRetry.id == refused.id)
         #expect(secondToken != firstToken)
-        #expect(!afterFirstRetry.needsFreshClientTokenOnRetry)
-        #expect(afterFirstRetry.state == .uploading)
+        #expect(afterFirstRetry.state == .sending)
 
-        await Self.settlePendingOutgoingMediaSends(state)
-        let rejected = try #require(state.selectedPendingOutgoingMediaMessages.first)
-        #expect(rejected.state == .failed)
-        #expect(!rejected.needsFreshClientTokenOnRetry)
+        await Self.settleOutgoingSends(state)
+        let rejected = try #require(state.selectedOutgoingMessages.first)
+        #expect(rejected.state == .failed(reason: rejected.failureReason, needsNewToken: false))
         #expect(rejected.clientToken == secondToken)
 
         // After `.rejected`, Retry reuses the second token so MDK deduplicates the submission.
         runtime.sendMediaAttachmentsError = nil
         runtime.localSendStatusFallback = nil
-        state.retryPendingOutgoingMediaMessage(rejected.id)
-        await Self.settlePendingOutgoingMediaSends(state)
+        state.retryOutgoingMessage(rejected.id)
+        await Self.settleOutgoingSends(state)
 
         let sends = runtime.tokenizedMediaSubmissions.filter { $0.request.send }
         #expect(sends.map(\.clientToken) == [firstToken, secondToken, secondToken])
@@ -6775,16 +6092,15 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.localSendStatusFallback = .engineOwned(messageIdHex: "admitted-media-1")
         state.appendPendingMediaAttachment(attachment, for: draftKey)
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let pending = try #require(state.selectedPendingOutgoingMediaMessages.first)
-        #expect(pending.state == .publishing)
-        #expect(!pending.needsFreshClientTokenOnRetry)
+        let pending = try #require(state.selectedOutgoingMessages.first)
+        #expect(pending.state == .admitted)
         let initialTokens = runtime.tokenizedMediaSubmissions.filter { $0.request.send }.map(\.clientToken)
         #expect(initialTokens == [pending.clientToken])
 
-        state.retryPendingOutgoingMediaMessage(pending.id)
-        await Self.settlePendingOutgoingMediaSends(state)
+        state.retryOutgoingMessage(pending.id)
+        await Self.settleOutgoingSends(state)
         let finalTokens = runtime.tokenizedMediaSubmissions.filter { $0.request.send }.map(\.clientToken)
         #expect(finalTokens == [pending.clientToken])
     }
@@ -6820,72 +6136,50 @@ struct TimelineTests: WorkspaceTestSupport {
         // stuck in the core.
         #expect(state.draftText.isEmpty)
         #expect(
-            state.selectedPendingOutgoingTextMessages.map(\.text)
+            state.selectedOutgoingMessages.map(\.text)
                 == ["first message", "second message", "third message"]
         )
-        #expect(state.selectedPendingOutgoingTextMessages.map(\.state) == [.publishing, .queued, .queued])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.sending, .queued, .queued])
 
         runtime.releaseMessageActionGate()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
         // Nothing was dropped: every message that failed still holds its text and its own retry.
         // The old restore refilled the composer from the *first* failure and then discarded the rest
         // as "the composer is not empty".
         #expect(
-            state.selectedPendingOutgoingTextMessages.map(\.text)
+            state.selectedOutgoingMessages.map(\.text)
                 == ["first message", "second message", "third message"]
         )
-        #expect(state.selectedPendingOutgoingTextMessages.allSatisfy { $0.state == .failed })
-        #expect(state.lastError == "relay unreachable")
+        #expect(state.selectedOutgoingMessages.allSatisfy { $0.isFailed })
+        #expect(state.selectedOutgoingMessages.allSatisfy { $0.failureReason == "relay unreachable" })
     }
 
     @MainActor
-    @Test func pendingTextAndMediaRowsInterleaveInTheOrderTheyWereSent() async throws {
-        // The two pending lists wait on different things but share one stretch of transcript. Given
-        // a `ForEach` each, every text row would sort ahead of every media row — a photo sent before
-        // a sentence would appear after it.
+    @Test func pendingTextsAndPhotosStandInTheOrderTheyWereSent() async throws {
+        // They share one stretch of transcript, although a text does not wait for the photo before it.
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroup(messageGroup())
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
-        let draftKey = try #require(state.selectedComposerDraftKey)
+        let activeAccount = try #require(state.activeAccount)
+        await runtime.uploadReleaseGate.hold("photo.png")
+        let photo = PendingMediaAttachment(
+            fileName: "photo.png", mediaType: "image/png", data: Data("photo".utf8), dim: nil)
 
-        let start = Date()
-        func attachment(_ name: String) -> PendingMediaAttachment {
-            PendingMediaAttachment(
-                fileName: name,
-                mediaType: "text/plain",
-                data: Data(name.utf8),
-                dim: nil
-            )
+        for (text, attachments) in [("first", []), ("second", [photo]), ("third", []), ("fourth", [photo])] {
+            state.outgoingMessages.send(
+                PendingOutgoingMessage(text: text, attachments: attachments), to: "group", from: activeAccount,
+                client: runtime)
         }
 
-        state.pendingOutgoingTextMessagesByConversation[draftKey] = [
-            PendingOutgoingTextMessage(text: "first", createdAt: start),
-            PendingOutgoingTextMessage(text: "third", createdAt: start.addingTimeInterval(2)),
-        ]
-        state.pendingOutgoingMediaMessagesByConversation[draftKey] = [
-            PendingOutgoingMediaMessage(
-                attachments: [attachment("second.txt")],
-                caption: "second",
-                createdAt: start.addingTimeInterval(1)
-            ),
-            PendingOutgoingMediaMessage(
-                attachments: [attachment("fourth.txt")],
-                caption: "fourth",
-                createdAt: start.addingTimeInterval(3)
-            ),
-        ]
-
-        let rows = state.selectedPendingOutgoingMessageRows
-        let labels = rows.map { row in
-            switch row {
-            case .text(let message): message.text
-            case .media(let message): message.caption
-            }
-        }
-        #expect(labels == ["first", "second", "third", "fourth"])
+        #expect(await waitFor { runtime.publishedTexts.map(\.text) == ["first", "third"] })
+        #expect(state.selectedOutgoingMessages.map(\.text) == ["first", "second", "third", "fourth"])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.admitted, .sending, .admitted, .queued])
+        await runtime.uploadReleaseGate.release("photo.png")
+        await Self.settleOutgoingSends(state)
+        #expect(runtime.sentMediaAttachments.map(\.caption) == ["second", "fourth"])
     }
 
     @MainActor
@@ -6905,13 +6199,13 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.sendDraft()
 
         runtime.releaseMessageActionGate()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.publishedTexts.map(\.text) == ["first message", "second message"])
         // Durable admission is not projection. Both rows keep their distinct stable tokens until
         // the authoritative conversation snapshot returns them.
-        #expect(state.selectedPendingOutgoingTextMessages.count == 2)
-        #expect(Set(state.selectedPendingOutgoingTextMessages.map(\.clientToken)).count == 2)
+        #expect(state.selectedOutgoingMessages.count == 2)
+        #expect(Set(state.selectedOutgoingMessages.map(\.clientToken)).count == 2)
     }
 
     @MainActor
@@ -6932,7 +6226,7 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.sendDraft()
         await Self.waitUntil { runtime.didReachMessageActionGate }
 
-        let pending = try #require(state.selectedPendingOutgoingTextMessages.first)
+        let pending = try #require(state.selectedOutgoingMessages.first)
         var unrelated = timelineMessage(
             id: "old",
             direction: "outbound",
@@ -6949,7 +6243,7 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime,
             preparedSenderProfiles: [:]
         )
-        #expect(state.selectedPendingOutgoingTextMessages.map(\.clientToken) == [pending.clientToken])
+        #expect(state.selectedOutgoingMessages.map(\.clientToken) == [pending.clientToken])
 
         var projected = timelineMessage(
             id: "new",
@@ -6967,10 +6261,10 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime,
             preparedSenderProfiles: [:]
         )
-        #expect(state.selectedPendingOutgoingTextMessages.isEmpty)
+        #expect(state.selectedOutgoingMessages.isEmpty)
 
         runtime.releaseMessageActionGate()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
     }
 
     @MainActor
@@ -7003,24 +6297,23 @@ struct TimelineTests: WorkspaceTestSupport {
         // Composer free, message parked, upload still held — and nothing published yet.
         #expect(state.pendingMediaAttachments.isEmpty)
         #expect(state.draftText.isEmpty)
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.uploading])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.sending])
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
 
         // The next message does not have to wait behind it.
         state.draftText = "And this"
         #expect(state.canSend)
         await state.sendDraft()
-        await Self.settleOutgoingTextSends(state)
-        #expect(runtime.sendTextCallCount == 1)
+        #expect(await waitFor { runtime.publishedTexts.map(\.text) == ["And this"] })
 
         // Releasing the upload lets the parked message finish on its own, carrying its caption.
         await runtime.uploadReleaseGate.release("slow.txt")
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.uploadMediaCallCount == 1)
         #expect(runtime.sentMediaAttachments.last?.fileNames == ["slow.txt"])
         #expect(runtime.sentMediaAttachments.last?.caption == "Look at this")
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.admitted, .admitted])
     }
 
     @MainActor
@@ -7049,11 +6342,11 @@ struct TimelineTests: WorkspaceTestSupport {
             // Send empties the composer, so the next iteration starts from a clean strip.
             #expect(state.pendingMediaAttachments.isEmpty)
         }
-        #expect(state.selectedPendingOutgoingMediaMessages.count == 2)
+        #expect(state.selectedOutgoingMessages.count == 2)
 
         await runtime.uploadReleaseGate.release("second.txt")
         await runtime.uploadReleaseGate.release("first.txt")
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sentMediaAttachments.map(\.fileNames) == [["first.txt"], ["second.txt"]])
     }
@@ -7139,7 +6432,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.pendingMediaAttachments.map(\.fileName) == ["staged.txt"])
 
         runtime.releaseMessageActionGate()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         // The publish carried only what Send snapshotted, and the late arrival is still staged.
         #expect(runtime.sentMediaAttachments.last?.fileNames == ["sent.txt"])
@@ -7182,10 +6475,10 @@ struct TimelineTests: WorkspaceTestSupport {
         state.draftText = "Second draft"
 
         runtime.releaseMessageActionGate()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.failed])
-        #expect(state.selectedPendingOutgoingMediaMessages.first?.attachments == [sent])
+        #expect(state.selectedOutgoingMessages.map(\.isFailed) == [true])
+        #expect(state.selectedOutgoingMessages.first?.attachments == [sent])
         #expect(state.pendingMediaAttachments.map(\.fileName) == ["staged.txt"])
         #expect(state.draftText == "Second draft")
     }
@@ -7229,7 +6522,7 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         state.draftText = "Project notes"
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
         let active = try #require(state.activeAccount)
         let reference = try #require(runtime.sentMediaAttachments.last?.attachments.first)
         // The projected message carries whichever reference was actually published, so the bubble
@@ -7244,7 +6537,7 @@ struct TimelineTests: WorkspaceTestSupport {
                         sender: account.accountIdHex,
                         plaintext: "Project notes",
                         recordedAt: 1_700_000_010,
-                        mediaJson: mediaJson(for: reference)
+                        media: [reference]
                     )
                 ],
                 hasMoreBefore: false,
@@ -7255,7 +6548,7 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime
         )
 
-        let message = try #require(state.messagesByChat["direct-group"]?.first)
+        let message = try #require(state.transcript.messages.first)
         let attachment = try #require(message.mediaAttachments.first)
 
         await state.loadMediaAttachment(attachment, for: message)
@@ -7544,7 +6837,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         // Release the gate and let the publish finish.
         runtime.releaseMessageActionGate()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sendTextCallCount == 1)
         #expect(runtime.sentText == SentText(groupIdHex: "direct-group", text: "only once"))
@@ -7688,7 +6981,7 @@ struct TimelineTests: WorkspaceTestSupport {
             isOutgoing: true
         )
 
-        #expect(MessageRowAction.all(for: pending, workspace: state).contains { $0.kind == .retry })
+        #expect(MessageRowAction.all(for: pending, workspace: state, retryDelivery: {}).contains { $0.kind == .retry })
 
         // Hold the convergence at the FFI gate: this is the window the bubble spends showing
         // "Retrying…" instead of its Retry/Delete row, and it is the only feedback the click gets.
@@ -7700,7 +6993,8 @@ struct TimelineTests: WorkspaceTestSupport {
 
         // The context menu and hover overflow drop Retry for that window too, rather than offering
         // a click `retryDelivery` would refuse.
-        #expect(!MessageRowAction.all(for: pending, workspace: state).contains { $0.kind == .retry })
+        #expect(
+            !MessageRowAction.all(for: pending, workspace: state, retryDelivery: {}).contains { $0.kind == .retry })
 
         // Group-scoped, like the core call it wraps: a second failed row in the same chat is being
         // carried by this same retry and says so.
@@ -7727,7 +7021,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(runtime.retryGroupConvergenceCallCount == 1)
         // Retry comes back once the window closes — the in-flight scope was what withheld it, not
         // the row losing its claim to a retry.
-        #expect(MessageRowAction.all(for: pending, workspace: state).contains { $0.kind == .retry })
+        #expect(MessageRowAction.all(for: pending, workspace: state, retryDelivery: {}).contains { $0.kind == .retry })
     }
 
     @MainActor
@@ -7792,7 +7086,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         // Release the gate and let the send finish while chat B is selected.
         runtime.releaseMessageActionGate()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
         // Chat A carried a reply context, so the send routed through replyToMessage.
         #expect(runtime.replyToMessageCallCount == 1)
@@ -7852,7 +7146,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         // Hold the first react in-flight at the FFI gate.
         runtime.messageActionGateEnabled = true
-        async let firstReact: Void = state.react(to: message, emoji: "👍")
+        async let firstReact = state.react(to: message, emoji: "👍")
         while !runtime.didReachMessageActionGate {
             await Task.yield()
         }
@@ -7866,7 +7160,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(runtime.reactToMessageCallCount == 2)
 
         runtime.releaseMessageActionGate()
-        await firstReact
+        _ = await firstReact
 
         #expect(runtime.reactToMessageCallCount == 2)
     }
@@ -7910,7 +7204,7 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.bootstrap()
 
         runtime.messageActionGateEnabled = true
-        async let firstDelete: Void = state.deleteForEveryone(message)
+        async let firstDelete = state.deleteForEveryone(message)
         while !runtime.didReachMessageActionGate {
             await Task.yield()
         }
@@ -7920,7 +7214,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(runtime.deleteMessageCallCount == 1)
 
         runtime.releaseMessageActionGate()
-        await firstDelete
+        _ = await firstDelete
 
         #expect(runtime.deleteMessageCallCount == 1)
     }
@@ -8006,7 +7300,7 @@ struct TimelineTests: WorkspaceTestSupport {
             .appendingPathComponent("whitenoise-hidden-message-tests-\(UUID().uuidString)", isDirectory: true)
         let hiddenMessageStore = HiddenMessageFileStore(directoryURL: directory)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let hiddenDefaultsKey = WorkspaceState.hiddenMessagesDefaultsKey
+        let hiddenDefaultsKey = AppPreferencesStore.Key.legacyHiddenMessages
         let state = WorkspaceState(hiddenMessageStore: hiddenMessageStore, clientFactory: { runtime })
         state.clearAllHiddenMessages()
         let message = MessageItem(
@@ -8051,7 +7345,7 @@ struct TimelineTests: WorkspaceTestSupport {
         let hiddenMessageStore = HiddenMessageFileStore(directoryURL: directory)
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        let hiddenDefaultsKey = WorkspaceState.hiddenMessagesDefaultsKey
+        let hiddenDefaultsKey = AppPreferencesStore.Key.legacyHiddenMessages
         let preferences = AppPreferencesStore.makeEphemeral()
         let scope = HiddenMessageScope(accountId: account.accountIdHex, groupIdHex: "group")
         preferences.defaults.set(
@@ -8093,7 +7387,10 @@ struct TimelineTests: WorkspaceTestSupport {
 
         let locale = Locale(identifier: "en")
         let host = HostedViewWindow(
-            Color.clear.messageDeletionConfirmation().environment(state).environment(\.locale, locale),
+            Color.clear.messageDeletionConfirmation(
+                in: ConversationViewModel(
+                    account: try #require(state.activeAccount), groupIdHex: chat.id, runtime: runtime)
+            ).environment(state).environment(\.locale, locale),
             size: CGSize(width: 520, height: 360))
         defer {
             state.messagePendingDeletion = nil
@@ -8113,7 +7410,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         let everyone = L10n.string("Delete for Everyone", locale: locale)
         let local = L10n.string("Delete From This Device", locale: locale)
-        #expect(state.canDeleteMessage(message))
+        #expect(state.messageDeletionCapability(message).canDelete)
         let delete = try #require(MessageRowAction.all(for: message, workspace: state).first { $0.kind == .delete })
         delete.run()
         let adminAnswer = try #require(state.messagePendingDeletion)
@@ -8512,16 +7809,10 @@ struct TimelineTests: WorkspaceTestSupport {
             id: "parent", senderName: "Alice", body: "The launch plan is ready.",
             sentAt: Date(timeIntervalSince1970: 1_700_000_000), isOutgoing: false, reactions: [ownReaction])
         await state.bootstrap()
-        state.lastError = nil
 
         runtime.unreactFromMessageError = MarmotKitError.ReactionNotFound
-        await state.removeReaction(ownReaction, from: message)
+        #expect(await state.removeReaction(ownReaction, from: message) == nil)
         #expect(runtime.unreactFromMessageCallCount == 1)
-        #expect(state.lastError == nil)
-
-        runtime.unreactFromMessageError = MarmotKitError.NoUsableRelay
-        await state.removeReaction(ownReaction, from: message)
-        #expect(state.lastError == UserFacingError.message(for: MarmotKitError.NoUsableRelay))
     }
 
     /// `unreactFromMessage` retracts every reaction the viewer holds on the target, so holding two
@@ -8634,12 +7925,14 @@ struct TimelineTests: WorkspaceTestSupport {
             of: MessageItem(
                 id: "message",
                 senderName: "Alice",
-                body: "Copy this",
+                body: "Copy this, @npub1bob",
+                mentionNames: ["npub1bob": "Bob"],
                 sentAt: Date(timeIntervalSince1970: 1_700_000_000),
                 isOutgoing: false
             ))
 
-        #expect(copiedText == "Copy this")
+        // As the bubble shows it, not the key that was sent.
+        #expect(copiedText == "Copy this, @Bob")
         // Decrypted message bodies are private content and must be marked concealed so
         // clipboard managers / Universal Clipboard treat them as transient.
         #expect(copiedConcealed)
@@ -9026,7 +8319,7 @@ struct TimelineTests: WorkspaceTestSupport {
                 scratchDirectory: files.scratch
             )
         }
-        #expect(await waitForSemaphore(firstPageEntered, timeout: .now() + 2) == .success)
+        #expect(await waitForSemaphore(firstPageEntered) == .success)
 
         exportTask.cancel()
         releaseFirstPage.signal()
@@ -9549,7 +8842,7 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.clearSyncCallThreadRecords()
 
         await state.sendDraft()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sentText?.text == "send once")
         #expect(state.draftText.isEmpty)
@@ -9659,7 +8952,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(await microphoneGate.waitUntilRequested())
         #expect(state.isPreparingVoiceRecording)
 
-        state.showSettings(.profile)
+        state.showNewChat()
         state.selectChat(chat)
 
         microphoneGate.grantAccess()
@@ -9673,7 +8966,7 @@ struct TimelineTests: WorkspaceTestSupport {
         // A denial that lands after the user left the chat has no composer to be said over.
         let deniedTask = Task { await state.startVoiceRecording() }
         #expect(await microphoneGate.waitUntilRequested())
-        state.showSettings(.profile)
+        state.showNewChat()
         microphoneGate.denyAccess()
         #expect(await deniedTask.value == nil)
     }
@@ -9694,7 +8987,7 @@ struct TimelineTests: WorkspaceTestSupport {
         let chat = try #require(state.activeChats.first(where: { $0.id == "group" }))
         state.selectChat(chat)
 
-        let deniedTask = Task { await state.toggleVoiceRecording() }
+        let deniedTask = Task { await state.startVoiceRecording() }
         #expect(await microphoneGate.waitUntilRequested())
         microphoneGate.denyAccess()
 
@@ -9767,24 +9060,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.voiceRecordingHistory.count == Int(1 / interval))
 
         state.resetVoiceRecording(deleteFile: false)
-    }
-
-    @MainActor
-    @Test func showSettingsStopsInProgressVoiceRecording() throws {
-        // #311: navigating to Settings removes the composer (its Stop/Cancel buttons) from the
-        // hierarchy; it must also stop the recorder so the mic is not left hot with no control.
-        let state = WorkspaceState.preview()
-        let url = try armInProgressVoiceRecording(on: state)
-
-        state.showSettings(.profile)
-
-        #expect(!state.isRecordingVoiceMessage)
-        #expect(state.voiceRecorder == nil)
-        #expect(state.voiceRecordingURL == nil)
-        #expect(state.voiceRecordingMeterTask == nil)
-        #expect(state.voiceRecordingSamples.isEmpty)
-        #expect(state.voiceRecordingDurationSeconds == 0)
-        #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
     @MainActor
@@ -9933,13 +9208,17 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func removeSelectedChatStopsInProgressVoiceRecordingBeforeAutoReselection() async throws {
-        // #362: subscription deltas can remove the selected chat and auto-select a different
+    @Test func aSelectedChatGoneFromTheListStopsInProgressVoiceRecordingBeforeAutoReselection() async throws {
+        // #362: a new chat list can come without the selected chat and auto-select a different
         // conversation. That implicit navigation must tear down active conversation resources
         // before the composer belongs to the new chat, or finishing would file chat A's audio
         // under chat B and transcript export pagination would continue after leaving chat A.
-        let state = WorkspaceState.preview()
-        let account = AccountItem.samples[0]
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        var other = messageGroup()
+        other.groupIdHex = "other-group"
+        runtime.installGroups([messageGroup(), other])
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
         let removedChatId = try #require(state.selectedChat?.id)
         let url = try armInProgressVoiceRecording(on: state)
         let transcriptExportTask = Task {
@@ -9950,7 +9229,8 @@ struct TimelineTests: WorkspaceTestSupport {
         state.groupTranscriptExportTask = transcriptExportTask
         defer { transcriptExportTask.cancel() }
 
-        state.removeChat(groupIdHex: removedChatId, account: account)
+        runtime.installGroups([messageGroup(), other].filter { $0.groupIdHex != removedChatId })
+        await state.reloadChats(forceFreshSnapshot: true)
 
         #expect(state.selection != .chat(removedChatId))
         #expect(state.selectedChat != nil)
@@ -9963,18 +9243,18 @@ struct TimelineTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func removingLastSelectedChatClearsSelection() async throws {
-        // Incremental `removeChat` with no replacement chat must clear selection and prune cache.
+        // A new chat list without the selected chat, and with no other to show, clears the selection.
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroup(messageGroup())
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
-        let activeAccount = try #require(state.activeAccount)
         let chat = try #require(state.activeChats.first)
         #expect(state.selection == .chat(chat.id))
 
-        state.removeChat(groupIdHex: chat.id, account: activeAccount)
+        runtime.installGroups([])
+        await state.reloadChats(forceFreshSnapshot: true)
 
         #expect(state.activeChats.isEmpty)
         #expect(state.selectedChat == nil)
@@ -9983,7 +9263,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func archivingLastSelectedChatClearsSelection() async throws {
-        // Incremental archive delta (`moveChatToArchived`) with no replacement chat clears selection.
+        // The open chat moves to the archive and there is no other to show, which clears the selection.
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroup(messageGroup())
@@ -9994,35 +9274,37 @@ struct TimelineTests: WorkspaceTestSupport {
         let chat = try #require(state.activeChats.first)
         #expect(state.selection == .chat(chat.id))
 
-        await state.applyChatRow(
-            ChatListRowFfi(
-                groupIdHex: chat.id,
-                archived: true,
-                pendingConfirmation: false,
-                title: "Test Group",
-                groupName: "Test Group",
-                avatarUrl: nil,
-                avatar: nil,
-                lastMessage: ChatListMessagePreviewFfi(
-                    messageIdHex: "preview",
-                    sender: account.accountIdHex,
-                    senderDisplayName: nil,
-                    plaintext: "Only chat message",
-                    contentTokens: emptyMarkdownDocument(),
-                    kind: 9,
-                    timelineAt: 1_700_000_000,
-                    deleted: false
-                ),
-                unreadCount: 0,
-                hasUnread: false,
-                unreadMentionCount: 0,
-                unreadMention: false,
-                firstUnreadMessageIdHex: nil,
-                lastReadMessageIdHex: nil,
-                lastReadTimelineAt: nil,
-                updatedAt: 1_700_000_000,
-                selfMembership: .member
-            ),
+        await state.applyChatRows(
+            [
+                ChatListRowFfi(
+                    groupIdHex: chat.id,
+                    archived: true,
+                    pendingConfirmation: false,
+                    title: "Test Group",
+                    groupName: "Test Group",
+                    avatarUrl: nil,
+                    avatar: nil,
+                    lastMessage: ChatListMessagePreviewFfi(
+                        messageIdHex: "preview",
+                        sender: account.accountIdHex,
+                        senderDisplayName: nil,
+                        plaintext: "Only chat message",
+                        contentTokens: emptyMarkdownDocument(),
+                        kind: 9,
+                        timelineAt: 1_700_000_000,
+                        deleted: false
+                    ),
+                    unreadCount: 0,
+                    hasUnread: false,
+                    unreadMentionCount: 0,
+                    unreadMention: false,
+                    firstUnreadMessageIdHex: nil,
+                    lastReadMessageIdHex: nil,
+                    lastReadTimelineAt: nil,
+                    updatedAt: 1_700_000_000,
+                    selfMembership: .member
+                )
+            ],
             account: activeAccount
         )
 
@@ -10065,7 +9347,7 @@ struct TimelineTests: WorkspaceTestSupport {
             hasMoreAfter: false
         )
         let senderProfiles = [
-            aliceId: ChatPeerProfile(accountIdHex: aliceId, displayName: "Alice", pictureURL: nil)
+            aliceId: ChatPeerProfile(accountIdHex: aliceId, publishedName: "Alice", pictureURL: nil)
         ]
 
         // Order 1: draft restores first, then conversation window arrives.
@@ -10129,6 +9411,43 @@ struct TimelineTests: WorkspaceTestSupport {
                 ))
     }
 
+    /// One text forwarded to two chats in the same second has the same message id in both. A draft
+    /// that finishes loading after the user moved to the other chat keeps waiting for its own.
+    @MainActor
+    @Test func aRestoredReplyIsNotQuotedFromAnotherChat() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        var other = messageGroup()
+        other.groupIdHex = "other"
+        runtime.installGroup(other)
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+        state.composerDraftRestores.removeAll()
+        runtime.installMessageDraft(
+            MessageDraftFfi(
+                groupIdHex: "group", content: "", replyToMessageIdHex: "forwarded", mediaAttachments: [],
+                createdAtMs: 1, updatedAtMs: 1),
+            accountRef: account.label)
+
+        state.selection = .chat("other")
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "forwarded", groupIdHex: "other", sender: "alice", plaintext: "Edited here",
+                        recordedAt: 1)
+                ], hasMoreBefore: false, hasMoreAfter: false),
+            groupIdHex: "other", account: activeAccount, client: runtime, marksLatestRowRead: false)
+        #expect(state.transcript.lookup["forwarded"] != nil)
+        await state.restoreComposerDraftIfNeeded(accountId: activeAccount.id, groupIdHex: "group")
+
+        state.selection = .chat("group")
+        #expect(state.replyDraftContext?.targetMessageId == "forwarded")
+        #expect(state.replyDraftContext?.senderName == L10n.string("Reply"))
+    }
+
     @MainActor
     @Test func resetToNewInstallStateStopsInProgressVoiceRecording() throws {
         // #311: the full local-data teardown must also release the recorder so a wipe cannot
@@ -10184,40 +9503,11 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func endedMembershipRowUpdateStopsInProgressVoiceRecording() async throws {
-        // A removal can land while the user is recording in that very chat. The
-        // membership-ended notice then replaces the composer (and its Stop/Cancel
-        // controls), so the chat-list row update must also tear down the recorder —
-        // the mic must never stay hot with no visible way to stop it (#311).
-        let state = WorkspaceState.preview()
-        let account = AccountItem.samples[0]
-        let selectedChatId = try #require(state.selectedChat?.id)
-        let url = try armInProgressVoiceRecording(on: state)
-
-        await state.applyChatRow(
-            chatListRow(
-                groupIdHex: selectedChatId,
-                title: "Marmot Design",
-                preview: "you were removed",
-                sender: "alice1234567890alice1234567890alice1234567890alice1234567890",
-                timelineAt: 1_700_000_000,
-                selfMembership: .removed
-            ),
-            account: account
-        )
-
-        #expect(state.selectedChat?.selfMembership == .removed)
-        #expect(!state.isRecordingVoiceMessage)
-        #expect(state.voiceRecordingMeterTask == nil)
-        #expect(!FileManager.default.fileExists(atPath: url.path))
-    }
-
-    @MainActor
     @Test func removedSelectedChatFullSnapshotStopsInProgressVoiceRecordingAndClearsPerChatState() async throws {
         // #507: a reconnect full snapshot can omit the selected chat entirely (not just flip
-        // membership). applyChatRows must run the same per-chat teardown and selected-chat
-        // transition as removeChat, or selection, recording, transcript export, and cached
-        // timeline state can linger after the conversation disappears.
+        // membership). applyChatRows must tear the chat down and move the selection on, or
+        // selection, recording, transcript export, and cached timeline state can linger after
+        // the conversation disappears.
         let state = WorkspaceState.preview()
         let account = AccountItem.samples[0]
         let removedChatId = try #require(state.selectedChat?.id)
@@ -10231,16 +9521,7 @@ struct TimelineTests: WorkspaceTestSupport {
         state.groupTranscriptExportTask = transcriptExportTask
         defer { transcriptExportTask.cancel() }
 
-        state.cachedMessageChatIds.insert(removedChatId)
-        let removedTimelineStore = try #require(state.messageTimelineStores[removedChatId])
-        #expect(!removedTimelineStore.messages.isEmpty)
-        state.timelinePagingByChat[removedChatId] = TimelinePagingState(
-            hasMoreBefore: true,
-            hasMoreAfter: false,
-            isLoadingBefore: false,
-            isLoadingAfter: false
-        )
-        state.timelineInitialLoadGroupId = removedChatId
+        #expect(!state.transcript.messages.isEmpty)
         let marker = ReadMarker(sentAt: Date(), messageId: "m-removed")
         state.lastMarkedReadMarkers[removedChatId] = marker
         state.lastConfirmedReadMarkers[removedChatId] = marker
@@ -10272,19 +9553,17 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(!FileManager.default.fileExists(atPath: url.path))
         #expect(transcriptExportTask.isCancelled)
         await transcriptExportTask.value
-        #expect(!state.cachedMessageChatIds.contains(removedChatId))
-        #expect(state.messageTimelineStores[removedChatId] == nil)
-        #expect(removedTimelineStore.messages.isEmpty)
-        #expect(state.timelinePagingByChat[removedChatId] == nil)
-        #expect(state.timelineInitialLoadGroupId != removedChatId)
+        #expect(state.transcript.messages.isEmpty)
         #expect(state.lastMarkedReadMarkers[removedChatId] == nil)
         #expect(state.lastConfirmedReadMarkers[removedChatId] == nil)
     }
 
     @MainActor
-    @Test func endedMembershipBulkRowsUpdateStopsInProgressVoiceRecording() async throws {
-        // Sibling of the single-row test above for the bulk snapshot/reconnect path
-        // (`applyChatRows`), which also carries membership flips (#311).
+    @Test func endedMembershipStopsInProgressVoiceRecording() async throws {
+        // A removal can land while the user is recording in that very chat. The
+        // membership-ended notice then replaces the composer (and its Stop/Cancel
+        // controls), so the chat list that brings it must also tear down the recorder:
+        // the mic must never stay hot with no visible way to stop it (#311).
         let state = WorkspaceState.preview()
         let account = AccountItem.samples[0]
         let selectedChatId = try #require(state.selectedChat?.id)
@@ -10320,15 +9599,17 @@ struct TimelineTests: WorkspaceTestSupport {
         let selectedChatId = try #require(state.selectedChat?.id)
         let url = try armInProgressVoiceRecording(on: state)
 
-        await state.applyChatRow(
-            chatListRow(
-                groupIdHex: selectedChatId,
-                title: "Marmot Design",
-                preview: "ending",
-                sender: "alice1234567890alice1234567890alice1234567890alice1234567890",
-                timelineAt: 1_700_000_000,
-                disbanding: true
-            ),
+        await state.applyChatRows(
+            [
+                chatListRow(
+                    groupIdHex: selectedChatId,
+                    title: "Marmot Design",
+                    preview: "ending",
+                    sender: "alice1234567890alice1234567890alice1234567890alice1234567890",
+                    timelineAt: 1_700_000_000,
+                    disbanding: true
+                )
+            ],
             account: account
         )
 
@@ -10377,14 +9658,16 @@ struct TimelineTests: WorkspaceTestSupport {
         let selectedChatId = try #require(state.selectedChat?.id)
         _ = try armInProgressVoiceRecording(on: state)
 
-        await state.applyChatRow(
-            chatListRow(
-                groupIdHex: selectedChatId,
-                title: "Marmot Design",
-                preview: "still here",
-                sender: "alice1234567890alice1234567890alice1234567890alice1234567890",
-                timelineAt: 1_700_000_000
-            ),
+        await state.applyChatRows(
+            [
+                chatListRow(
+                    groupIdHex: selectedChatId,
+                    title: "Marmot Design",
+                    preview: "still here",
+                    sender: "alice1234567890alice1234567890alice1234567890alice1234567890",
+                    timelineAt: 1_700_000_000
+                )
+            ],
             account: account
         )
 
@@ -10450,7 +9733,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.draftTextByConversation[draftKey] == "see you at 6")
         #expect(state.selection == nil)
         #expect(state.selectedChat == nil)
-        #expect(!state.cachedMessageChatIds.contains(chatId))
     }
 
     @MainActor
@@ -10482,12 +9764,12 @@ struct TimelineTests: WorkspaceTestSupport {
         let state = WorkspaceState(
             accounts: [account],
             chatsByAccount: [account.id: [source, target]],
-            messagesByChat: [source.id: messages],
             clientFactory: { runtime }
         )
         state.client = runtime
         state.activeAccountId = account.id
         state.selection = .chat(source.id)
+        state.transcript.replace(with: messages)
         state.startForwarding(messages)
         let model = try #require(MessageForwardViewModel.live(workspace: state))
 
@@ -10520,12 +9802,12 @@ struct TimelineTests: WorkspaceTestSupport {
         let state = WorkspaceState(
             accounts: [account],
             chatsByAccount: [account.id: [source, target]],
-            messagesByChat: [source.id: [message]],
             clientFactory: { runtime }
         )
         state.client = runtime
         state.activeAccountId = account.id
         state.selection = .chat(source.id)
+        state.transcript.replace(with: [message])
         state.startForwarding([message])
         let model = try #require(MessageForwardViewModel.live(workspace: state))
 
@@ -10716,49 +9998,7 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func timelineStoreReordersExistingMessageWhenSortKeyChanges() {
-        let store = MessageTimelineStore()
-        let first = MessageItem(
-            id: "m1",
-            senderName: "Alice",
-            body: "First",
-            sentAt: Date(timeIntervalSince1970: 100),
-            timelineAt: 100,
-            isOutgoing: false
-        )
-        let second = MessageItem(
-            id: "m2",
-            senderName: "Bob",
-            body: "Second",
-            sentAt: Date(timeIntervalSince1970: 200),
-            timelineAt: 200,
-            isOutgoing: false
-        )
-        store.replace(with: [first, second])
-        #expect(store.messageIDs == ["m1", "m2"])
-
-        let movedFirst = MessageItem(
-            id: "m1",
-            senderName: "Alice",
-            body: "First (re-ordered)",
-            sentAt: Date(timeIntervalSince1970: 300),
-            timelineAt: 300,
-            isOutgoing: false
-        )
-        let result = store.applyProjection(
-            upserts: [movedFirst],
-            removals: [],
-            editMutations: [],
-            anchoredToNewest: true,
-            windowLimit: 50
-        )
-        #expect(result.didChange)
-        #expect(store.messageIDs == ["m2", "m1"])
-        #expect(store.lookup["m1"]?.body == "First (re-ordered)")
-    }
-
-    @MainActor
-    @Test func refreshTimelineDisplayItemsUpdatesDayDividerForNewReferenceDateAndLocale() throws {
+    @Test func refreshingTheTranscriptUpdatesDayDividerForNewReferenceDateAndLocale() throws {
         // 2023-11-14 22:13:20 UTC — a date whose formatted month name differs between English and French.
         let baseDate = Date(timeIntervalSince1970: 1_700_000_000)
         let nextWeek = baseDate.addingTimeInterval(7 * 86_400)
@@ -10770,27 +10010,20 @@ struct TimelineTests: WorkspaceTestSupport {
             timelineAt: UInt64(baseDate.timeIntervalSince1970),
             isOutgoing: false
         )
-        let account = AccountItem.samples[0]
-        let chat = ChatItem.samples[0]
-        let state = WorkspaceState(
-            accounts: [account],
-            chatsByAccount: [account.id: [chat]],
-            messagesByChat: [chat.id: [message]]
-        )
-        state.activeAccountId = account.id
-        state.selection = .chat(chat.id)
+        let transcript = MessageTimelineStore()
+        transcript.replace(with: [message])
 
         // Same-day reference date renders a relative "Today" label; advancing referenceDate replaces it.
-        state.refreshTimelineDisplayItems(referenceDate: baseDate, locale: Locale(identifier: "en_US"))
-        let sameDayLabel = try #require(state.selectedTimelineDisplayItems.first?.dayLabel)
+        transcript.refreshDisplayItems(referenceDate: baseDate, locale: Locale(identifier: "en_US"))
+        let sameDayLabel = try #require(transcript.displayItems.first?.dayLabel)
 
-        state.refreshTimelineDisplayItems(referenceDate: nextWeek, locale: Locale(identifier: "en_US"))
-        let englishDateLabel = try #require(state.selectedTimelineDisplayItems.first?.dayLabel)
+        transcript.refreshDisplayItems(referenceDate: nextWeek, locale: Locale(identifier: "en_US"))
+        let englishDateLabel = try #require(transcript.displayItems.first?.dayLabel)
         #expect(englishDateLabel != sameDayLabel)
 
         // Keeping referenceDate fixed while switching only the locale re-formats the day divider.
-        state.refreshTimelineDisplayItems(referenceDate: nextWeek, locale: Locale(identifier: "fr_FR"))
-        let frenchDateLabel = try #require(state.selectedTimelineDisplayItems.first?.dayLabel)
+        transcript.refreshDisplayItems(referenceDate: nextWeek, locale: Locale(identifier: "fr_FR"))
+        let frenchDateLabel = try #require(transcript.displayItems.first?.dayLabel)
         #expect(frenchDateLabel != englishDateLabel)
         #expect(
             frenchDateLabel
@@ -10804,15 +10037,7 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func selectedTimelineContainsMessageTracksMaterializedStoreMembership() throws {
-        let state = WorkspaceState.preview()
-        let firstMessage = try #require(state.selectedMessages.first)
-        #expect(state.selectedTimelineContainsMessage(firstMessage.id))
-        #expect(!state.selectedTimelineContainsMessage("does-not-exist"))
-    }
-
-    @MainActor
-    @Test func sweepExpiredRetentionClearsUnselectedPrunedTimelinePreservesSelectedAndPurgesMediaCache() async throws {
+    @Test func sweepExpiredRetentionKeepsTheOpenTranscriptAndPurgesMediaCache() async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         var selectedGroup = messageGroup()
@@ -10836,17 +10061,7 @@ struct TimelineTests: WorkspaceTestSupport {
             timelineAt: 100,
             isOutgoing: false
         )
-        let prunedUnselected = MessageItem(
-            id: "pruned-unselected",
-            groupIdHex: "other-group",
-            senderName: "Alice",
-            body: "Secret photo",
-            sentAt: Date(timeIntervalSince1970: 100),
-            timelineAt: 100,
-            isOutgoing: false
-        )
-        state.ensureMessageTimelineStore(for: "group").replace(with: [survivingSelected])
-        state.ensureMessageTimelineStore(for: "other-group").replace(with: [prunedUnselected])
+        state.transcript.replace(with: [survivingSelected])
 
         let plaintext = Data("decrypted-bytes".utf8)
         let key = MessageMediaDiskCacheKey(
@@ -10877,7 +10092,7 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         #expect(await cache.cachedDownload(for: key)?.data == plaintext)
 
-        runtime.retentionSweepReport = RetentionSweepReportFfi(
+        runtime.retentionSweepReports[account.label] = RetentionSweepReportFfi(
             groups: [
                 RetentionSweepGroupOutcomeFfi(
                     groupIdHex: "group",
@@ -10898,63 +10113,11 @@ struct TimelineTests: WorkspaceTestSupport {
             ]
         )
 
-        await state.sweepExpiredRetentionBestEffort()
+        _ = await state.sweepExpiredRetention(of: activeAccount)
 
-        // Unselected pruned chat is cleared; the currently open chat's store is left to its live
-        // conversation projection so post-sweep surviving rows are never blanked.
-        #expect(state.messageTimelineStores["other-group"]?.messages.isEmpty == true)
-        #expect(state.selectedMessages.map(\.id) == ["surviving-selected"])
+        // The open chat's transcript is left to its live conversation projection, so post-sweep
+        // surviving rows are never blanked.
+        #expect(state.transcript.messages.map(\.id) == ["surviving-selected"])
         #expect(await cache.cachedDownload(for: key) == nil)
-    }
-
-    @MainActor
-    @Test func replaceInvalidatesMediaForInWindowOutOfOrderArrivalButNotOlderPagedHistory() {
-        let store = MessageTimelineStore()
-        let oldest = MessageItem(
-            id: "m-100",
-            senderName: "Alice",
-            body: "Oldest in window",
-            sentAt: Date(timeIntervalSince1970: 100),
-            timelineAt: 100,
-            isOutgoing: false
-        )
-        let newest = MessageItem(
-            id: "m-300",
-            senderName: "Alice",
-            body: "Newest in window",
-            sentAt: Date(timeIntervalSince1970: 300),
-            timelineAt: 300,
-            isOutgoing: false
-        )
-        store.replace(with: [oldest, newest])
-
-        let mediaAttachment = MessageMediaAttachment(
-            id: "att-1",
-            reference: mediaAttachmentReference(mediaType: "image/png", fileName: "photo.png")
-        )
-
-        // Older media paged into view strictly below the prior floor (100) must not invalidate (#631).
-        let pagedOlderMedia = MessageItem(
-            id: "m-050",
-            senderName: "Alice",
-            body: "",
-            sentAt: Date(timeIntervalSince1970: 50),
-            timelineAt: 50,
-            isOutgoing: false,
-            mediaAttachments: [mediaAttachment]
-        )
-        #expect(!store.replace(with: [pagedOlderMedia, oldest, newest]))
-
-        // Out-of-order media arriving *within* the current window (between 50 and 300) must invalidate.
-        let inWindowArrival = MessageItem(
-            id: "m-200",
-            senderName: "Alice",
-            body: "",
-            sentAt: Date(timeIntervalSince1970: 200),
-            timelineAt: 200,
-            isOutgoing: false,
-            mediaAttachments: [mediaAttachment]
-        )
-        #expect(store.replace(with: [pagedOlderMedia, oldest, inWindowArrival, newest]))
     }
 }

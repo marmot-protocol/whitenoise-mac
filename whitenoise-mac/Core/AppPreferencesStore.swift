@@ -73,6 +73,7 @@ final class AppPreferencesStore {
     let dictation: DictationPreference
     let linkPreview: LinkPreviewPreference
     let doubleClickReaction: DoubleClickReactionPreference
+    let appLock: AppLockPreference
 
     var developerMode: Bool {
         didSet {
@@ -121,6 +122,7 @@ final class AppPreferencesStore {
         self.dictation = DictationPreference(defaults: defaults)
         self.linkPreview = LinkPreviewPreference(defaults: defaults, onDisable: onLinkPreviewsDisabled)
         self.doubleClickReaction = DoubleClickReactionPreference(defaults: defaults)
+        self.appLock = AppLockPreference(defaults: defaults)
         self.developerMode = defaults.bool(forKey: Key.developerMode)
         self.streamingDebugMode = defaults.bool(forKey: Key.streamingDebugMode)
         let storedAppearance = defaults.string(forKey: Key.appearancePreference)
@@ -205,6 +207,12 @@ final class AppPreferencesStore {
         }
     }
 
+    /// Drops what the ledgers in this domain hold about `account`, once it is gone from this Mac.
+    func forget(_ account: AccountItem) {
+        StickerDefaultPackLedger(defaults: defaults).clear(accountRef: account.accountRef)
+        DeviceLinkRequestLedger(defaults: defaults).clear(accountIdHex: account.accountIdHex)
+    }
+
     /// Resets per-feature preferences and ledgers owned by this domain, for Erase App Data.
     func resetFeaturePreferences() {
         remoteGIFLoading.reset()
@@ -214,5 +222,6 @@ final class AppPreferencesStore {
         DeviceLinkRequestLedger(defaults: defaults).reset()
         linkPreview.reset()
         doubleClickReaction.reset()
+        appLock.reset()
     }
 }

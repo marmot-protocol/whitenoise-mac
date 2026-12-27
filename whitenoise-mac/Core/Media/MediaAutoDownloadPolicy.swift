@@ -25,6 +25,9 @@ nonisolated struct MediaAutoDownloadPolicy: Hashable, Sendable {
     var automaticPermission = AttachmentAutomaticPermissionFfi(
         images: true, videos: true, audio: true, files: true
     )
+    /// True while macOS Lockdown Mode is active: nothing downloads or decodes automatically until
+    /// explicitly tapped/clicked (matching White Noise for iOS, #1313).
+    var isLockdownModeEnabled = false
 
     /// No restriction: what an accepted chat with no blocked members gets.
     static let unrestricted = MediaAutoDownloadPolicy()
@@ -40,6 +43,7 @@ nonisolated struct MediaAutoDownloadPolicy: Hashable, Sendable {
     }
 
     func allowsAutomaticDownload(senderAccountIdHex: String, isOutgoing: Bool) -> Bool {
+        if isLockdownModeEnabled { return false }
         if isPendingInvitation { return false }
         if isOutgoing { return true }
         return !mayBeBlocked(senderAccountIdHex)

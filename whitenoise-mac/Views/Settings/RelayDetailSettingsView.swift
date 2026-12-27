@@ -33,7 +33,7 @@ struct RelayDetailSettingsView: View {
 
     /// The roles that have no other relay, which is what disables both the toggle and Remove.
     private var lockedRoles: [RelayRole] {
-        model.settings.rolesDependingOnly(on: relay.url)
+        model.settings?.rolesDependingOnly(on: relay.url) ?? []
     }
 
     var body: some View {
@@ -180,7 +180,7 @@ struct RelayPublishStateLabel: View {
 }
 
 #Preview("Relay detail") {
-    let model = RelaySettingsViewModel(accountRef: "preview", runtime: nil)
+    let model = RelaySettingsViewModel.preview()
     if let first = model.endpoints.first {
         RelayDetailSettingsView(model: model, relay: first) {}
             .environment(WorkspaceState.preview())

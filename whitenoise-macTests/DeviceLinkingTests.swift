@@ -374,8 +374,7 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
     @Test func aRefusalIsShownInItsOwnWords() async {
         let runtime = makeRuntime()
         runtime.deviceLinking.snapshot = Self.snapshot(prompts: [Self.prompt("p1", .comparing(code: Self.code))])
-        runtime.deviceLinking.nextActionError = MarmotKitError.Runtime(
-            details: "device group refused: too_many_devices")
+        runtime.deviceLinking.nextActionError = MarmotKitError.Refused(code: "too_many_devices")
         let model = makeModel(runtime)
         await model.refreshAll()
         model.showPrompt("p1")
@@ -540,8 +539,7 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
             runtime.deviceLinking.snapshot = Self.snapshot(prompts: [
                 Self.prompt("p-prep-fail", .preparing, slotIdHex: nil)
             ])
-            runtime.deviceLinking.nextActionError = MarmotKitError.Runtime(
-                details: "device group refused: device_group_busy")
+            runtime.deviceLinking.nextActionError = MarmotKitError.Refused(code: "device_group_busy")
             let model = makeModel(runtime)
             await model.refreshAll()
             model.showPrompt("p-prep-fail")
@@ -1045,8 +1043,7 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
     /// failing the user's first try.
     @Test func startingWithoutAPublishedKeyPackagePublishesOneAndRetries() async {
         let runtime = makeRuntime()
-        runtime.deviceLinking.nextActionError = MarmotKitError.Runtime(
-            details: "device group refused: key_package_not_published")
+        runtime.deviceLinking.nextActionError = MarmotKitError.Refused(code: "key_package_not_published")
         let model = makeModel(runtime)
 
         await model.startLink()
@@ -1230,6 +1227,24 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         #expect(!model.snapshot.deviceGroupStalled)
     }
 
+    /// Check Now asks the relays. A check that fails has found nothing out, so the reason stands with
+    /// the list, where an empty one would otherwise still read as an all-clear.
+    @Test func aFailedSignInCheckIsReportedWithTheList() async {
+        let runtime = makeRuntime()
+        let model = makeModel(runtime)
+        await model.refreshAll()
+        #expect(model.signInsReadError == nil)
+
+        runtime.deviceLinking.error = FakeMarmotRuntimeError.unused
+        await model.checkSignIns()
+        #expect(model.signInsReadError != nil)
+        #expect(model.actionError == nil)
+
+        runtime.deviceLinking.error = nil
+        await model.checkSignIns()
+        #expect(model.signInsReadError == nil)
+    }
+
     @Test func answeringASignInReReadsTheList() async {
         let runtime = makeRuntime()
         let slot = String(repeating: "c", count: 64)
@@ -1260,7 +1275,7 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
     @Test func refusalsOutsideTheDeviceGroupFallBackToTheGeneralCopy() {
         let other = MarmotKitError.Runtime(details: "something else")
         #expect(DeviceLinkPresentation.errorMessage(for: other) == UserFacingError.message(for: other))
-        let unknown = MarmotKitError.Runtime(details: "device group refused: brand_new_reason")
+        let unknown = MarmotKitError.Refused(code: "brand_new_reason")
         #expect(
             DeviceLinkPresentation.errorMessage(for: unknown)
                 == DeviceLinkPresentation.refusalMessage("brand_new_reason"))
@@ -1435,12 +1450,8 @@ struct GroupAccountDevicesTests {
         runtime.groupChangeAdvisoryRefusals[groupIdHex] = .GroupCatchingUp(groupIdHex: groupIdHex)
 
         let enabling = Task { await model.enable() }
-        var prompt: GroupChangeAdvisoryPrompter.Prompt?
-        for _ in 0..<10_000 where prompt == nil {
-            prompt = prompter.prompt
-            await Task.yield()
-        }
-        let shown = try #require(prompt)
+        #expect(await waitFor { prompter.prompt != nil })
+        let shown = try #require(prompter.prompt)
         prompter.resolve(id: shown.id, approved: true)
 
         #expect(await enabling.value)
@@ -1454,12 +1465,8 @@ struct GroupAccountDevicesTests {
         runtime.groupChangeAdvisoryRefusals[groupIdHex] = .GroupCommitUndelivered(groupIdHex: groupIdHex)
 
         let enabling = Task { await model.enable() }
-        var prompt: GroupChangeAdvisoryPrompter.Prompt?
-        for _ in 0..<10_000 where prompt == nil {
-            prompt = prompter.prompt
-            await Task.yield()
-        }
-        prompter.resolve(id: try #require(prompt).id, approved: false)
+        #expect(await waitFor { prompter.prompt != nil })
+        prompter.resolve(id: try #require(prompter.prompt).id, approved: false)
 
         #expect(await enabling.value == false)
         #expect(model.error == nil)
@@ -2743,6 +2750,7 @@ struct NotificationIdentifierMatchingTests {
 
         let matched = MacLocalNotificationCenter.notificationIdentifiers(
             matchingAccountIdHexes: ["ABCDEF1234567890", "2222", "  "],
+            groupIdHexes: nil,
             in: delivered
         )
 
@@ -2757,6 +2765,7 @@ struct NotificationIdentifierMatchingTests {
 
         let matched = MacLocalNotificationCenter.notificationIdentifiers(
             matchingAccountIdHexes: ["abcdef"],
+            groupIdHexes: nil,
             in: delivered,
             includingIdentifiers: ["already-delivered", "just-posted", "", "just-posted"]
         )
@@ -3007,9 +3016,10 @@ struct ThisDeviceNameTests {
         #expect(model.isBusy(.device(slotIdHex: me.slotIdHex)))
         #expect(await model.rename(slotIdHex: me.slotIdHex, label: "Office Mac"))
         runtime.deviceLinking.renameGate.release()
-        await DeviceLinkingTests.waitUntil { runtime.deviceLinking.renames.count == 2 }
-        await DeviceLinkingTests.waitUntil { !model.isBusy(.device(slotIdHex: me.slotIdHex)) }
+        // The list is read again after the last name is written, when this Mac is no longer busy.
+        await model.waitForThisDeviceNameWrite()
 
+        #expect(!model.isBusy(.device(slotIdHex: me.slotIdHex)))
         #expect(runtime.deviceLinking.renames.map(\.label) == ["Studio Mac", "Office Mac"])
         #expect(model.thisDevice?.label == "Office Mac")
         #expect(model.actionError == nil)
@@ -3026,8 +3036,7 @@ struct ThisDeviceNameTests {
         let model = DeviceLinkingViewModel(
             accountRef: "a", accountIdHex: "a", runtime: runtime, nameRetries: 3, nameRetryDelay: .milliseconds(10))
         await model.refreshAll()
-        runtime.deviceLinking.renameError = MarmotKitError.Runtime(
-            details: DeviceLinkPresentation.refusalPrefix + "device_group_busy")
+        runtime.deviceLinking.renameError = MarmotKitError.Refused(code: "device_group_busy")
 
         model.saveThisDeviceName("Studio Mac")
         await DeviceLinkingTests.waitUntil { model.actionError != nil }

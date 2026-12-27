@@ -2,14 +2,6 @@ import Foundation
 import MarmotKit
 import Observation
 
-/// Key for `.task(id:)` hooks that refresh linked-device readiness whenever the open chat changes
-/// or its MLS epoch / member count advances (including when MDK's automatic activation commit lands).
-struct AccountDevicesLoadKey: Equatable {
-    let chatId: String
-    let epoch: UInt64?
-    let memberCount: UInt64?
-}
-
 /// One account holding back linked-devices activation in a group, with its display name resolved
 /// against the group roster (populated by MDK only for an active admin).
 nonisolated struct ResolvedAccountDevicesBlocker: Identifiable, Equatable, Sendable {

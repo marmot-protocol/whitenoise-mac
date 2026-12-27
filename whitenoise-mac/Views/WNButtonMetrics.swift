@@ -151,7 +151,8 @@ extension View {
     }
 
     /// Native prominent destructive push button (`.borderedProminent` tinted `statusError`) for
-    /// confirmed irreversible actions (C04). Use with `Button(role: .destructive)`.
+    /// confirmed irreversible actions (C04). Use with `Button(role: .destructive)`. Disabled, it
+    /// draws the neutral bezel with a dimmed label, as the primary tier does.
     func wnDestructiveButtonStyle() -> some View {
         modifier(WNDestructiveButtonChrome())
     }
@@ -192,7 +193,7 @@ private struct WNSecondaryButtonChrome: ViewModifier {
     }
 }
 
-/// The primary and secondary tiers, decided per button rather than per container.
+/// The push-button tiers, decided per button rather than per container.
 ///
 /// A style rather than a modifier because the tiers are often set on a container (a footer's row
 /// of actions, a sheet's button bar) while `.disabled` sits on one button inside it. Only a
@@ -201,6 +202,7 @@ private struct WNPushButtonStyle: PrimitiveButtonStyle {
     enum Tier {
         case primary
         case secondary
+        case destructive
     }
 
     let tier: Tier
@@ -210,13 +212,15 @@ private struct WNPushButtonStyle: PrimitiveButtonStyle {
     }
 }
 
-/// One push button of either tier.
+/// One push button of any tier.
 ///
-/// Enabled, each tier is the plain native style it always was. Disabled, both draw the neutral
+/// Enabled, each tier is the plain native style it always was. Disabled, all draw the neutral
 /// `.bordered` bezel with the disabled label colour: a disabled primary never keeps full ink
 /// (`.borderedProminent` greys a white Dark-appearance fill to a light capsule that out-contrasts
 /// an enabled secondary beside it), and the disabled label is dimmed but stays legible, which the
-/// native Dark disabled label is not.
+/// native disabled label is not (white on a washed-out red, for a destructive one). The colour goes
+/// on the label, inside the button: set outside it, the native style dims it a second time, down to
+/// about 1.2:1 in Light.
 ///
 /// In a window that is not key, an enabled primary also draws the neutral `.bordered` bezel with
 /// the primary label, the way Apple's default button stops being accent-filled in an inactive
@@ -230,7 +234,11 @@ private struct WNPushButtonBody: View {
     @Environment(\.appearsActive) private var appearsActive
 
     var body: some View {
-        if tier == .primary && isEnabled && appearsActive {
+        if tier == .destructive && isEnabled {
+            Button(configuration)
+                .tint(WNColor.statusError)
+                .buttonStyle(.borderedProminent)
+        } else if tier == .primary && isEnabled && appearsActive {
             Button(configuration)
                 .tint(WNColor.fillPrimary)
                 .buttonStyle(.borderedProminent)
@@ -239,15 +247,17 @@ private struct WNPushButtonBody: View {
             Button(configuration)
                 .buttonStyle(.bordered)
         } else {
-            Button(configuration)
-                .foregroundStyle(WNColor.fillContentDisabled)
-                .buttonStyle(.bordered)
+            Button(role: configuration.role, action: configuration.trigger) {
+                configuration.label.foregroundStyle(WNColor.fillContentDisabled)
+            }
+            .buttonStyle(.bordered)
         }
     }
 }
 
 /// Applies native destructive prominent chrome (`.borderedProminent` tinted `statusError`) so
-/// macOS owns hover, pressed, disabled greying, focus ring, and non-key dimming.
+/// macOS owns hover, pressed, focus ring, and non-key dimming. Disabled, it draws the neutral bezel
+/// the other tiers do (see `WNPushButtonBody`).
 private struct WNDestructiveButtonChrome: ViewModifier {
     @Environment(\.controlSize) private var controlSize
     @Environment(\.wnButtonShape) private var shape
@@ -255,8 +265,7 @@ private struct WNDestructiveButtonChrome: ViewModifier {
     func body(content: Content) -> some View {
         content
             .buttonBorderShape(WNButtonMetrics.borderShape(shape, for: controlSize))
-            .tint(WNColor.statusError)
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(WNPushButtonStyle(tier: .destructive))
     }
 }
 

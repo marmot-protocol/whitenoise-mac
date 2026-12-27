@@ -88,6 +88,7 @@
         ) async throws -> ConversationWindowSubscription {
             let callIndex = recordedStateLock.withLock {
                 _openConversationWindowCallCount += 1
+                _openedConversationWindowRows.append(initialRows)
                 return _openConversationWindowCallCount
             }
             openedConversationWindowModes[groupIdHex, default: []].append(mode)
@@ -135,7 +136,9 @@
             if let markTimelineMessageReadError {
                 throw markTimelineMessageReadError
             }
-            return groups.first(where: { $0.groupIdHex == groupIdHex }).map(chatListRow(for:))
+            // MDK reads the chat that has replaced this one, and answers with its row.
+            let currentId = reinitSuccessorIds[groupIdHex] ?? groupIdHex
+            return groups.first(where: { $0.groupIdHex == currentId }).map(chatListRow(for:))
         }
         func releaseMarkTimelineMessageReadGate() {
             markTimelineMessageReadGate.release()
@@ -178,6 +181,7 @@
         func selectedMessageDraft(accountRef: String, groupIdHex: String) throws -> SelectedMessageDraftFfi {
             recordSyncCall("selectedMessageDraft")
             if let error = selectedMessageDraftError { throw error }
+            let groupIdHex = reinitSuccessorIds[groupIdHex] ?? groupIdHex
             let selected = recordedStateLock.withLock { () -> SelectedMessageDraftFfi in
                 if let selected = _selectedDrafts[groupIdHex] { return selected }
                 let selected = SelectedMessageDraftFfi(
@@ -352,7 +356,9 @@
         /// The group a current revision selects. A revision a later write replaced is stale, as in
         /// MDK, so the caller has to reload. Call under `recordedStateLock`.
         private func currentDraftGroupLocked(for revision: MessageDraftRevisionFfi) throws -> String {
-            if let groupIdHex = _selectedDrafts.first(where: { $0.value.revision === revision })?.key {
+            if let groupIdHex = _selectedDrafts.first(where: { $0.value.revision === revision })?.key,
+                reinitSuccessorIds[groupIdHex] == nil
+            {
                 return groupIdHex
             }
             throw MarmotKitError.MessageDraftRevisionConflict
@@ -610,6 +616,7 @@
         }
         func localSendStatus(accountRef: String, groupIdHex: String, clientToken: String) throws -> LocalSendStatusFfi?
         {
+            recordSyncCall("localSendStatus")
             if let localSendStatusError { throw localSendStatusError }
             return localSendStatuses[clientToken] ?? localSendStatusFallback
         }
@@ -619,6 +626,7 @@
             reactToMessageCallCount += 1
             reactedMessage = SentReaction(groupIdHex: groupIdHex, targetMessageId: targetMessageId, emoji: emoji)
             await messageActionGate.passIfArmed()
+            if let messageActionError { throw messageActionError }
             return SendSummaryFfi(published: 1, messageIds: ["reaction"])
         }
         func unreactFromMessage(accountRef: String, groupIdHex: String, targetMessageId: String) async throws
@@ -724,6 +732,7 @@
             deleteMessageCallCount += 1
             deletedMessage = DeletedMessage(groupIdHex: groupIdHex, targetMessageId: targetMessageId)
             await messageActionGate.passIfArmed()
+            if let messageActionError { throw messageActionError }
             return SendSummaryFfi(published: 1, messageIds: ["delete"])
         }
         func editMessage(accountRef: String, groupIdHex: String, targetMessageId: String, content: String) async throws
@@ -732,6 +741,7 @@
             editMessageCallCount += 1
             editedMessage = EditedMessage(groupIdHex: groupIdHex, targetMessageId: targetMessageId, content: content)
             await messageActionGate.passIfArmed()
+            if let messageActionError { throw messageActionError }
             return SendSummaryFfi(published: 1, messageIds: ["edit"])
         }
         func releaseMessageActionGate() {

@@ -46,7 +46,7 @@ final class ProfileLinkRequestsMonitor {
         guard runtime.deviceGroupsEnabled else { return }
         observedRequestLedger = requestLedger
         observedNow = now
-        let subscription = runtime.subscribeEvents()
+        let events = runtime.events()
         let signedIn = Set(accounts().filter { !$0.signedOut }.map { $0.accountIdHex.lowercased() })
         pending = pending.filter { signedIn.contains($0.key) }
         for account in accounts() {
@@ -66,8 +66,7 @@ final class ProfileLinkRequestsMonitor {
                 )
             }
         }
-        while !Task.isCancelled {
-            guard let event = try? await runtime.nextEvent(subscription: subscription) else { return }
+        for await event in events {
             switch event {
             case .deviceLinkChanged(let accountIdHex, _):
                 let id = accountIdHex.lowercased()

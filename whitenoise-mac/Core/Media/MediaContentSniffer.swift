@@ -21,6 +21,31 @@ nonisolated enum MediaContentSniffer {
 
     enum ImageFormat: Equatable, Sendable {
         case jpeg, png, gif, webp, heif, avif
+
+        /// Explicit `kCGImageSourceTypeIdentifierHint` passed to ImageIO so it only consults the
+        /// parser matching the bytes' own signature rather than probing arbitrary decoders.
+        var typeIdentifierHint: String {
+            switch self {
+            case .jpeg: UTType.jpeg.identifier
+            case .png: UTType.png.identifier
+            case .gif: UTType.gif.identifier
+            case .webp: UTType.webP.identifier
+            case .heif: UTType.heic.identifier
+            case .avif: "public.avif"
+            }
+        }
+
+        /// The ImageIO type identifiers that agree with this sniffed signature family.
+        var allowedTypeIdentifiers: Set<String> {
+            switch self {
+            case .jpeg: [UTType.jpeg.identifier]
+            case .png: [UTType.png.identifier]
+            case .gif: [UTType.gif.identifier]
+            case .webp: [UTType.webP.identifier]
+            case .heif: [UTType.heic.identifier, UTType.heif.identifier]
+            case .avif: ["public.avif"]
+            }
+        }
     }
 
     enum AudioVisualFormat: Equatable, Sendable {
@@ -68,13 +93,31 @@ nonisolated enum MediaContentSniffer {
     }
 
     /// An image source for peer bytes, or nil unless both the signature and ImageIO's own
-    /// detection name an allowed format. Only then may a caller read properties or decode: a
-    /// format's header parser is as much attack surface as its pixel decoder.
+    /// detection agree on the same allowed format family. Passes `kCGImageSourceTypeIdentifierHint`
+    /// derived from the sniffed signature so ImageIO does not probe arbitrary format plugins.
     static func imageSource(for data: Data, options: CFDictionary? = nil) -> CGImageSource? {
-        guard imageFormat(of: data) != nil,
-            let source = CGImageSourceCreateWithData(data as CFData, options),
+        guard let format = imageFormat(of: data) else { return nil }
+        return hintedImageSource(for: data, format: format, options: options)
+    }
+
+    /// A GIF-only image source with an explicit GIF type hint and strict GIF type verification.
+    static func gifSource(for data: Data, options: CFDictionary? = nil) -> CGImageSource? {
+        guard imageFormat(of: data) == .gif else { return nil }
+        return hintedImageSource(for: data, format: .gif, options: options)
+    }
+
+    private static func hintedImageSource(
+        for data: Data,
+        format: ImageFormat,
+        options: CFDictionary?
+    ) -> CGImageSource? {
+        var mergedOptions = (options as? [CFString: Any]) ?? [:]
+        mergedOptions[kCGImageSourceTypeIdentifierHint] = format.typeIdentifierHint as CFString
+        guard
+            let source = CGImageSourceCreateWithData(data as CFData, mergedOptions as CFDictionary),
             let type = CGImageSourceGetType(source) as String?,
-            allowedImageTypeIdentifiers.contains(type)
+            allowedImageTypeIdentifiers.contains(type),
+            format.allowedTypeIdentifiers.contains(type)
         else { return nil }
         return source
     }

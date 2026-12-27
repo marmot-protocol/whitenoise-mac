@@ -60,6 +60,8 @@ final class AgentRequestLedger {
     /// Bumped when `observedSenders` changes, so rows that name who answered re-render.
     private(set) var observedRevision = 0
 
+    @ObservationIgnored let answerDrafts = AgentAnswerDrafts()
+
     @ObservationIgnored let accountRef: String
     @ObservationIgnored let accountIdHex: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
@@ -118,10 +120,9 @@ final class AgentRequestLedger {
     func start() {
         isStopped = false
         guard eventsTask == nil, let runtime else { return }
-        let subscription = runtime.subscribeEvents()
+        let events = runtime.events()
         eventsTask = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let event = try? await runtime.nextEvent(subscription: subscription) else { return }
+            for await event in events {
                 self?.observe(event)
             }
         }

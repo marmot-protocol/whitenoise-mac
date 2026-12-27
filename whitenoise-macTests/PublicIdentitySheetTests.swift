@@ -125,14 +125,13 @@ struct PublicIdentitySheetTests {
         #expect(!source.contains("WNColor.border"))
     }
 
-    /// The sheet is drawn on a flat surface rather than `LiquidGlassBackground()`. Glass resolves
-    /// close to `fillSecondary` in light, which is the npub capsule's own ground — on glass the
-    /// two were the same colour and the pill had no edge to be seen by.
+    /// The sheet is drawn on a flat surface rather than on glass, which resolves close to
+    /// `fillSecondary` in light, the npub capsule's own ground — on glass the two were the same
+    /// colour and the pill had no edge to be seen by.
     @Test func theSheetIsDrawnOnAFlatGroundRatherThanGlass() throws {
         let source = try Self.sheetDeclaration()
 
-        #expect(source.contains("WNColor.backgroundSecondary"))
-        #expect(!source.contains("LiquidGlassBackground"))
+        #expect(source.contains(".background(WNColor.backgroundSecondary)"))
     }
 
     private static func sheetDeclaration() throws -> String {

@@ -1,6 +1,8 @@
 import AppKit
 import CoreML
+import CryptoKit
 import SwiftUI
+import Synchronization
 import Vision
 
 @testable import whitenoise_mac
@@ -70,7 +72,7 @@ final class HostedViewWindow {
         var previous: (rows: Int, pixels: Int)?
         var unchanged = 0
         return await settleDrawing(timeout: timeout) { drawing in
-            let current = (rows: DrawnPixels.inkedRows(drawing), pixels: DrawnPixels.fixturePixels(in: drawing))
+            let current = DrawnPixels.inkedRowsAndFixturePixels(in: drawing)
             unchanged = previous.map { $0 == current } == true ? unchanged + 1 : 0
             previous = current
             return unchanged >= 4
@@ -166,6 +168,23 @@ final class HostedViewWindow {
         } else {
             window.sendEvent(down)
             window.sendEvent(up)
+        }
+    }
+
+    /// Moves the pointer onto `point`, in points from the window's top-left corner, for controls
+    /// that a view shows only under the pointer.
+    func hover(at point: CGPoint) {
+        guard let content = window.contentView else { return }
+        // SwiftUI answers only an event that names one of its tracking areas: by address, as AppKit does.
+        for area in content.trackingAreas {
+            guard
+                let entered = NSEvent.enterExitEvent(
+                    with: .mouseEntered, location: NSPoint(x: point.x, y: content.bounds.height - point.y),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                    trackingNumber: Int(bitPattern: Unmanaged.passUnretained(area).toOpaque()), userData: nil)
+            else { continue }
+            content.mouseEntered(with: entered)
         }
     }
 
@@ -298,6 +317,48 @@ enum DrawnPixels {
     static func inkedRows(_ rep: NSBitmapImageRep) -> Int {
         (0..<rep.pixelsHigh).count { isInked(rep, row: $0) }
     }
+
+    /// Computes both `inkedRows` and `fixturePixels` in a single pass over the bitmap buffer so
+    /// `steadyDrawing` does not scan the RGBA backing store twice per layout tick.
+    static func inkedRowsAndFixturePixels(in rep: NSBitmapImageRep) -> (rows: Int, pixels: Int) {
+        guard let data = rep.bitmapData, rep.samplesPerPixel == 4, !rep.isPlanar, rep.pixelsHigh > 0,
+            rep.pixelsWide > 0
+        else {
+            return (0, 0)
+        }
+        let width = rep.pixelsWide
+        let height = rep.pixelsHigh
+        let strideBytes = rep.bytesPerRow
+        let ground = Pixel(rep, x: min(1, width - 1), y: max(0, height - 2))
+        var rows = 0
+        var fixtureCount = 0
+
+        for y in 0..<height {
+            let rowBase = y * strideBytes
+            let sampleFixtures = (y & 1) == 0
+            var rowInked = false
+
+            if sampleFixtures {
+                for x in stride(from: 0, to: width, by: 2) {
+                    let offset = rowBase + x * 4
+                    let pixel = Pixel(
+                        red: data[offset], green: data[offset + 1], blue: data[offset + 2], alpha: data[offset + 3])
+                    if pixel.isFixture { fixtureCount += 1 }
+                }
+            }
+            for x in stride(from: 0, to: width, by: 3) {
+                let offset = rowBase + x * 4
+                let pixel = Pixel(
+                    red: data[offset], green: data[offset + 1], blue: data[offset + 2], alpha: data[offset + 3])
+                if pixel.isInk(on: ground) {
+                    rowInked = true
+                    break
+                }
+            }
+            if rowInked { rows += 1 }
+        }
+        return (rows, fixtureCount)
+    }
 }
 
 /// Text read back out of a `HostedViewWindow` snapshot. For copy that must be on screen, such as a
@@ -305,30 +366,26 @@ enum DrawnPixels {
 enum DrawnText {
     /// Whether `phrase` was drawn, ignoring case, spacing (Vision can join adjacent words), whether its
     /// apostrophes are typographic, and the narrow glyphs recognition confuses in small type.
+    ///
+    /// Runs Vision's `.fast` level first (~5x faster on CPU than `.accurate`) and falls back to
+    /// `.accurate` only on a miss, keeping full accuracy while avoiding `.accurate` on matches.
     static func contains(_ phrase: String, in rep: NSBitmapImageRep) -> Bool {
         let target = normalized(phrase)
-        return normalized(recognized(in: rep)).contains(target)
-            || normalized(recognized(in: rep, level: .fast)).contains(target)
+        return cachedNormalizedText(in: rep, level: .fast).contains(target)
+            || cachedNormalizedText(in: rep, level: .accurate).contains(target)
     }
 
     /// Every line Vision recognizes in reading order, top to bottom then left to right, joined by
     /// spaces. Vision's own result order is not reading order, so a phrase that wraps could
     /// otherwise come back with another line spliced into it.
     static func recognized(in rep: NSBitmapImageRep, level: VNRequestTextRecognitionLevel = .accurate) -> String {
-        // Vision's boxes are normalized with the origin at the bottom left; a row is the band of
-        // height one hundredth of the image its line's middle falls in.
-        let lines = observations(in: rep, level: level).sorted { lhs, rhs in
-            let lhsRow = Int((1 - lhs.boundingBox.midY) * 100)
-            let rhsRow = Int((1 - rhs.boundingBox.midY) * 100)
-            return lhsRow != rhsRow ? lhsRow < rhsRow : lhs.boundingBox.minX < rhs.boundingBox.minX
-        }
-        return lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+        entry(in: rep, level: level).joinedText
     }
 
     /// The center of a recognized line containing the word, in the window's top-left coordinate space.
     static func center(of word: String, in rep: NSBitmapImageRep) -> CGPoint? {
         let target = normalized(word)
-        for level in [VNRequestTextRecognitionLevel.accurate, .fast] {
+        for level in [VNRequestTextRecognitionLevel.fast, .accurate] {
             let hit = observations(in: rep, level: level).first { line in
                 line.topCandidates(1).first.map { normalized($0.string).contains(target) } == true
             }
@@ -344,7 +401,7 @@ enum DrawnText {
     /// Vision reports normalized rectangles with the origin at the image’s lower left.
     static func bounds(of label: String, in rep: NSBitmapImageRep) -> CGRect? {
         let target = normalized(label)
-        for level: VNRequestTextRecognitionLevel in [.accurate, .fast] {
+        for level: VNRequestTextRecognitionLevel in [.fast, .accurate] {
             if let observation = observations(in: rep, level: level).first(where: {
                 $0.topCandidates(1).first.map { normalized($0.string) == target } == true
             }) {
@@ -354,10 +411,65 @@ enum DrawnText {
         return nil
     }
 
+    /// What was read in the pictures seen so far. Tests look for several phrases in one drawing and wait
+    /// by drawing until something changes, so about half of all pictures come up again. Vision finds the
+    /// same text in one each time and takes as long as the first time.
+    private static let readings = Mutex<[Picture: Reading]>([:])
+
+    private struct Reading {
+        let observations: [VNRecognizedTextObservation]
+        let joinedText: String
+        let normalizedText: String
+    }
+
+    private struct Picture: Hashable {
+        let pixels: SHA256Digest
+        let width: Int
+        let level: VNRequestTextRecognitionLevel
+    }
+
+    private static func cachedNormalizedText(
+        in rep: NSBitmapImageRep, level: VNRequestTextRecognitionLevel
+    ) -> String {
+        entry(in: rep, level: level).normalizedText
+    }
+
+    private static func entry(
+        in rep: NSBitmapImageRep, level: VNRequestTextRecognitionLevel
+    ) -> Reading {
+        guard let bytes = rep.bitmapData else {
+            return Reading(observations: [], joinedText: "", normalizedText: "")
+        }
+        let pixels = UnsafeRawBufferPointer(start: bytes, count: rep.bytesPerRow * rep.pixelsHigh)
+        let picture = Picture(pixels: SHA256.hash(data: pixels), width: rep.pixelsWide, level: level)
+        if let known = readings.withLock({ $0[picture] }) { return known }
+        // A pass that failed is not remembered: the next look tries again.
+        guard let found = read(rep, level: level) else {
+            return Reading(observations: [], joinedText: "", normalizedText: "")
+        }
+        // Vision's boxes are normalized with the origin at the bottom left; a row is the band of
+        // height one hundredth of the image its line's middle falls in.
+        let lines = found.sorted { lhs, rhs in
+            let lhsRow = Int((1 - lhs.boundingBox.midY) * 100)
+            let rhsRow = Int((1 - rhs.boundingBox.midY) * 100)
+            return lhsRow != rhsRow ? lhsRow < rhsRow : lhs.boundingBox.minX < rhs.boundingBox.minX
+        }
+        let joined = lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+        let reading = Reading(observations: found, joinedText: joined, normalizedText: normalized(joined))
+        readings.withLock { $0[picture] = reading }
+        return reading
+    }
+
     static func observations(
         in rep: NSBitmapImageRep, level: VNRequestTextRecognitionLevel = .accurate
     ) -> [VNRecognizedTextObservation] {
-        guard let image = rep.cgImage else { return [] }
+        entry(in: rep, level: level).observations
+    }
+
+    private static func read(
+        _ rep: NSBitmapImageRep, level: VNRequestTextRecognitionLevel
+    ) -> [VNRecognizedTextObservation]? {
+        guard let image = rep.cgImage else { return nil }
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = level
         request.usesLanguageCorrection = false
@@ -374,7 +486,7 @@ enum DrawnText {
             }
         }
         try? VNImageRequestHandler(cgImage: image).perform([request])
-        return request.results ?? []
+        return request.results
     }
 
     /// Vertical strokes that recognition swaps in 10-point type: CI's runner read "reviewed by

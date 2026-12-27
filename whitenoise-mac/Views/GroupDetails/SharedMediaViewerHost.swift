@@ -18,6 +18,35 @@ struct SharedMediaViewerSender: Hashable {
     let pictureURL: URL?
 }
 
+extension SharedMediaViewerSender {
+    /// Someone known from their cached profile.
+    init(accountIdHex: String, profile: WorkspaceState.ResolvedPeerFFI, nicknames: ContactNicknames) {
+        let name = nicknames.displayName(
+            forContactAccountIdHex: accountIdHex, published: PublishedName.resolve(profile))
+        self.init(
+            accountIdHex: accountIdHex,
+            displayName: name ?? DisplayText.short(accountIdHex),
+            pictureURL: RemoteImageURLPolicy.sanitizedURL(from: profile.profilePicture)
+        )
+    }
+
+    /// Everyone the app can already name, by lowercased account id.
+    static func known(
+        profiles: [String: WorkspaceState.CachedPeerProfile], nicknames: ContactNicknames
+    ) -> [String: SharedMediaViewerSender] {
+        var senders: [String: SharedMediaViewerSender] = [:]
+        for accountID in nicknames.contactAccountIdsHex {
+            senders[accountID] = SharedMediaViewerSender(
+                accountIdHex: accountID, profile: .init(), nicknames: nicknames)
+        }
+        for (accountID, cached) in profiles {
+            senders[accountID.lowercased()] = SharedMediaViewerSender(
+                accountIdHex: accountID, profile: cached.resolved, nicknames: nicknames)
+        }
+        return senders
+    }
+}
+
 /// The viewer that is open in one messenger window, if any. Owned by the window's root shell, which
 /// draws it above the split view; the conversation opens and closes it.
 @MainActor
@@ -25,9 +54,10 @@ struct SharedMediaViewerSender: Hashable {
 final class SharedMediaViewerHost {
     struct Content: Identifiable {
         let presentation: SharedMediaViewerPresentation
-        let model: AttachmentViewModel
+        let model: any RetainedAttachmentProviding
         /// Senders known when the viewer opened, keyed by account id hex.
         let senders: [String: SharedMediaViewerSender]
+        let onShowInChat: ((RetainedAttachmentItem) -> Void)?
 
         var id: String { presentation.id }
     }
@@ -37,12 +67,18 @@ final class SharedMediaViewerHost {
 
     func present(
         _ presentation: SharedMediaViewerPresentation,
-        model: AttachmentViewModel,
-        senders: [String: SharedMediaViewerSender]
+        model: any RetainedAttachmentProviding,
+        senders: [String: SharedMediaViewerSender],
+        onShowInChat: ((RetainedAttachmentItem) -> Void)? = nil
     ) {
         // Capture the editing control and selection before the shell disables the background.
         if content == nil { windowButtons?.setConcealed(true) }
-        content = Content(presentation: presentation, model: model, senders: senders)
+        content = Content(
+            presentation: presentation,
+            model: model,
+            senders: senders,
+            onShowInChat: onShowInChat
+        )
     }
 
     func dismiss() {
@@ -114,6 +150,7 @@ struct SharedMediaViewerLayer: View {
                     presentation: content.presentation,
                     model: content.model,
                     senders: content.senders,
+                    onShowInChat: content.onShowInChat,
                     onClose: host.dismiss
                 )
                 .id(content.id)

@@ -21,11 +21,17 @@ final class AttachmentPolicyController {
 
     @ObservationIgnored private let accountRef: String
     @ObservationIgnored private let runtime: any MarmotRuntime
+    @ObservationIgnored private let lockdownMode: LockdownModeMonitor
     @ObservationIgnored private var connectivityAvailable = false
 
-    init(accountRef: String, runtime: any MarmotRuntime) {
+    init(
+        accountRef: String,
+        runtime: any MarmotRuntime,
+        lockdownMode: LockdownModeMonitor = .shared
+    ) {
         self.accountRef = accountRef
         self.runtime = runtime
+        self.lockdownMode = lockdownMode
     }
 
     func revoke() async {
@@ -85,7 +91,7 @@ final class AttachmentPolicyController {
             self.policy = policy
 
             let accountReady = readiness == .localReady || readiness == .networkReady
-            let allowed = accountReady && connectivityAvailable && policy.automatic
+            let allowed = accountReady && connectivityAvailable && policy.automatic && !lockdownMode.isEnabled
             let permission = AttachmentAutomaticPermissionFfi(
                 images: allowed, videos: allowed, audio: allowed, files: allowed
             )

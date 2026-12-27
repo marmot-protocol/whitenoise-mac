@@ -12,7 +12,6 @@ import SwiftUI
 
 struct KeyPackageSettingsView: View {
     let model: KeyPackageSettingsViewModel
-    @State private var requestedModel: ObjectIdentifier?
 
     var body: some View {
         let activeSlots = model.activeSlots
@@ -26,25 +25,16 @@ struct KeyPackageSettingsView: View {
             if !hasAnyPackages {
                 SettingsSection {
                     let awaitingFirstRead =
-                        !model.hasLoadedInventory && model.error == nil
-                        && requestedModel != ObjectIdentifier(model)
-                    if model.isLoading || awaitingFirstRead || (!model.hasLoadedInventory && model.isRefreshing) {
+                        !model.hasLoadedInventory && (model.error == nil || model.isRefreshing)
+                    if model.isLoading || awaitingFirstRead {
                         ProgressView()
                             .controlSize(.small)
                             .frame(maxWidth: .infinity)
                     } else if let error = model.error {
                         KeyPackageErrorText(message: error.message)
-                    } else if model.hasLoadedInventory {
+                    } else {
                         Text(L10n.string("No key packages"))
                             .foregroundStyle(WNColor.backgroundContentSecondary)
-                    } else {
-                        Button(L10n.string("Retry Loading")) {
-                            Task {
-                                guard !model.isRefreshing else { return }
-                                await model.loadLocalInventory()
-                            }
-                        }
-                        .wnSecondaryButtonStyle()
                     }
                 }
             } else {
@@ -94,10 +84,7 @@ struct KeyPackageSettingsView: View {
 
             KeyPackageRelayHistorySections(model: model)
         }
-        .task(id: ObjectIdentifier(model)) {
-            await model.loadLocalInventory()
-            if !Task.isCancelled { requestedModel = ObjectIdentifier(model) }
-        }
+        .task(id: ObjectIdentifier(model)) { await model.loadLocalInventory() }
     }
 }
 

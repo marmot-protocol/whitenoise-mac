@@ -113,11 +113,9 @@ nonisolated enum GiphyRemoteMediaLoader {
             )
             throw Failure.unsupportedMedia
         }
-        guard let source = CGImageSourceCreateWithData(data as CFData, options),
+        guard let source = MediaContentSniffer.gifSource(for: data, options: options),
             CGImageSourceGetCount(source) == metadata.frameCount,
             CGImageSourceGetStatus(source) == .statusComplete,
-            let type = CGImageSourceGetType(source),
-            UTType(type as String)?.conforms(to: .gif) == true,
             // Header checks cannot predict ImageIO's own decode limits, and an undecodable
             // frame crashes the animator; the area cap bounds this raster to 16 MiB.
             CGImageSourceCreateImageAtIndex(source, 0, options) != nil

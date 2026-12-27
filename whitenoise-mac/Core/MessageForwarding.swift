@@ -12,8 +12,8 @@ import MarmotKit
 
 /// One source message as it will be re-sent to the destination chat.
 nonisolated struct ForwardedMessage: Hashable, Sendable {
-    /// The canonical text (`MessageItem.wireBody`): a plain message's body, or a media message's
-    /// caption. Empty for an attachment-only message.
+    /// The text as it was sent: a plain message's body, or a media message's caption. Empty for an
+    /// attachment-only message.
     let text: String
     /// The attachments that could be fetched, in the order the source message carried them.
     let attachments: [PendingMediaAttachment]
@@ -63,7 +63,7 @@ nonisolated struct MessageForwardPlan: Hashable, Sendable {
                 attachments.append(forwardedAttachment(attachment, download: download))
             }
             let item = ForwardedMessage(
-                text: message.wireBody.trimmingCharacters(in: .whitespacesAndNewlines),
+                text: message.trimmedBody,
                 attachments: attachments
             )
             if !item.isEmpty {

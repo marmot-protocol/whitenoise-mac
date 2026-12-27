@@ -20,6 +20,8 @@ final class StorageSettingsViewModel {
     private(set) var isSaving = false
     private(set) var error: StorageSettingsError?
 
+    /// Whether a limit was saved since the running read began: what the read brings is older then.
+    @ObservationIgnored private var hasSavedDuringRead = false
     @ObservationIgnored private let accountRef: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
     @ObservationIgnored private let attachmentPolicyController: AttachmentPolicyController?
@@ -38,13 +40,15 @@ final class StorageSettingsViewModel {
         guard let runtime, !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
+        hasSavedDuringRead = false
         do {
-            let loaded = try await runtime.attachmentDownloadPolicy(accountRef: accountRef)
-            guard !Task.isCancelled else { return }
-            policy = loaded
+            let loaded = try await FFIExecutor.runToEnd { [accountRef] in
+                try await runtime.attachmentDownloadPolicy(accountRef: accountRef)
+            }
+            if !hasSavedDuringRead {
+                policy = loaded
+            }
             error = nil
-        } catch is CancellationError {
-            return
         } catch {
             self.error = .unavailable(UserFacingError.message(for: error))
         }
@@ -61,6 +65,7 @@ final class StorageSettingsViewModel {
             try await runtime.setAttachmentDownloadPolicy(accountRef: accountRef, policy: updated)
             guard !Task.isCancelled else { return }
             policy = updated
+            hasSavedDuringRead = true
             error = nil
             await attachmentPolicyController?.refreshForCurrentConnectivity()
         } catch is CancellationError {

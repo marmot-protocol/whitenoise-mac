@@ -55,7 +55,7 @@ nonisolated struct MessageReaction: Identifiable, Hashable, Sendable {
     /// window, so it is not a complete roster when `count` is larger.
     let senders: [String]
     /// The earliest active kind-7 carrying this emoji. For a NIP-30 `:shortcode:` reaction its
-    /// image is that event's attachment, which `listMedia` lists under this id.
+    /// image is that event's attachment, which `reactionAttachment` finds under this id.
     let reactionMessageIdHex: String?
 
     init(emoji: String, count: Int, isOwn: Bool, senders: [String] = [], reactionMessageIdHex: String? = nil) {
@@ -173,9 +173,7 @@ nonisolated struct PreparedMessageReactions: Hashable {
 
 nonisolated struct MessageReplyContext: Hashable, Sendable {
     let targetMessageId: String
-    /// `var` so a private-nickname write can relabel a quote already on screen without
-    /// re-projecting the timeline. See `MessageItem.applyingSenderNickname(_:)`.
-    var senderName: String
+    let senderName: String
     let body: String
     /// The quoted author's account, so a quote of the viewer's own message can say "You". Nil
     /// where the quote is built without one (a reply draft, a preview).

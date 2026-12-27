@@ -58,7 +58,26 @@ enum SourceContract {
         var paths: [String] {
             switch self {
             case .buttonMetrics: ["WNButtonMetrics.swift"]
-            case .composer: ["ComposerViews.swift"]
+            case .composer:
+                [
+                    "Composer/ComposerAudioWaveformView.swift",
+                    "Composer/ComposerContextViews.swift",
+                    "Composer/ComposerEditorText.swift",
+                    "Composer/ComposerFocusRequester.swift",
+                    "Composer/ComposerInlineSendButton.swift",
+                    "Composer/ComposerMentionPicker.swift",
+                    "Composer/ComposerMessageInputView.swift",
+                    "Composer/ComposerMessageTextView.swift",
+                    "Composer/ComposerReplacementNotices.swift",
+                    "Composer/ComposerTextScroll.swift",
+                    "Composer/PendingMediaDraftStrip.swift",
+                    "Composer/SidebarSelectionEscape.swift",
+                    "Composer/VoiceMessageComposerViews.swift",
+                    "Conversation/TimelineLoadingViews.swift",
+                    "MessageInfoSheet.swift",
+                    "ProfileImageAvatarView.swift",
+                    "WindowEscapeKeyMonitor.swift",
+                ]
             case .contactDetails:
                 [
                     "ContactDetails/ContactAboutSection.swift",
@@ -99,7 +118,25 @@ enum SourceContract {
                     "MessageVideoAttachmentViews.swift",
                     "MessageVisualMediaViews.swift",
                 ]
-            case .messengerShell: ["MessengerShellView.swift"]
+            case .messengerShell:
+                [
+                    "MessengerShellView.swift",
+                    "ContactDetails/ContactDetailsPane.swift",
+                    "Conversation/ComposerPanelState.swift",
+                    "Conversation/ConversationComposerControls.swift",
+                    "Conversation/ConversationComposerOverlays.swift",
+                    "Conversation/ConversationFooter.swift",
+                    "Conversation/ConversationPlaceholder.swift",
+                    "Conversation/ConversationSearchCommandModifier.swift",
+                    "Conversation/ConversationView.swift",
+                    "Conversation/TimelinePaging.swift",
+                    "Conversation/TranscriptRow.swift",
+                    "Conversation/TranscriptRowCell.swift",
+                    "EmptyDetailView.swift",
+                    "GroupDetails/GroupDetailsPane.swift",
+                    "../Features/AudioTranscription/AudioTranscriptionWindowObserver.swift",
+                    "../Features/Dictation/ComposerDictationInsertion.swift",
+                ]
             case .onboardingSignIn: ["Onboarding/OnboardingSignInView.swift"]
             case .onboardingSignUp: ["Onboarding/OnboardingSignUpView.swift"]
             case .onboardingWelcome: ["Onboarding/OnboardingWelcomeView.swift"]

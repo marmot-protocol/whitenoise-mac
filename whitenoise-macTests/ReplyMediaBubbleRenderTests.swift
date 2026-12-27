@@ -38,7 +38,7 @@ import Testing
     func aReplyWithAnImageWrapsTheImageInItsBubble(appearance: NSAppearance.Name) throws {
         let rep = try Self.rasterize(Self.row(Self.message(reply: true)), in: appearance)
         let swatch = try Self.rasterize(
-            Rectangle().fill(MessagesPalette.bubbleFill(isOutgoing: true)).frame(width: 8, height: 8),
+            Rectangle().fill(MessageBubblePolarity.sent.fill).frame(width: 8, height: 8),
             in: appearance
         )
         let fill = try #require(swatch.colorAt(x: 8, y: 8)?.usingColorSpace(.sRGB))
@@ -64,7 +64,7 @@ import Testing
         let rim: CGFloat = 6
         let reference = try Self.rasterize(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(MessagesPalette.bubbleFill(isOutgoing: true))
+                .fill(MessageBubblePolarity.sent.fill)
                 .frame(width: photo.width + 2 * rim, height: photo.height + 2 * rim)
                 .background(WNColor.backgroundPrimary),
             in: .aqua

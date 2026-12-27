@@ -18,38 +18,42 @@ struct SplitColumnThicknessPin: NSViewRepresentable {
     }
 
     /// Pins again whenever it joins a window, so a split view AppKit attaches after the first
-    /// SwiftUI update is still found.
+    /// SwiftUI update is still found. Pins at once there too: any later, the sidebar is drawn at
+    /// AppKit's own width first and then slides the pane beside it across.
     final class PinView: NSView {
         var width: CGFloat?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            pinNow()
             pin()
         }
 
         func pin() {
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.window != nil else { return }
-                var ancestor = self.superview
-                while let current = ancestor {
-                    if let split = current as? NSSplitView,
-                        let controller = split.delegate as? NSSplitViewController
-                    {
-                        SplitDividerLock.lock(controller, splitView: split)
-                        guard let width = self.width, let item = controller.splitViewItems.first else { return }
-                        if item.isCollapsed { item.isCollapsed = false }
-                        if item.canCollapse { item.canCollapse = false }
-                        if item.minimumThickness != width || item.maximumThickness != width {
-                            item.minimumThickness = width
-                            item.maximumThickness = width
-                            if split.arrangedSubviews.count > 1 {
-                                split.setPosition(width, ofDividerAt: 0)
-                            }
+            DispatchQueue.main.async { [weak self] in self?.pinNow() }
+        }
+
+        private func pinNow() {
+            guard window != nil else { return }
+            var ancestor = superview
+            while let current = ancestor {
+                if let split = current as? NSSplitView,
+                    let controller = split.delegate as? NSSplitViewController
+                {
+                    SplitDividerLock.lock(controller, splitView: split)
+                    guard let width, let item = controller.splitViewItems.first else { return }
+                    if item.isCollapsed { item.isCollapsed = false }
+                    if item.canCollapse { item.canCollapse = false }
+                    if item.minimumThickness != width || item.maximumThickness != width {
+                        item.minimumThickness = width
+                        item.maximumThickness = width
+                        if split.arrangedSubviews.count > 1 {
+                            split.setPosition(width, ofDividerAt: 0)
                         }
-                        return
                     }
-                    ancestor = current.superview
+                    return
                 }
+                ancestor = current.superview
             }
         }
     }

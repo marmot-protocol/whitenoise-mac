@@ -9,6 +9,7 @@ import SwiftUI
 /// a white control-background capsule with a hairline edge on macOS 15.6.
 struct SidebarSearchField: View {
     @Binding var text: String
+    var hasActiveFilters = false
     let isFocused: FocusState<Bool>.Binding
     /// A pending request to put the caret in the field (Search, `⇧⌘F`), honoured whether or not the
     /// field already holds a query, then cleared through `onFocusRequestHandled`. A field opened with
@@ -25,7 +26,7 @@ struct SidebarSearchField: View {
     @State private var isEditing = false
 
     private var closeLabel: String {
-        L10n.string(text.isEmpty ? "Close Search" : "Clear and Close Search", locale: locale)
+        L10n.string(text.isEmpty && !hasActiveFilters ? "Close Search" : "Clear and Close Search", locale: locale)
     }
 
     var body: some View {
@@ -83,7 +84,7 @@ struct SidebarSearchField: View {
         // Focus once the field exists. Opening the field with a query already in it (a search
         // restored from elsewhere) leaves focus where it is.
         .onAppear {
-            if text.isEmpty {
+            if text.isEmpty && !hasActiveFilters {
                 wantsInitialFocus = true
                 isFocused.wrappedValue = true
             }

@@ -147,21 +147,6 @@ struct NetworkReachabilityTests {
         #expect(state.connectivityMonitorTask == nil)
     }
 
-    @MainActor
-    @Test func stopConnectivityMonitoringEndsTheWatch() async {
-        let state = WorkspaceState(
-            clientFactory: { throw TestConnectivityError() },
-            networkInterfaceMonitor: ScriptedInterfaceMonitor(availability: [true], finishes: false),
-            relayHostProbe: RecordingRelayProbe(answers: [true]),
-            connectivityPolicy: ScriptedSleeper().policy
-        )
-
-        state.startConnectivityMonitoring()
-        state.stopConnectivityMonitoring()
-
-        #expect(state.connectivityMonitorTask == nil)
-    }
-
     // MARK: - Patience and recovery
 
     @Test func oneFailedProbeDoesNotRaiseTheNotice() async {

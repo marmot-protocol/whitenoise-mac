@@ -240,7 +240,7 @@ struct AttachmentRejectionTests: WorkspaceTestSupport {
         // The batch suspends in preparation for the chat it started in; by the time its failures
         // come back the user is somewhere else, and they belong to a composer no longer on screen.
         await Task.yield()
-        state.selection = .settings(.profile)
+        state.selection = nil
 
         #expect(await staging.value == .empty)
     }

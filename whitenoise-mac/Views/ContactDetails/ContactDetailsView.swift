@@ -22,6 +22,7 @@ struct ContactDetailsView: View {
     /// toolbar's back chevron does the same.
     var returnsToGroupInfo = false
 
+    @State private var groupsInCommon = GroupsInCommonViewModel()
     /// The Add to Group sheet, while it is open.
     @State private var addToGroupModel: AddToGroupViewModel?
 
@@ -69,13 +70,9 @@ struct ContactDetailsView: View {
     }
 
     /// The heading for this person's group commands: the name of the group whose info the profile
-    /// was opened over, which is the open chat. An unnamed group's title is only its raw id, so it
-    /// gets the generic heading instead.
+    /// was opened over, which is the open chat.
     private var groupActionsTitle: String {
-        guard let chat = workspace.selectedChat, chat.title != chat.id,
-            let name = PeerDisplayText.sanitize(chat.title)
-        else { return L10n.string("Group Actions") }
-        return name
+        workspace.selectedChat?.name ?? L10n.string("Group Actions")
     }
 
     /// See `ContactGroupAction.closesProfile` for when the profile goes back to group info.
@@ -121,6 +118,7 @@ struct ContactDetailsView: View {
                             displayName: { accountIdHex in
                                 alertsModel.displayName(
                                     forAccountIdHex: accountIdHex,
+                                    nicknames: workspace.activeContactNicknames,
                                     fallback: contact.displayName
                                 )
                             }
@@ -145,10 +143,11 @@ struct ContactDetailsView: View {
             // Every group you are in is trivially "in common" with yourself, so your own
             // profile has no such section.
             if !isActiveAccountProfile {
+                let isCovered = addToGroupModel != nil
                 GroupsInCommonSection(
-                    groups: workspace.commonGroupsForContact,
-                    isLoading: workspace.isLoadingCommonGroups,
-                    hadFailures: workspace.commonGroupsLoadHadFailures,
+                    groups: groupsInCommon.groups,
+                    isLoading: groupsInCommon.isLoading,
+                    hadFailures: groupsInCommon.hadFailures,
                     onOpen: { workspace.openCommonGroup($0) },
                     onAddToGroup: canAddToGroup(isBlocked: isBlocked)
                         ? {
@@ -157,6 +156,13 @@ struct ContactDetailsView: View {
                         }
                         : nil
                 )
+                // The open chat is left out: a profile is opened from it, so it is the group you are in.
+                .task(id: GroupsInCommonLoadKey(contactIdHex: contact.accountIdHex, isCovered: isCovered)) {
+                    guard !isCovered else { return }
+                    await groupsInCommon.load(
+                        contactIdHex: contact.accountIdHex, excludingGroupIdHex: workspace.selectedChat?.id,
+                        from: .workspace(workspace))
+                }
             }
 
             // A blocked person's Unblock is not destructive, so it keeps a section of its own
@@ -228,23 +234,8 @@ struct ContactDetailsView: View {
         // shortcut: the composer beside it keeps Escape for its own reply and edit states.
         .onExitCommand(perform: returnsToGroupInfo ? { workspace.closeContactDetails() } : nil)
         .sheet(item: $addToGroupModel) { model in
-            AddToGroupSheet(
-                model: model,
-                isGroupCommitInFlight: isGroupCommitInFlight,
-                // The profile's groups in common were read for the open chat, which they leave out.
-                onAdded: {
-                    let contactIdHex = model.person.accountIdHex
-                    let accountId = workspace.activeAccountId
-                    Task {
-                        guard workspace.activeAccountId == accountId,
-                            workspace.contactDetailsTarget?.accountIdHex == contactIdHex
-                        else { return }
-                        await workspace.loadCommonGroups(
-                            forContactIdHex: contactIdHex, excludingGroupIdHex: workspace.selectedChat?.id)
-                    }
-                }
-            )
-            .environment(\.locale, workspace.preferredLocale)
+            AddToGroupSheet(model: model, isGroupCommitInFlight: isGroupCommitInFlight)
+                .environment(\.locale, workspace.preferredLocale)
         }
         // A different person or profile is not the one the sheet was opened for.
         .onChange(of: isBlocked) { _, blocked in

@@ -3,9 +3,9 @@
 //  whitenoise-mac
 //
 //  Optional restoration of the conversation each account last had selected. The memory is per
-//  account, and so is every read of it: launching, switching identities on the rail, and coming
-//  back to the chats from Settings all reopen the conversation belonging to the account that is
-//  active at that moment, never one carried over from another identity.
+//  account, and so is every read of it: launching and switching identities both reopen the
+//  conversation belonging to the account that is active at that moment, never one carried over
+//  from another identity.
 //
 
 import Foundation

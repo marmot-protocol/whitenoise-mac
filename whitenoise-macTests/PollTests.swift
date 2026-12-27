@@ -86,7 +86,7 @@ struct PollTests {
     }
 
     /// A direct chat seeds its avatar with the resolved peer, which is what makes it a DM with a
-    /// known person rather than one still waiting on roster enrichment.
+    /// known person.
     private static func chat(
         isDirect: Bool = false,
         pendingConfirmation: Bool = false,
@@ -384,9 +384,7 @@ struct PollTests {
         let poll = Self.poll(kind: .multipleChoice, votes: [1, 0, 0], participants: 1)
 
         let vote = Task { try await model.votePoll(option: "1", messageIdHex: "poll", poll: poll) }
-        for _ in 0..<100 where !gate.didReach { await Task.yield() }
-
-        #expect(gate.didReach)
+        #expect(await waitFor { gate.didReach })
         #expect(model.pendingPollSelections["poll"] == ["1"])
 
         gate.release()
@@ -413,14 +411,18 @@ struct PollTests {
         let first = Self.armedGate()
         let second = Self.armedGate()
         runtime.pollVoteGates = [first, second]
+        defer {
+            first.release()
+            second.release()
+        }
         runtime.pollActionError = Refused()
         let model = Self.model(runtime: runtime)
         let poll = Self.poll()
 
         let older = Task { try await model.votePoll(option: "0", messageIdHex: "poll", poll: poll) }
-        for _ in 0..<100 where !first.didReach { await Task.yield() }
+        try #require(await waitFor { first.didReach })
         let newer = Task { try await model.votePoll(option: "1", messageIdHex: "poll", poll: poll) }
-        for _ in 0..<100 where !second.didReach { await Task.yield() }
+        #expect(await waitFor { second.didReach })
         #expect(model.pendingPollSelections["poll"] == ["1"])
 
         first.release()
@@ -439,11 +441,12 @@ struct PollTests {
         let runtime = FakeMarmotRuntime(accounts: [])
         let first = Self.armedGate()
         runtime.pollVoteGates = [first]
+        defer { first.release() }
         let model = Self.model(runtime: runtime)
         let poll = Self.poll()
 
         let older = Task { try await model.votePoll(option: "0", messageIdHex: "poll", poll: poll) }
-        for _ in 0..<100 where !first.didReach { await Task.yield() }
+        try #require(await waitFor { first.didReach })
         runtime.pollActionError = Refused()
         await #expect(throws: Refused.self) {
             try await model.votePoll(option: "1", messageIdHex: "poll", poll: poll)
@@ -499,18 +502,16 @@ struct PollTests {
         runtime.pollVoteGates = [gate]
         let model = Self.model(runtime: runtime)
         model.start(mode: .latest)
-        for _ in 0..<100 where model.snapshot == nil { await Task.yield() }
+        #expect(await waitFor { model.snapshot != nil })
         let poll = try #require(try Self.item(Self.pollRecord()).poll)
 
         let vote = Task { try await model.votePoll(option: "1", messageIdHex: "poll", poll: poll) }
-        for _ in 0..<100 where !gate.didReach { await Task.yield() }
+        #expect(await waitFor { gate.didReach })
         #expect(model.pendingPollSelections["poll"] == ["1"])
 
         runtime.conversationWindowUpdates["group"] = [confirmed]
         model.start(mode: .latest)
-        for _ in 0..<100 where model.pendingPollSelections["poll"] != nil { await Task.yield() }
-
-        #expect(model.pendingPollSelections["poll"] == nil)
+        #expect(await waitFor { model.pendingPollSelections["poll"] == nil })
         gate.release()
         try await vote.value
         model.stop()

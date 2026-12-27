@@ -146,6 +146,28 @@ struct MessageForwardSheet: View {
         } message: { files in
             Text(files.message)
         }
+        .alert(
+            L10n.string("Not Everything Was Sent"),
+            isPresented: Binding(
+                get: { model.chatWithUnsentMessages != nil },
+                set: { isPresented in
+                    if !isPresented { model.finishPartlySent(openingChat: false) }
+                }
+            ),
+            presenting: model.chatWithUnsentMessages
+        ) { _ in
+            Button(L10n.string("Open Chat")) {
+                model.finishPartlySent(openingChat: true)
+            }
+            Button(L10n.string("OK"), role: .cancel) {
+                model.finishPartlySent(openingChat: false)
+            }
+        } message: { chat in
+            Text(
+                String(
+                    format: L10n.string("What couldn’t be sent is in “%@”. You can try again there."),
+                    chat.title))
+        }
     }
 }
 

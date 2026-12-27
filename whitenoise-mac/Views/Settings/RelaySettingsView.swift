@@ -57,8 +57,8 @@ struct RelaySettingsView: View {
         .task(id: ObjectIdentifier(model)) { await model.load() }
         // The window resolves relay steps in its history against this list, so a relay removed
         // here (or by Restore Defaults) is never shown again under its own title.
-        .onChange(of: Set(model.endpoints.map(\.id)), initial: true) { _, ids in
-            settings?.relaysDidChange(listing: ids)
+        .onChange(of: model.settings.map { Set($0.endpoints.map(\.id)) }, initial: true) { _, ids in
+            if let ids { settings?.relaysDidChange(listing: ids) }
         }
     }
 }
@@ -76,9 +76,9 @@ struct RelayListSettingsView: View {
 
     var body: some View {
         SettingsScaffold(title: L10n.string("Relays")) {
-            if model.settings.relaysNeedAttention {
+            if let settings = model.settings, settings.relaysNeedAttention {
                 SettingsSection {
-                    RelayAttentionRow(summary: model.settings.relayAttentionSummary)
+                    RelayAttentionRow(summary: settings.relayAttentionSummary)
                 }
             }
 
@@ -90,7 +90,13 @@ struct RelayListSettingsView: View {
                 description: L10n.string(
                     "Relays let this account publish its profile and receive invitations to new chats.")
             ) {
-                if endpoints.isEmpty {
+                if model.settings == nil {
+                    if let error = model.error?.message {
+                        SettingsRetryRow(message: error) { Task { await model.load() } }
+                    } else {
+                        SettingsLoadingRow()
+                    }
+                } else if endpoints.isEmpty {
                     Text(L10n.string("No relays"))
                         .font(.subheadline)
                         .foregroundStyle(WNColor.backgroundContentSecondary)
@@ -119,7 +125,7 @@ struct RelayListSettingsView: View {
                 }
                 .help(L10n.string("Restores the relays a new account starts on."))
                 .disabled(
-                    model.isSaving || model.settings.isDefaultRelayConfiguration
+                    model.isSaving || (model.settings?.isDefaultRelayConfiguration ?? true)
                 )
 
                 Button {
@@ -127,11 +133,11 @@ struct RelayListSettingsView: View {
                 } label: {
                     Text(L10n.string("Add Relay…"))
                 }
-                .disabled(model.isSaving)
+                .disabled(model.isSaving || model.settings == nil)
                 .settingsSearchTarget(.addRelay)
             }
 
-            if let error = model.error?.message {
+            if model.settings != nil, let error = model.error?.message {
                 SettingsSection {
                     Text(error)
                         .font(.subheadline)
@@ -166,7 +172,7 @@ struct RelayListSettingsView: View {
 
 #Preview {
     RelaySettingsView(
-        model: RelaySettingsViewModel(accountRef: "preview", runtime: nil)
+        model: .preview()
     )
     .environment(WorkspaceState.preview())
     .frame(width: 760, height: 640)

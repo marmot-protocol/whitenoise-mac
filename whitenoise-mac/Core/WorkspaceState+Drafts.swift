@@ -36,8 +36,9 @@ extension WorkspaceState {
     /// Mark one conversation's effective composer draft dirty and coalesce rapid text changes
     /// into a single encrypted SQLCipher upsert. While editing an already-sent message, the
     /// effective draft is the unsent composer state preserved by `MessageEditContext`, not the
-    /// temporary edit text occupying the field.
-    func composerDraftDidChange(for key: ComposerDraftKey) {
+    /// temporary edit text occupying the field. `earlierSave` is one for the same draft under
+    /// another key.
+    func composerDraftDidChange(for key: ComposerDraftKey, after earlierSave: Task<Void, Never>? = nil) {
         composerDraftRestores[key] = .settled
         guard client != nil, accounts.contains(where: { $0.id == key.accountId }) else { return }
 
@@ -52,6 +53,7 @@ extension WorkspaceState {
             // Wait for any already-dispatched off-main write to finish before starting another, so
             // cancelling a debounce that has already entered `FFIExecutor.run` never orphans a
             // concurrent write on `FFIExecutor.queue`.
+            await earlierSave?.value
             await previousTask?.value
             do {
                 try await Task.sleep(nanoseconds: Self.composerDraftSaveDebounceNanoseconds)
@@ -268,10 +270,10 @@ extension WorkspaceState {
     /// Replace the restored reply placeholder once its target is present in the materialized
     /// timeline. The stable target id remains usable even when the target is outside the window.
     func hydrateRestoredReplyContext(accountId: String, groupIdHex: String) {
-        guard activeAccountId == accountId else { return }
+        guard activeAccountId == accountId, selectedChat?.id == groupIdHex else { return }
         let key = ComposerDraftKey(accountId: accountId, chatId: groupIdHex)
         guard let context = replyDraftContextByConversation[key],
-            let message = timelineMessage(groupIdHex: groupIdHex, messageId: context.targetMessageId)
+            let message = transcript.lookup[context.targetMessageId]
         else { return }
         let hydrated = MessageReplyContext(
             targetMessageId: context.targetMessageId,

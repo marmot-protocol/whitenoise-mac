@@ -165,22 +165,133 @@ import Testing
         #expect(abs(geometry.maximumVisibleBottom - geometry.documentHeight) <= 1)
     }
 
-    // MARK: - The mark cannot drift half a pane above the actions
+    // MARK: - Offline
 
-    /// Two bare `Spacer`s split a pane's spare height evenly, which on a tall window puts the mark
-    /// in the middle and the actions on the bottom edge with a void between them. The lower one is
-    /// capped so the slack collects above the mark instead. A regression here looks fine on a short
-    /// window and only opens up as the window grows, which is why the bound is asserted rather than
-    /// looked at.
-    @Test func theGapUnderTheMarkIsBounded() {
-        #expect(OnboardingLayout.markToActionsMaximumSpacing > OnboardingLayout.actionSpacing)
-        // Bounded well under what an even split would hand it. A 800pt pane has roughly 520pt to
-        // give away, so an uncapped lower spacer takes ~260.
-        #expect(OnboardingLayout.markToActionsMaximumSpacing <= 120)
+    /// The shell holds its own offline notice back under the sheet, so the card has to carry one: without it,
+    /// adding a profile offline fails with nothing on screen saying why.
+    @Test(arguments: [OnboardingPresentation.sheet, .window])
+    func theCardSaysWhenTheNetworkIsDown(presentation: OnboardingPresentation) async {
+        let notice = "Waiting for internet connection"
+        // No profile signed in: with several, `.window` is the overlay card, not the window itself.
+        let workspace = WorkspaceState(
+            appActivityProvider: { false },
+            conversationWindowVisibilityProvider: { false }
+        )
+        let hosted = HostedViewWindow(
+            OnboardingView(model: nil)
+                .environment(\.onboardingPresentation, presentation)
+                .environment(\.locale, Locale(identifier: "en"))
+                .environment(workspace)
+                .environment(SessionState()),
+            size: CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
+        )
+        defer { hosted.close() }
 
-        // The cap has to survive the `minLength` the scaffold also asks for, or the frame clamps
-        // below the minimum and the two fight.
-        #expect(OnboardingLayout.markToActionsMaximumSpacing > OnboardingLayout.edgePadding)
+        // The pane itself is drawn before the notice's absence means anything.
+        let online = await hosted.settleDrawing { DrawnText.contains("White Noise", in: $0) }
+        #expect(online.map { DrawnText.contains(notice, in: $0) } == false)
+
+        workspace.isOffline = true
+        let offline = await hosted.settleDrawing { DrawnText.contains(notice, in: $0) }
+        #expect(offline != nil, "the offline notice is missing from the card")
+        #expect(offline.map { DrawnText.contains("White Noise", in: $0) } == true)
+    }
+
+    /// The notice shipped above the header row, which pushed the ✕ out of its corner and hung the
+    /// notice over it.
+    @Test(arguments: [WorkspaceState.AuthenticationMode.landing, .login, .remoteSigner, .signUp])
+    func theOfflineNoticeSitsUnderTheHeaderRow(mode: WorkspaceState.AuthenticationMode) async throws {
+        let workspace = WorkspaceState(
+            appActivityProvider: { false },
+            conversationWindowVisibilityProvider: { false }
+        )
+        workspace.authenticationMode = mode
+        workspace.isOffline = true
+        try await Self.expectNoticeUnderHeaderRow(
+            OnboardingView(model: nil)
+                .environment(\.onboardingPresentation, .sheet)
+                .environment(workspace)
+                .environment(SessionState())
+        )
+    }
+
+    /// On glass, the notice came out a shade darker than the Dark card and lost its capsule. The
+    /// probe is the capsule's inside, left of the glyph, against the card beside it.
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func theCardsOfflineNoticeStandsOutAsAPill(appearance: NSAppearance.Name) throws {
+        let rep = try Self.rasterize(appearance: appearance) {
+            OfflineNoticeBubble(ground: .card)
+                .environment(\.locale, Locale(identifier: "en"))
+                .frame(width: OnboardingLayout.cardWidth)
+                .background(Color(nsColor: .windowBackgroundColor))
+        }
+        let row = rep.pixelsHigh / 2
+        let card = try #require(rep.colorAt(x: 4, y: row)?.usingColorSpace(.sRGB))
+        let edge = try #require(
+            (4..<rep.pixelsWide / 2).first { x in
+                rep.colorAt(x: x, y: row)?.usingColorSpace(.sRGB).map { Self.channelDistance($0, card) > 0.01 } == true
+            })
+        // 6pt in: past the antialiased edge, short of the glyph's 14pt.
+        let inside = try #require(
+            rep.colorAt(x: edge + Int(6 * Self.renderScale), y: row)?.usingColorSpace(.sRGB))
+        #expect(Self.channelDistance(inside, card) > 0.05, "the notice has no visible capsule on the card")
+        if appearance == .darkAqua {
+            #expect(inside.redComponent > card.redComponent, "the notice is darker than the Dark card")
+        }
+    }
+
+    /// The loading card has no way out to draw, but still has to say why it is taking so long.
+    @Test func theLoadingCardCarriesTheOfflineNotice() async throws {
+        try await Self.expectNoticeUnderHeaderRow(
+            OnboardingCard { OnboardingLoadingPane() }
+                .environment(\.onboardingCardIsOffline, true)
+        )
+    }
+
+    private static func expectNoticeUnderHeaderRow(_ card: some View) async throws {
+        let hosted = HostedViewWindow(
+            card.environment(\.locale, Locale(identifier: "en")),
+            size: CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
+        )
+        defer { hosted.close() }
+
+        var noticeCenter: CGPoint?
+        _ = await hosted.settleDrawing {
+            noticeCenter = DrawnText.center(of: "Waiting for internet connection", in: $0)
+            return noticeCenter != nil
+        }
+        let center = try #require(noticeCenter, "the offline notice is missing from the card")
+        let headerBottom = OnboardingLayout.cardEdgeInset + MessagesLayout.circleControlSize
+        #expect(center.y > headerBottom, "the notice is level with or above the header row")
+        #expect(center.y < headerBottom + 40, "the notice has left the header")
+    }
+
+    /// The sheet's card says the network is down, so the window under it does not say so again.
+    @Test func theWindowUnderAddProfileDoesNotRepeatTheOfflineNotice() async {
+        let notice = "Waiting for internet connection"
+        let workspace = WorkspaceState.preview()
+        let addProfile = AddProfileSheetModel()
+        workspace.isOffline = true
+        let hosted = HostedViewWindow(
+            MessengerShellView(settings: SettingsWindowCoordinator(workspace: workspace), addProfile: addProfile)
+                .environment(\.locale, Locale(identifier: "en"))
+                .environment(workspace)
+                .environment(SessionState()),
+            size: CGSize(width: 1000, height: 640)
+        )
+        defer { hosted.close() }
+
+        let before = await hosted.settleDrawing { DrawnText.contains(notice, in: $0) }
+        #expect(before != nil, "the window's own notice is missing")
+
+        addProfile.begin(in: workspace)
+        #expect(addProfile.isPresented(in: workspace))
+        let covered = await hosted.settleDrawing { !DrawnText.contains(notice, in: $0) }
+        #expect(covered != nil, "the window repeats the notice under the sheet")
+
+        workspace.leaveAccountOnboarding()
+        let after = await hosted.settleDrawing { DrawnText.contains(notice, in: $0) }
+        #expect(after != nil, "the window's notice did not come back")
     }
 
     // MARK: - The secondary tier uses native neutral bordered chrome, never a dark outline
@@ -653,11 +764,11 @@ import Testing
             rep.colorAt(x: Int(7 * Self.renderScale), y: rep.pixelsHigh / 2)?.usingColorSpace(.sRGB))
     }
 
-    /// The multi-line field's height comes out of `fieldHeight(forLineLimit:)`, which multiplies a
+    /// The multi-line field's height comes out of `WNInputMetrics.height(forLineLimit:)`, which multiplies a
     /// *named* line height — a number that is right until the type ramp moves under it. Measured
     /// against what three lines of `medium14` actually draw, with the single-line case as the
     /// control: that one is pinned to `OnboardingKeyField`'s 40pt and must not be computed at all.
-    @Test func aFieldIsAsTallAsTheLayoutSaysItIs() throws {
+    @Test func aFieldIsAsTallAsItsMetricsSay() throws {
         for lineLimit in [1, OnboardingLayout.aboutFieldLineLimit] {
             let field = WNInput(
                 label: "About",
@@ -671,20 +782,20 @@ import Testing
             let drawn = try #require(ImageRenderer(content: field).nsImage?.size.height)
             // The label and the gap above the field are the view's, not the metric's.
             let box = drawn - Self.measuredFieldLabelBlockHeight
-            let expected = OnboardingLayout.fieldHeight(forLineLimit: lineLimit)
+            let expected = WNInputMetrics.height(forLineLimit: lineLimit)
             #expect(
                 abs(box - expected) <= 1,
-                "a \(lineLimit)-line field drew a \(box)pt box; the layout says \(expected)pt")
+                "a \(lineLimit)-line field drew a \(box)pt box; the metrics say \(expected)pt")
         }
     }
 
-    /// The label plus `fieldLabelSpacing`, measured once so the field test can subtract it.
+    /// The label plus the gap under it, measured once so the field test can subtract it.
     private static var measuredFieldLabelBlockHeight: CGFloat {
         let label = Text("About")
             .font(.subheadline.weight(.semibold))
             .frame(width: OnboardingLayout.contentWidth, alignment: .leading)
         let height = ImageRenderer(content: label).nsImage?.size.height ?? 0
-        return height + OnboardingLayout.fieldLabelSpacing
+        return height + WNInputMetrics.labelSpacing
     }
 
     /// A capsule field and the rounded box under it agree on their corner. Asserted on the metric
@@ -692,8 +803,7 @@ import Testing
     /// reads the capsule's radius from the single-line height, and the two only look like one
     /// family while that stays true.
     @Test func bothSignUpFieldsShareOneCorner() {
-        #expect(
-            OnboardingLayout.multilineFieldCornerRadius == OnboardingLayout.singleLineFieldHeight / 2)
+        #expect(WNInputMetrics.multilineCornerRadius == WNInputMetrics.singleLineHeight / 2)
     }
 
     // MARK: - What the sign-up draft makes of what is in it
@@ -785,7 +895,7 @@ import Testing
             }
             .frame(width: 360)
             .frame(width: 400, height: 84)
-            .background { MessagesTranscriptBackground() }
+            .background { MessagesWindowBackground() }
 
         let rep = try rasterize(appearance: .aqua) { pane }
         let midY = rep.pixelsHigh / 2

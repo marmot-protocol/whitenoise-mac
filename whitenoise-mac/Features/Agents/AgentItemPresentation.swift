@@ -181,13 +181,6 @@ nonisolated enum AgentItemPresentation {
         }
     }
 
-    static func commandLine(_ command: AgentCommand) -> String {
-        var line = "/\(command.name)"
-        if let hint = command.hint, !hint.isEmpty { line += " \(hint)" }
-        if let description = command.description, !description.isEmpty { line += "  — \(description)" }
-        return line
-    }
-
     static func contextPercentageText(_ context: AgentSessionContext) -> String? {
         guard let percent = context.fillPercent else { return nil }
         return String(format: L10n.string("Context: %@%%"), String(percent))

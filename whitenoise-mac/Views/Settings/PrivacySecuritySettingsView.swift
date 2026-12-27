@@ -8,9 +8,8 @@
 //
 //  Laid out after `wn-ios-prototype`'s Privacy & Security (`docs/screens/settings.md` and
 //  `docs/screens/diagnostics-and-improvements.md`): one decision per group, each explained by its
-//  own footer, with **Device Data** last because erasure is the end of the page in every sense.
-//  The prototype's App Security group — app-switcher masking and Face ID — has no macOS
-//  counterpart and is deliberately not ported.
+//  own footer, with optional macOS App Lock (#1327) at the top and **Device Data** last because
+//  erasure is the end of the page in every sense.
 //
 //  The two data-sharing switches used to sit in a "Data Sharing" group with the audit-log file
 //  inventory beside them in a group of its own, which read as two unrelated features. They are one
@@ -32,11 +31,16 @@ struct PrivacySecuritySettingsView: View {
     var gifPreference: RemoteGIFLoadingPreference = .shared
     var stickerPreference: StickerLoadingPreference = .shared
     var linkPreviewPreference: LinkPreviewPreference = .shared
+    var appLock: (any AppLockPresenting)?
     @State private var showClearLogsConfirmation = false
     @State private var showEraseAppDataConfirmation = false
 
     var body: some View {
         SettingsScaffold(title: L10n.string("Privacy & Security")) {
+            if let appLock {
+                AppLockSettingsSection(controller: appLock)
+            }
+
             RemoteContentSection(
                 gifPreference: gifPreference,
                 stickerPreference: stickerPreference,
@@ -431,7 +435,7 @@ enum AuditLogByteCount {
 }
 
 #Preview("Privacy & Security") {
-    PrivacySecuritySettingsView(model: .preview())
+    PrivacySecuritySettingsView(model: .preview(), appLock: AppLockController.makeUnlockedPreview())
         .environment(WorkspaceState.preview())
         .frame(width: 600, height: 760)
 }

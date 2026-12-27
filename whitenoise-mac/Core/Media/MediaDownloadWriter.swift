@@ -71,35 +71,44 @@ actor MediaDownloadWriter {
         throw Self.failure(EEXIST, at: directory.appending(path: fileName))
     }
 
-    /// Write `data` to exactly `url`, replacing what is there.
-    ///
-    /// For a Save As destination only: the panel has already asked whether to replace an existing
-    /// file, so the unique-name stepping `write(_:fileName:into:)` does would undo the user's
-    /// answer. The panel's sandbox grant covers that one file and nothing beside it, so there is no
-    /// staging file — an atomic write's temporary sibling is exactly what the grant refuses.
-    ///
-    /// `O_NOFOLLOW` is a cheap guard, not a defense: the panel answers before the fetch finishes,
-    /// and a symlink left at the name in that gap fails the open (`ELOOP`) rather than sending the
-    /// bytes elsewhere. Another process running as the user — the only thing that can plant
-    /// anything in their folders — can already read and replace their files, so it is outside what
-    /// this write tries to withstand; other kinds of node at the name are not checked for.
+    /// Write `data` to exactly `url`, for a Save As destination.
     func replace(_ data: Data, at url: URL) throws {
-        let (descriptor, openError) = url.withUnsafeFileSystemRepresentation { path -> (Int32, Int32) in
-            guard let path else { return (-1, EINVAL) }
-            let descriptor = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0o644)
-            return (descriptor, errno)
-        }
-        guard descriptor >= 0 else { throw Self.failure(openError, at: url) }
+        try replace(at: url) { try data.write(to: $0) }
+    }
 
-        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: false)
-        do {
-            try handle.write(contentsOf: data)
-            try handle.close()
-        } catch {
-            try? handle.close()
-            throw error
+    /// Copy `source` to exactly `url`, for a Save As destination: a large file is cloned or copied
+    /// on disk rather than read through app memory.
+    func replace(contentsOf source: URL, at url: URL) throws {
+        try replace(at: url) { try FileManager.default.copyItem(at: source, to: $0) }
+    }
+
+    /// Puts the file `write` makes at exactly `url`, replacing the one there.
+    ///
+    /// The save panel has already asked whether to replace an existing file, so the unique-name
+    /// stepping `write(_:fileName:into:)` does would undo the user's answer. The panel's sandbox
+    /// grant covers that one file and nothing beside it, so the new file is made in the folder the
+    /// system hands out for replacing `url`. It takes the old one's place once it is complete, so a
+    /// write that fails (a full disk, say) leaves the user's file as it was.
+    ///
+    /// The panel answers before the fetch finishes. A link or a folder put at the name in that gap
+    /// is refused, never followed or removed. That is a cheap guard, not a defense: another process
+    /// running as the user can already read and replace their files.
+    private func replace(at url: URL, fileManager: FileManager = .default, write: (URL) throws -> Void) throws {
+        let folder = try fileManager.url(
+            for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true)
+        defer { try? fileManager.removeItem(at: folder) }
+        let staged = folder.appending(path: url.lastPathComponent)
+        try write(staged)
+        // Marked before it takes its real name, so the saved file is never unquarantined.
+        try FileQuarantine.markIfNeeded(staged)
+
+        // The item at the name itself, not what a link there points to.
+        let existing = try? fileManager.attributesOfItem(atPath: url.path(percentEncoded: false))
+        switch existing?[.type] as? FileAttributeType {
+        case nil: try fileManager.moveItem(at: staged, to: url)
+        case .typeRegular: _ = try fileManager.replaceItemAt(url, withItemAt: staged)
+        default: throw Self.failure(EEXIST, at: url)
         }
-        try FileQuarantine.markIfNeeded(url)
     }
 
     /// Hidden and unguessable: it shares the download folder with the user's own files, and it is

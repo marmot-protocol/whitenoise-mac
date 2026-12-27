@@ -25,6 +25,7 @@ nonisolated enum SettingsSearchTarget: String, Hashable, Sendable, CaseIterable 
     case notificationPreview
     case appearanceMode
     case language
+    case appLock
     case remoteGIFs
     case stickers
     case linkPreviews
@@ -161,6 +162,9 @@ nonisolated enum SettingsSearchIndex {
 
         // Privacy & Security
         page(.privacySecurity),
+        control(
+            .appLock, on: .privacySecurity, title: "Require authentication to unlock",
+            synonyms: "app lock, Touch ID, password, lock, biometric, security"),
         control(
             .remoteGIFs, on: .privacySecurity, title: "Automatically load remote GIFs",
             synonyms: "GIPHY, animations, GIF"),

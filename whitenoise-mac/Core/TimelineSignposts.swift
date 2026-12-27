@@ -14,7 +14,7 @@
 //  Coverage (see the call sites):
 //    • Pagination  — `subscription.paginateBackwards/Forwards` FFI (scroll-back/-forward)
 //    • Mapping     — sender resolution + `MessageItem.timeline` (Markdown AST build)
-//    • Store       — `replaceMessages` / `applyProjection` transcript mutation
+//    • Store       — `replaceMessages` transcript mutation
 //    • ImageDecode — `RemoteImageLoader.downsample` (CGImageSource thumbnailing)
 //
 

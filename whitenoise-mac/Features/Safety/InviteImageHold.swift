@@ -88,7 +88,18 @@ struct HeldAvatarImageButton: View {
     let seed: String
     let size: CGFloat
     let isSelected: Bool
+    var helpText: String? = nil
+    var accessibilityLabelText: String? = nil
     let reveal: @MainActor () -> Void
+    @Environment(\.locale) private var locale
+
+    func resolvedHelpText(locale: Locale) -> String {
+        helpText ?? L10n.string("Load photos in this invitation", locale: locale)
+    }
+
+    func resolvedAccessibilityLabel(locale: Locale) -> String {
+        accessibilityLabelText ?? L10n.string("Load Photos", locale: locale)
+    }
 
     var body: some View {
         let colors = AvatarPalette.colors(for: seed)
@@ -102,8 +113,8 @@ struct HeldAvatarImageButton: View {
         }
         .buttonStyle(.plain)
         .modifier(AvatarChromeModifier(isSelected: isSelected, ringColor: colors.border))
-        .help(L10n.string("Load photos in this invitation"))
-        .accessibilityLabel(L10n.string("Load Photos"))
+        .help(resolvedHelpText(locale: locale))
+        .accessibilityLabel(resolvedAccessibilityLabel(locale: locale))
     }
 }
 

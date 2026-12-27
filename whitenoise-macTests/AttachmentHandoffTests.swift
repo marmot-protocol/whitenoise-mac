@@ -295,7 +295,7 @@ struct AttachmentHandoffTests {
         )
     }
 
-    private static func document(index: UInt32?) -> MessageMediaAttachment {
+    private static func document(index: UInt32) -> MessageMediaAttachment {
         MessageMediaAttachment(
             id: "doc",
             reference: mediaAttachmentReference(mediaType: "application/pdf", fileName: "Report.pdf"),
@@ -316,34 +316,77 @@ struct AttachmentHandoffTests {
         #expect(Self.document(index: 0).localTarget(in: Self.message(source: nil)) == nil)
     }
 
-    /// References parsed locally from a record that predates FFI media resolution carry no slot.
-    @Test func aLocallyParsedReferenceHasNoSlot() {
-        #expect(Self.document(index: nil).localTarget(in: Self.message(source: "2")) == nil)
-    }
-
     @Test func timelineMediaKeepsTheSlotMDKResolved() {
         let reference = mediaAttachmentReference(mediaType: "application/pdf", fileName: "Report.pdf")
-        let attachments = MessageMediaParser.attachments(
-            resolvedMedia: [.accepted(attachmentIndex: 3, reference: reference)],
-            mediaJson: nil, tags: [], messageIdHex: "m1")
+        let attachments = MessageMediaAttachment.attachments(
+            [.accepted(attachmentIndex: 3, reference: reference)], messageIdHex: "m1")
         #expect(attachments.first?.attachmentIndex == 3)
     }
 
     // MARK: Save As
 
-    @Test func savingOverAnExistingFileReplacesIt() throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("handoff-copy-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    /// Under a new name or over a file the save panel already asked about. The leased file stays,
+    /// and the copy is quarantined whatever it replaced.
+    @Test(arguments: [nil, "old"])
+    func savingALeasedFileCopiesIt(over existing: String?) async throws {
+        let directory = try uniqueTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let source = directory.appendingPathComponent("lease.pdf")
         let destination = directory.appendingPathComponent("Report.pdf")
         try Data("new".utf8).write(to: source)
-        try Data("old".utf8).write(to: destination)
+        if let existing { try Data(existing.utf8).write(to: destination) }
 
-        try RetainedAttachmentFileCopy.copy(from: source, to: destination)
+        try await MediaDownloadWriter.shared.replace(contentsOf: source, at: destination)
 
         #expect(try Data(contentsOf: destination) == Data("new".utf8))
-        #expect(FileManager.default.fileExists(atPath: source.path(percentEncoded: false)))
+        #expect(FileQuarantine.isQuarantined(destination))
+        #expect(try Data(contentsOf: source) == Data("new".utf8))
+    }
+
+    /// The disk is full, or the lease is gone: the file that was to be replaced is still there.
+    @Test func aCopyThatFailsLeavesTheFileItWasToReplace() async throws {
+        let directory = try uniqueTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let destination = directory.appendingPathComponent("Report.pdf")
+        try Data("old".utf8).write(to: destination)
+
+        await #expect(throws: (any Error).self) {
+            try await MediaDownloadWriter.shared.replace(
+                contentsOf: directory.appendingPathComponent("gone.pdf"), at: destination)
+        }
+
+        #expect(try Data(contentsOf: destination) == Data("old".utf8))
+    }
+
+    /// MarmotKit can't always lend the file; then its bytes are written. They go into a new file
+    /// that takes the old one's place, never into the old one, so no failure can leave half of each.
+    @Test func savingBytesNeverWritesIntoTheFileItReplaces() async throws {
+        let directory = try uniqueTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let destination = directory.appendingPathComponent("Report.pdf")
+        try Data("old".utf8).write(to: destination)
+        // A second name for the old file shows what became of it.
+        let old = directory.appendingPathComponent("old.pdf")
+        try FileManager.default.linkItem(at: destination, to: old)
+
+        try await MediaDownloadWriter.shared.replace(Data("new".utf8), at: destination)
+
+        #expect(try Data(contentsOf: destination) == Data("new".utf8))
+        #expect(try Data(contentsOf: old) == Data("old".utf8))
+    }
+
+    @Test func aFolderAtTheChosenNameIsNotRemoved() async throws {
+        let directory = try uniqueTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let folder = directory.appendingPathComponent("Report.pdf", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let inside = folder.appendingPathComponent("kept")
+        try Data("kept".utf8).write(to: inside)
+
+        await #expect(throws: (any Error).self) {
+            try await MediaDownloadWriter.shared.replace(Data("new".utf8), at: folder)
+        }
+
+        #expect(FileManager.default.fileExists(atPath: inside.path(percentEncoded: false)))
     }
 }

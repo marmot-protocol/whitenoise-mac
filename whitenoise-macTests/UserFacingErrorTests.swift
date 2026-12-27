@@ -110,5 +110,22 @@ struct UserFacingErrorTests {
         #expect(
             UserFacingError.message(for: Nip46ErrorFfi.Rejected)
                 == UserFacingError.message(for: MarmotKitError.Nip46(reason: .Rejected)))
+        let busy = UserFacingError.message(for: Nip46ErrorFfi.Busy)
+        let accountBound = UserFacingError.message(for: Nip46ErrorFfi.AccountBound)
+        let clientKeyInUse = UserFacingError.message(for: Nip46ErrorFfi.ClientKeyInUse)
+        #expect(accountBound == UserFacingError.message(for: MarmotKitError.Nip46(reason: .AccountBound)))
+        #expect(clientKeyInUse == UserFacingError.message(for: MarmotKitError.Nip46(reason: .ClientKeyInUse)))
+        #expect(accountBound != busy)
+        #expect(clientKeyInUse != busy)
+        #expect(accountBound != clientKeyInUse)
+    }
+
+    @Test func relayWarningAndRepairErrorsHaveDistinctCopy() {
+        let generic = L10n.string("Something went wrong. Please try again.")
+        let notDismissible = UserFacingError.message(for: MarmotKitError.RelayWarningNotDismissible)
+        let staleProposal = UserFacingError.message(for: MarmotKitError.StaleRelayRepairProposal)
+        #expect(notDismissible != generic)
+        #expect(staleProposal != generic)
+        #expect(notDismissible != staleProposal)
     }
 }

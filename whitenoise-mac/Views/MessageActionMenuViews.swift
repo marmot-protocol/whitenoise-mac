@@ -59,6 +59,7 @@ struct MessageRowAction: Identifiable {
         translation: MessageTranslationViewModel? = nil,
         readAloud: ReadAloudViewModel? = nil,
         discardFailedSend: (() -> Void)? = nil,
+        retryDelivery: (() -> Void)? = nil,
         focusComposer: @escaping () -> Void = {},
         dismiss: @escaping () -> Void = {}
     ) -> [MessageRowAction] {
@@ -67,7 +68,7 @@ struct MessageRowAction: Identifiable {
         // Dropped rather than disabled while a retry is already running, so this list agrees with
         // the hover strip's Retry, which stands down for that window too. `retryDelivery` would
         // refuse the second call anyway; the point is not to offer a click that does nothing.
-        if message.offersDeliveryRetry(at: now), !workspace.isRetryingDelivery(of: message) {
+        if let retryDelivery, message.offersDeliveryRetry(at: now), !workspace.isRetryingDelivery(of: message) {
             actions.append(
                 MessageRowAction(
                     kind: .retry,
@@ -75,7 +76,7 @@ struct MessageRowAction: Identifiable {
                     systemImage: nil,
                     role: nil
                 ) {
-                    Task { await workspace.retryDelivery(of: message) }
+                    retryDelivery()
                     dismiss()
                 })
         }
@@ -220,7 +221,7 @@ struct MessageRowAction: Identifiable {
             let request = MessageTranslationRequest(
                 messageId: messageId,
                 text: text,
-                sourceDigest: MessageTranslationSource.digest(of: message.wireBody)
+                sourceDigest: MessageTranslationSource.digest(of: message.body)
             )
             return MessageRowAction(
                 kind: .translate, title: L10n.string("Translate"), systemImage: "globe", role: nil
@@ -256,15 +257,17 @@ struct MessageRowAction: Identifiable {
         }
         guard !readAloud.isMicrophoneBusy else { return nil }
         var request: ReadAloudRequest?
-        let sourceDigest = MessageTranslationSource.digest(of: message.wireBody)
-        if case .translated(let translated, _) = translation?.phase(for: message.id),
-            let text = ReadAloudText.speakable(translated)
-        {
+        let sourceDigest = MessageTranslationSource.digest(of: message.body)
+        if case .translated(let translated, _) = translation?.phase(for: message.id) {
+            // The bubble shows the translation: read that or nothing, never the original behind it.
+            guard let text = ReadAloudText.speakable(translated) else { return nil }
             request = ReadAloudRequest(
                 messageId: message.id, text: text, sourceDigest: sourceDigest,
                 language: translation?.target.minimalIdentifier)
-        } else if let text = ReadAloudText.speakable(message) {
-            request = ReadAloudRequest(messageId: message.id, text: text, sourceDigest: sourceDigest)
+        } else if let speakable = ReadAloudText.speakable(message) {
+            request = ReadAloudRequest(
+                messageId: message.id, text: speakable.text, sourceDigest: sourceDigest,
+                languageSample: speakable.languageSample)
         }
         guard var request else { return nil }
         if message.hasFiniteRetentionExpiry, let expiresAt = message.retentionExpiresAt {
@@ -278,8 +281,8 @@ struct MessageRowAction: Identifiable {
         }
     }
 
-    /// The same two recovery actions for a media message that never reached the core: the bubble
-    /// the transcript renders while a send is on its way out, once that send has failed.
+    /// The same two recovery actions for a message that never reached the core: the bubble the
+    /// transcript renders while a send is on its way out, once that send has failed.
     ///
     /// Deliberately the same type the committed rows build, so both open `MessageOverflowMenu` and
     /// a failed row's actions live in one place whichever half of the send it is stranded in. The
@@ -287,24 +290,24 @@ struct MessageRowAction: Identifiable {
     /// neither action would do anything.
     @MainActor
     static func all(
-        for message: PendingOutgoingMediaMessage,
+        for message: PendingOutgoingMessage,
         workspace: WorkspaceState,
         dismiss: @escaping () -> Void = {}
     ) -> [MessageRowAction] {
-        guard message.state == .failed else { return [] }
+        guard message.isFailed else { return [] }
         var actions = [
             MessageRowAction(kind: .retry, title: L10n.string("Retry"), systemImage: nil, role: nil) {
                 dismiss()
-                workspace.retryPendingOutgoingMediaMessage(message.id)
+                workspace.retryOutgoingMessage(message.id)
             }
         ]
-        // A caption is the words of a send that never got out, as a staged text's are.
-        let caption = resolvedMentions(in: message.caption, workspace: workspace)
-        if !caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        // The words are all the user has of a send that never got out; let them take them.
+        let text = resolvedMentions(in: message.text, workspace: workspace)
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             actions.append(
                 MessageRowAction(kind: .copy, title: L10n.string("Copy Text"), systemImage: "doc.on.doc", role: nil) {
                     dismiss()
-                    workspace.copyText(caption)
+                    workspace.copyText(text)
                 })
         }
         actions.append(
@@ -313,7 +316,7 @@ struct MessageRowAction: Identifiable {
             // skips the deletion confirmation the committed rows go through, for the same reason.
             MessageRowAction(kind: .delete, title: L10n.string("Remove"), systemImage: nil, role: .destructive) {
                 dismiss()
-                workspace.discardPendingOutgoingMediaMessage(message.id)
+                workspace.outgoingMessages.remove { $1.id == message.id }
             })
         return actions
     }
@@ -326,45 +329,17 @@ struct MessageRowAction: Identifiable {
         return MentionDisplayResolver.resolve(
             in: text, mentionNames: workspace.cachedMentionNames(groupIdHex: groupIdHex))
     }
-
-    /// The same two recovery actions again, for a text message that never got out. Text reaches this
-    /// state two ways media cannot: queued behind a send that is still timing out, or rolled back by
-    /// the core after its own publish failed.
-    @MainActor
-    static func all(
-        for message: PendingOutgoingTextMessage,
-        workspace: WorkspaceState,
-        dismiss: @escaping () -> Void = {}
-    ) -> [MessageRowAction] {
-        guard message.state == .failed else { return [] }
-        return [
-            MessageRowAction(kind: .retry, title: L10n.string("Retry"), systemImage: nil, role: nil) {
-                dismiss()
-                workspace.retryPendingOutgoingTextMessage(message.id)
-            },
-            // The words are all the user has of a send that never got out; let them take them.
-            MessageRowAction(kind: .copy, title: L10n.string("Copy Text"), systemImage: "doc.on.doc", role: nil) {
-                dismiss()
-                workspace.copyText(resolvedMentions(in: message.text, workspace: workspace))
-            },
-            MessageRowAction(kind: .delete, title: L10n.string("Remove"), systemImage: nil, role: .destructive) {
-                dismiss()
-                workspace.discardPendingOutgoingTextMessage(message.id)
-            },
-        ]
-    }
 }
 
 /// Removes a failed own send for the row menu and the selection toolbar alike: discarded on this
-/// device through the conversation model, with its own decrypted media dropped from the host cache
-/// and any failure on the error line.
+/// device through the conversation model, with its own decrypted media dropped from the host cache.
+/// Returns the message to show when the send could not be discarded, or `nil`.
 @MainActor
 enum FailedSendDiscard {
-    static func run(_ message: MessageItem, model: ConversationViewModel, workspace: WorkspaceState) async {
-        let failure = await model.discardFailedSend(messageIdHex: message.id) { [cache = workspace.mediaDiskCache] in
+    static func run(_ message: MessageItem, model: ConversationViewModel, workspace: WorkspaceState) async -> String? {
+        await model.discardFailedSend(messageIdHex: message.id) { [cache = workspace.mediaDiskCache] in
             await cache.purgeEntries(accountId: model.account.id, ciphertextSha256s: $0)
         }
-        if let failure { workspace.reportUserActionError(failure) }
     }
 }
 
@@ -413,7 +388,7 @@ nonisolated enum MessageRowActionGrouping {
 /// The items behind a ⋯ control, for a native `Menu`: `MessageRowAction`s in their menu groups,
 /// with the symbol only on the actions that carry one (M-30).
 ///
-/// Shared with the staged-send bubbles (`PendingOutgoingOverflowControl`), which build their
+/// Shared with the staged-send bubble (`PendingOutgoingMessageBubble`), which builds its
 /// actions from a message the core has never seen: a failed row is a failed row, and the two menus
 /// must not drift into different shapes.
 struct MessageOverflowMenu: View {
@@ -479,6 +454,7 @@ struct MessageContextMenuItems: View {
     var translation: MessageTranslationViewModel?
     var readAloud: ReadAloudViewModel?
     var discardFailedSend: (() -> Void)?
+    var retryDelivery: (() -> Void)?
 
     var body: some View {
         let sections = MessageRowActionGrouping.sections(
@@ -489,6 +465,7 @@ struct MessageContextMenuItems: View {
                 translation: translation,
                 readAloud: readAloud,
                 discardFailedSend: discardFailedSend,
+                retryDelivery: retryDelivery,
                 focusComposer: composerFocusRequester.request
             )
         )

@@ -36,10 +36,13 @@ final class AppLifecycleObserver {
 
 @main
 struct whitenoise_macApp: App {
+    @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @Environment(\.scenePhase) private var scenePhase
     @State private var workspace: WorkspaceState
     @State private var session: SessionState
     @State private var settings: SettingsWindowCoordinator
+    @State private var appLock: AppLockController
+    @State private var mediaLibrary: MediaLibraryWindowCoordinator
     /// Add Profile from a signed-in workspace. App-owned rather than the window's, so a request
     /// made from Settings survives the main window being reopened to show it.
     @State private var addProfile: AddProfileSheetModel
@@ -52,11 +55,13 @@ struct whitenoise_macApp: App {
     /// only knows the messenger; see `NotificationResponseRouter`.
     private let notificationResponses: NotificationResponseRouter
     private let lifecycleObserver: AppLifecycleObserver
+    private let appLockLifecycleObserver: AppLockLifecycleObserver?
     @State private var softwareUpdater: SoftwareUpdateController
     private let isUIFixture: Bool
     private let isUnitTestHost: Bool
 
     static let mainWindowID = "main"
+    static let mediaLibraryWindowID = "media-library"
 
     init() {
         ThinOverlayScroller.installAppWide()
@@ -66,19 +71,72 @@ struct whitenoise_macApp: App {
         _workspace = State(initialValue: workspace)
         _session = State(initialValue: session)
         let settings = SettingsWindowCoordinator(workspace: workspace)
+        let appLock = AppLockController(
+            preference: workspace.preferences.appLock,
+            startsLockedIfEnabled: !configuration.isUnitTestHost && !configuration.isUIFixture
+        )
         let addProfile = AddProfileSheetModel()
         settings.installAddProfileAction { [weak workspace] in
             if let workspace { addProfile.begin(in: workspace) }
         }
+        settings.installAppLockGuard { [weak appLock] destination in
+            guard let appLock, appLock.isLocked else { return false }
+            appLock.enqueueOrOpenSettings(page: destination) { _ in }
+            return true
+        }
         _settings = State(initialValue: settings)
+        _appLock = State(initialValue: appLock)
+        let mediaLibrary = MediaLibraryWindowCoordinator(workspace: workspace)
+        mediaLibrary.installDictationCanceller { [weak session] in
+            session?.accountScope?.selectedConversationModel?.dictation.cancel(restoringDraft: true)
+        }
+        mediaLibrary.installAppLockGuard { [weak appLock] in
+            appLock?.isLocked == true
+        }
+        _mediaLibrary = State(initialValue: mediaLibrary)
         _addProfile = State(initialValue: addProfile)
         let notificationResponses = NotificationResponseRouter(
             workspace: workspace,
             onOpenSettingsPage: { [weak settings] page in
                 settings?.open(at: page)
             },
+            appLock: appLock,
             onboarding: { [weak session] in
                 session?.accountScope?.onboarding
+            }
+        )
+        appLock.installHandlers(
+            onDidLock: { [weak workspace, weak session] in
+                if let window = ConversationWindowIdentity.window {
+                    ConversationWindowIdentity.coveredByViewer.add(window)
+                }
+                for window in NSApplication.shared.windows {
+                    window.makeFirstResponder(nil)
+                    for sheet in window.sheets {
+                        window.endSheet(sheet)
+                    }
+                }
+                workspace?.cancelVoiceRecording()
+                if let conversation = session?.accountScope?.selectedConversationModel {
+                    conversation.dictation.cancel(restoringDraft: true)
+                    conversation.readAloud.end()
+                    conversation.voicePlayback.stop()
+                    conversation.playbackFocus.yieldAll()
+                }
+            },
+            onDidUnlock: {
+                if let window = ConversationWindowIdentity.window {
+                    ConversationWindowIdentity.coveredByViewer.remove(window)
+                }
+            },
+            onReplayDeepLink: { [weak workspace] url in
+                workspace?.handleDeepLinkURL(url)
+            },
+            onReplayNotificationResponse: { [weak notificationResponses] userInfo in
+                notificationResponses?.route(userInfo)
+            },
+            onReplaySettingsOpen: { [weak settings] page in
+                settings?.open(at: page)
             }
         )
         workspace.localNotificationCenter.setResponseHandler { [weak notificationResponses] response, completion in
@@ -90,16 +148,21 @@ struct whitenoise_macApp: App {
         }
         self.notificationResponses = notificationResponses
         self.lifecycleObserver = AppLifecycleObserver(workspace: workspace)
+        self.appLockLifecycleObserver =
+            configuration.isUnitTestHost || configuration.isUIFixture
+            ? nil
+            : AppLockLifecycleObserver(controller: appLock)
         let shouldStartUpdater = !configuration.isUnitTestHost && !configuration.isUIFixture
         _softwareUpdater = State(initialValue: SoftwareUpdateController(shouldStartUpdater: shouldStartUpdater))
         isUIFixture = configuration.isUIFixture
         isUnitTestHost = configuration.isUnitTestHost
+        appDelegate.quitConfirmation = QuitConfirmation(workspace: workspace)
     }
 
     var body: some Scene {
         // The messenger keeps its single window and its existing selection, drafts and session.
         Window("White Noise", id: Self.mainWindowID) {
-            ContentView(settings: settings, addProfile: addProfile)
+            ContentView(settings: settings, addProfile: addProfile, appLock: appLock, mediaLibrary: mediaLibrary)
                 .environment(workspace)
                 .environment(session)
                 .task {
@@ -153,8 +216,14 @@ struct whitenoise_macApp: App {
         // window. Both windows use the same scope and observe the same account event streams.
         .onChange(of: workspace.phase) {
             settings.synchronize()
+            mediaLibrary.synchronize()
             addProfile.synchronize(with: workspace)
             notificationResponses.phaseDidChange()
+            appLock.reconcileSignedInAccounts(
+                workspace.signedInAccounts,
+                activeAccountId: workspace.activeAccountId,
+                phase: workspace.phase
+            )
             // Launch shows the chats as soon as they are read, but `bootstrap()` only returns once
             // every profile's relay refresh has answered, which can take a long time. Waiting for
             // it left the restored account without its scope: its chats were listed, but none
@@ -169,14 +238,23 @@ struct whitenoise_macApp: App {
                 await synchronizeAccountScope()
             }
         }
-        .onChange(of: workspace.showsMessengerChrome, initial: true) { settings.synchronize() }
+        .onChange(of: workspace.showsMessengerChrome, initial: true) {
+            settings.synchronize()
+            mediaLibrary.synchronize()
+        }
         .onChange(of: workspace.isOffline, initial: true) {
             session.updateConnectivity(available: !workspace.isOffline)
         }
         .onChange(of: workspace.developerMode) { settings.synchronize() }
         .onChange(of: workspace.signedInAccounts.map(\.id)) {
             settings.synchronize()
+            mediaLibrary.synchronize()
             addProfile.synchronize(with: workspace)
+            appLock.reconcileSignedInAccounts(
+                workspace.signedInAccounts,
+                activeAccountId: workspace.activeAccountId,
+                phase: workspace.phase
+            )
         }
         .onChange(of: applicationBadgeCount, initial: true) { _, count in
             dockBadge.apply(count: count)
@@ -186,6 +264,12 @@ struct whitenoise_macApp: App {
         }
         .onChange(of: workspace.activeAccountId) { previousAccountId, _ in
             settings.synchronize()
+            mediaLibrary.synchronize()
+            appLock.reconcileSignedInAccounts(
+                workspace.signedInAccounts,
+                activeAccountId: workspace.activeAccountId,
+                phase: workspace.phase
+            )
             // Clear the old account's badge before the replacement scope can publish its total.
             dockBadge.activeAccountDidChange(
                 from: previousAccountId,
@@ -212,8 +296,13 @@ struct whitenoise_macApp: App {
                 }
             }
         }
-        .onChange(of: LinkRequestsObserveKey(runtime: runtimeIdentity, signedIn: workspace.signedInAccounts.map(\.id)))
-        {
+        .onChange(
+            of: ProfilesKey(
+                runtime: runtimeIdentity, signedIn: SessionState.profilesToSweep(in: workspace).map(\.id))
+        ) {
+            session.startRetentionSweeps(in: workspace)
+        }
+        .onChange(of: ProfilesKey(runtime: runtimeIdentity, signedIn: workspace.signedInAccounts.map(\.id))) {
             linkRequestsObservation?.cancel()
             guard let client = workspace.client else { return }
             let requestLedger = DeviceLinkRequestLedger(defaults: workspace.preferences.defaults)
@@ -251,22 +340,52 @@ struct whitenoise_macApp: App {
             }
             CommandGroup(replacing: .appSettings) {
                 SettingsCommandButton(
-                    isEnabled: workspace.showsMessengerChrome,
+                    isEnabled: workspace.showsMessengerChrome && !appLock.isLocked,
                     locale: workspace.preferredLocale,
                     coordinator: settings
                 )
             }
+            CommandGroup(after: .appSettings) {
+                Button(L10n.string("Lock White Noise", locale: workspace.preferredLocale)) {
+                    appLock.lockNow()
+                }
+                .keyboardShortcut("l", modifiers: [.command, .control])
+                .disabled(!appLock.canLockManually)
+            }
+            CommandGroup(after: .sidebar) {
+                MediaLibraryCommandButton(
+                    isEnabled: workspace.showsMessengerChrome && !appLock.isLocked,
+                    locale: workspace.preferredLocale,
+                    coordinator: mediaLibrary
+                )
+            }
             MessengerCommands(
-                locale: workspace.preferredLocale, endingGroupIDs: session.accountScope?.endingGroupIds ?? [])
+                locale: workspace.preferredLocale,
+                endingGroupIDs: session.accountScope?.endingGroupIds ?? [],
+                isLocked: appLock.isLocked
+            )
         }
 
         Settings {
-            SettingsWindowView(coordinator: settings, workspace: workspace, session: session)
+            SettingsWindowView(coordinator: settings, workspace: workspace, session: session, appLock: appLock)
         }
         // The window takes the view's fixed size and cannot be resized (M-33). Unified, so the
         // history arrows sit beside the page title (see `SettingsWindowRegistration`).
         .windowResizability(.contentSize)
         .windowToolbarStyle(.unified(showsTitle: true))
+
+        Window(L10n.string("Media & Files", locale: workspace.preferredLocale), id: Self.mediaLibraryWindowID) {
+            AccountMediaLibraryWindowView(
+                workspace: workspace,
+                session: session,
+                coordinator: mediaLibrary,
+                appLock: appLock
+            )
+            .environment(\.locale, workspace.preferredLocale)
+        }
+        .defaultSize(width: 720, height: 560)
+        .windowResizability(.contentMinSize)
+        .restorationBehavior(.disabled)
     }
 
     private var runtimeIdentity: ObjectIdentifier? {
@@ -327,13 +446,13 @@ struct whitenoise_macApp: App {
             // A bulk action from the chat-list selection ran against MDK directly; bring the
             // legacy chat state along, as each single-row action does after its own mutation.
             chatsDidChange: { [weak workspace] changes in
-                guard let workspace, let accountID = activatingAccountID,
-                    workspace.activeAccountId == accountID
-                else { return }
-                let removed = changes.removedGroupIds
-                for groupIdHex in removed {
-                    workspace.clearMediaReferenceResolutionCache(forAccountId: accountID, groupIdHex: groupIdHex)
+                guard let workspace, let accountID = activatingAccountID else { return }
+                // A switch to another account ends a bulk delete, but not what it has deleted.
+                for groupIdHex in changes.deletedGroupIds {
+                    workspace.purgeHiddenMessages(accountId: accountID, groupIdHex: groupIdHex)
                 }
+                guard workspace.activeAccountId == accountID else { return }
+                let removed = changes.removedGroupIds
                 if let open = workspace.groupDetailsSnapshot?.groupIdHex, removed.contains(open) {
                     workspace.closeGroupDetails()
                 }
@@ -342,9 +461,13 @@ struct whitenoise_macApp: App {
                 if case .chat(let open) = workspace.selection, changes.deletedGroupIds.contains(open) {
                     workspace.leaveActiveConversation()
                     workspace.selection = nil
-                    workspace.pruneMessageCache(keeping: nil)
                 }
                 await workspace.reloadChats(forceFreshSnapshot: true)
+            },
+            // Runs also when another profile was opened meanwhile: the chat is gone either way.
+            chatWasDeleted: { [weak workspace] groupIdHex in
+                guard let workspace, let accountID = activatingAccountID else { return }
+                await ChatDeletion.cleanUp(after: groupIdHex, accountId: accountID, in: workspace)
             },
             globalMessageSearchScopes: { [weak workspace] in
                 guard let workspace, let accountID = activatingAccountID,
@@ -363,11 +486,11 @@ struct whitenoise_macApp: App {
                 else { return .none }
                 return workspace.activeContactNicknames
             },
-            sweepExpiredRetention: { [weak workspace] in
+            openAttachmentSource: { [weak workspace, weak mediaLibrary] groupIdHex, messageIdHex in
                 guard let workspace, let accountID = activatingAccountID,
                     workspace.activeAccountId == accountID
-                else { return false }
-                return await workspace.sweepExpiredRetentionBestEffort()
+                else { return }
+                _ = mediaLibrary?.openAttachmentSource(groupIdHex: groupIdHex, messageIdHex: messageIdHex)
             },
             // Read Aloud stays silent while the composer records: the recorder is the workspace's.
             isRecordingVoiceMessage: { [weak workspace] in
@@ -387,14 +510,16 @@ struct whitenoise_macApp: App {
         chatListModel.rememberedDirectPeer = { [weak workspace] groupIdHex in
             workspace?.rememberedDirectPeer(groupIdHex: groupIdHex, accountId: account.id)
         }
-        chatListModel.cachedRoster = { [weak workspace] groupIdHex in
-            workspace?.groupMemberDetailsCache[groupIdHex]
+        chatListModel.picturesRead = { [weak workspace, weak chatListModel] in
+            guard let workspace, let chatListModel else { return }
+            workspace.redrawChats(account: account, pictures: chatListModel.avatarBytesByReference)
         }
-        await chatListModel.setSnapshotObserver { [weak workspace, weak chatListModel] snapshot in
+        await chatListModel.setSnapshotObserver { [weak workspace, weak chatListModel] reading in
             guard let workspace, let chatListModel else { return }
             await workspace.applyPresentedChatListSnapshot(
-                snapshot,
-                account: account,
+                reading.snapshot,
+                account: reading.account,
+                askedAt: reading.askedAt,
                 avatarBytesByReference: chatListModel.avatarBytesByReference
             )
         }
@@ -450,7 +575,8 @@ final class ConversationProjectionCoordinator {
                 let current = workspace?.selectedChat?.id == chat.id ? workspace?.selectedChat : chat
                 let isPending = current?.pendingConfirmation ?? chat.pendingConfirmation
                 let isHeld =
-                    inviteImageReveals?.holdsImages(chatID: chat.id, isPendingInvitation: isPending) ?? isPending
+                    LockdownModeMonitor.shared.isEnabled
+                    || (inviteImageReveals?.holdsImages(chatID: chat.id, isPendingInvitation: isPending) ?? isPending)
                 await avatarAssets?.load(
                     .conversation(
                         snapshot,
@@ -481,13 +607,12 @@ final class ConversationProjectionCoordinator {
             return
         }
         await blockedUsers.setChangeObserver { [weak model] _ in
-            guard let snapshot = model?.snapshot else { return }
-            await presenter.install(snapshot)
+            await model?.presentAgain()
         }
         // A block list that loaded or changed before the observer above was attached reached no
         // one: present again, so avatars held while it was unknown are requested now.
-        if blockedUsers.knownBlockedAccountIDs != blockListAtFirstInstall, let snapshot = model.snapshot {
-            await presenter.install(snapshot)
+        if blockedUsers.knownBlockedAccountIDs != blockListAtFirstInstall {
+            await model.presentAgain()
         }
         guard !presenter.isInvalidated,
             !Task.isCancelled,
@@ -505,7 +630,7 @@ final class ConversationProjectionCoordinator {
     }
 }
 
-private struct LinkRequestsObserveKey: Equatable {
+private struct ProfilesKey: Equatable {
     let runtime: ObjectIdentifier?
     let signedIn: [String]
 }
@@ -513,8 +638,8 @@ private struct LinkRequestsObserveKey: Equatable {
 /// Fences overlapping conversation snapshot presentations onto `WorkspaceState` for one open chat.
 /// Task cancellation cannot replace `latestInstallGeneration` here because `install(_:)` is driven
 /// concurrently by the window receive loop, user window commands (`page`/`jump`/`returnToLatest`),
-/// `setSnapshotObserver`, and `blockedUsers.setChangeObserver` on separate tasks that interleave
-/// across avatar loads and off-main Markdown mapping.
+/// `setSnapshotObserver`, a changed block list and a changed nickname on separate tasks that
+/// interleave across avatar loads and off-main Markdown mapping.
 @MainActor
 final class ConversationSnapshotPresenter {
     private let account: AccountItem

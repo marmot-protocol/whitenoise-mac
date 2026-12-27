@@ -35,6 +35,7 @@ final class DiagnosticsSettingsViewModel {
 
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
     @ObservationIgnored private let productAnalytics: ProductAnalyticsRecorder?
+    @ObservationIgnored private var isActive = true
 
     init(
         runtime: (any MarmotRuntime)?,
@@ -66,28 +67,29 @@ final class DiagnosticsSettingsViewModel {
             // and losing it to a failed status or audit read would let the prompt close without
             // recording a decline, leaving the receipt pending for the next sign-in.
             let receipt = try await FFIExecutor.run { [runtime] in try runtime.usageDiagnosticsSettings() }
-            guard !Task.isCancelled else { return }
+            guard isActive else { return }
             settings = receipt
             let loaded = try await FFIExecutor.run { [runtime] in
                 (try runtime.usageDiagnosticsStatus(), try runtime.auditLogSettings())
             }
-            guard !Task.isCancelled else { return }
+            guard isActive else { return }
             status = loaded.0
             auditSettings = loaded.1
             configureProductAnalytics(for: receipt)
             error = nil
             await loadAuditLogs()
-        } catch is CancellationError {
-            return
         } catch {
             productAnalytics?.deactivate()
             self.error = .unavailable(UserFacingError.message(for: error))
         }
         // Retention is its own read with its own error: the settings above failing must not take
         // the pickers away. Still inside `isLoading`, so the pickers stay disabled until it lands.
-        guard !Task.isCancelled else { return }
         await retention.load()
     }
+
+    /// The account is gone. A load outlives the page that asked for it, and one that ends after this
+    /// installs nothing and must not start the usage reports again.
+    func deactivate() { isActive = false }
 
     func setEnabled(_ enabled: Bool) async {
         guard let runtime, !isSavingUsage else { return }
@@ -204,12 +206,10 @@ final class DiagnosticsSettingsViewModel {
         defer { isLoadingAuditLogs = false }
         do {
             let files = try await FFIExecutor.run { [runtime] in try runtime.auditLogFiles() }
-            try Task.checkCancellation()
+            guard isActive else { return }
             auditLogFiles = Self.sortedAuditLogFiles(files)
             hasLoadedAuditLogs = true
             error = nil
-        } catch is CancellationError {
-            return
         } catch {
             auditLogFiles = []
             hasLoadedAuditLogs = false

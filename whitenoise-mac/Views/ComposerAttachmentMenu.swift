@@ -2,7 +2,8 @@
 //  ComposerAttachmentMenu.swift
 //  whitenoise-mac
 //
-//  The composer's `+` button: every way to put something other than text into a message.
+//  The composer's `+` button: every way to put something other than text into a message, and the
+//  occasional tools for the text itself (Translate).
 //
 
 import AppKit
@@ -16,24 +17,28 @@ import SwiftUI
 /// videos), and no location or contact sends. Declaration order is the presented order, and
 /// `available(gifsAvailable:stickersAvailable:customEmojiAvailable:pollsAvailable:)` is the whole
 /// decision the menu makes, so it stays assertable without a view. Voice Message is a control in
-/// the field again (M-180), so it is not here.
+/// the field again (M-180), so it is not here. Translate sits last: it acts on the typed draft
+/// rather than adding to it, and is used rarely enough not to earn a control in the field.
 nonisolated enum ComposerAttachmentOption: String, CaseIterable, Hashable, Sendable {
     case files
     case gifs
     case stickers
     case customEmoji
     case poll
+    case translate
 
     /// `pollsAvailable` is false only where the menu has no poll composer behind it; MDK 0.13
     /// accepts polls in direct conversations as well as groups. `stickersAvailable` is false where
     /// the conversation cannot send or has no account's sticker library behind it.
     /// `customEmojiAvailable` is false where the composer's emoji picker offers no custom emoji
-    /// (an edit, which is saved as plain text).
+    /// (an edit, which is saved as plain text). `translateAvailable` is true while the field holds
+    /// words and Apple Translation exists on this Mac.
     static func available(
         gifsAvailable: Bool,
         stickersAvailable: Bool = false,
         customEmojiAvailable: Bool = false,
-        pollsAvailable: Bool = false
+        pollsAvailable: Bool = false,
+        translateAvailable: Bool = false
     ) -> [Self] {
         allCases.filter { option in
             switch option {
@@ -42,6 +47,7 @@ nonisolated enum ComposerAttachmentOption: String, CaseIterable, Hashable, Senda
             case .stickers: stickersAvailable
             case .customEmoji: customEmojiAvailable
             case .poll: pollsAvailable
+            case .translate: translateAvailable
             }
         }
     }
@@ -54,7 +60,7 @@ nonisolated enum ComposerAttachmentOption: String, CaseIterable, Hashable, Senda
     }
 
     /// Files and Poll end in an ellipsis because a panel or sheet follows; GIFs, Stickers and
-    /// Custom Emoji open a picker, so they do not.
+    /// Custom Emoji open a picker, and Translate a card above the field, so they do not.
     var titleKey: String {
         switch self {
         case .files: "Files…"
@@ -62,6 +68,7 @@ nonisolated enum ComposerAttachmentOption: String, CaseIterable, Hashable, Senda
         case .stickers: "Stickers"
         case .customEmoji: "Custom Emoji"
         case .poll: "Poll…"
+        case .translate: "Translate"
         }
     }
 
@@ -73,6 +80,7 @@ nonisolated enum ComposerAttachmentOption: String, CaseIterable, Hashable, Senda
         case .stickers: "face.dashed"
         case .customEmoji: "face.smiling"
         case .poll: "chart.bar.xaxis"
+        case .translate: "translate"
         }
     }
 }
@@ -95,7 +103,7 @@ nonisolated enum ComposerAttachmentOption: String, CaseIterable, Hashable, Senda
 /// `giphyAPIKey` is nil when this build carries no GIPHY key, or when the conversation cannot send
 /// right now; either way the GIFs entry is left out, the way the iOS menu leaves it out.
 /// `onCreatePoll`, `stickers` and `onCustomEmoji` are nil where that cannot be sent, which leaves
-/// their entries out the same way.
+/// their entries out the same way; `onTranslate` is nil while there is no draft to translate.
 struct ComposerAttachmentMenu: View {
     let giphyAPIKey: String?
     let isDisabled: Bool
@@ -105,6 +113,7 @@ struct ComposerAttachmentMenu: View {
     var sendSticker: (StickerFfi) async throws -> Void = { _ in }
     var onCustomEmoji: (() -> Void)? = nil
     var onCreatePoll: (() -> Void)? = nil
+    var onTranslate: (() -> Void)? = nil
 
     /// Set while the macOS 26 menu is open: the entries the conversation draws it with
     /// (`ComposerAttachmentPanel`). Nil closes it.
@@ -122,7 +131,8 @@ struct ComposerAttachmentMenu: View {
             gifsAvailable: giphyAPIKey != nil,
             stickersAvailable: stickers != nil,
             customEmojiAvailable: onCustomEmoji != nil,
-            pollsAvailable: onCreatePoll != nil
+            pollsAvailable: onCreatePoll != nil,
+            translateAvailable: onTranslate != nil
         )
     }
 
@@ -187,6 +197,9 @@ struct ComposerAttachmentMenu: View {
         case .customEmoji:
             popoverPage = nil
             onCustomEmoji?()
+        case .translate:
+            popoverPage = nil
+            onTranslate?()
         case .stickers:
             popoverPage = stickers.map(ComposerAttachmentPopoverPage.stickers)
         case .gifs:
@@ -377,7 +390,8 @@ private struct ComposerAttachmentPanelRow: View {
     @Previewable @State var highlighted: ComposerAttachmentOption? = .stickers
     ComposerAttachmentPanel(
         options: ComposerAttachmentOption.available(
-            gifsAvailable: true, stickersAvailable: true, customEmojiAvailable: true, pollsAvailable: true),
+            gifsAvailable: true, stickersAvailable: true, customEmojiAvailable: true, pollsAvailable: true,
+            translateAvailable: true),
         highlighted: $highlighted,
         onSelect: { _ in },
         onClose: {}
@@ -498,6 +512,7 @@ private enum ComposerAttachmentPopoverPage {
             stickers: .preview(),
             onCustomEmoji: {},
             onCreatePoll: {},
+            onTranslate: {},
             menuRequest: .constant(nil),
             chosenOption: .constant(nil), closeMenu: {}
         )

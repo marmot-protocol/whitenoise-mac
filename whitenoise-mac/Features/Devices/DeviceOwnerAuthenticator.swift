@@ -2,6 +2,13 @@ import AppKit
 import Foundation
 import LocalAuthentication
 import SwiftUI
+import os
+
+/// Whether macOS device-owner authentication (Touch ID or system password) can currently run.
+nonisolated enum DeviceOwnerAuthenticationAvailability: Equatable, Sendable {
+    case available
+    case unavailable(message: String)
+}
 
 /// Outcome of verifying the Mac owner with Touch ID or the macOS account password.
 nonisolated enum DeviceOwnerAuthenticationResult: Equatable, Sendable {
@@ -11,13 +18,33 @@ nonisolated enum DeviceOwnerAuthenticationResult: Equatable, Sendable {
 }
 
 /// Verifies that the person at this Mac is the device owner before revealing device-linking
-/// verification emoji or removing a linked device.
+/// verification emoji, removing a linked device, or unlocking White Noise.
 nonisolated protocol DeviceOwnerAuthenticating: Sendable {
+    func canAuthenticate() -> DeviceOwnerAuthenticationAvailability
     func authenticate(localizedReason: String) async -> DeviceOwnerAuthenticationResult
+}
+
+nonisolated extension DeviceOwnerAuthenticating {
+    func canAuthenticate() -> DeviceOwnerAuthenticationAvailability {
+        .available
+    }
 }
 
 /// Production `LocalAuthentication` owner verification using Touch ID or the macOS account password.
 nonisolated final class LocalAuthenticationDeviceOwnerAuthenticator: DeviceOwnerAuthenticating {
+    private static let activePrompts = OSAllocatedUnfairLock(initialState: 0)
+    static var isPrompting: Bool { activePrompts.withLock { $0 > 0 } }
+    func canAuthenticate() -> DeviceOwnerAuthenticationAvailability {
+        let context = LAContext()
+        var policyError: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &policyError) else {
+            let message =
+                policyError?.localizedDescription ?? L10n.string("Authentication isn’t available on this Mac.")
+            return .unavailable(message: message)
+        }
+        return .available
+    }
+
     func authenticate(localizedReason: String) async -> DeviceOwnerAuthenticationResult {
         let context = LAContext()
         var policyError: NSError?
@@ -26,6 +53,8 @@ nonisolated final class LocalAuthenticationDeviceOwnerAuthenticator: DeviceOwner
                 policyError?.localizedDescription ?? L10n.string("Authentication isn’t available on this Mac.")
             return .failed(message: message)
         }
+        Self.activePrompts.withLock { $0 += 1 }
+        defer { Self.activePrompts.withLock { $0 -= 1 } }
         do {
             let ok = try await context.evaluatePolicy(
                 .deviceOwnerAuthentication,

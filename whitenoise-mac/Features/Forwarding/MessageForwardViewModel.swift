@@ -3,8 +3,9 @@
 //  whitenoise-mac
 //
 //  One open "Forward To" sheet. Fetches every attachment the forwarded messages carry before
-//  anything is sent, asks before leaving any unavailable file behind, then re-sends each message
-//  to the chosen chat: text as text, attachments through that chat's normal attachment send.
+//  anything is sent, asks before leaving any unavailable file behind, then sends each message to
+//  the chosen chat the way that chat's own composer would. What is refused waits there as not
+//  delivered: that chat owns the retry, and the sheet only says so.
 //
 
 import Foundation
@@ -16,15 +17,13 @@ import Observation
 struct MessageForwardDependencies {
     /// The decrypted bytes for one attachment of a source message, or nil when they cannot be had.
     var fetchAttachment: @MainActor (MessageMediaAttachment, MessageItem) async -> MessageMediaDownload?
-    /// Sends `text` to `chat` as a new message. Throws when the core refused it.
-    var sendText: @MainActor (_ text: String, _ chat: ChatItem) async throws -> Void
-    /// Hands an attachment message to `chat`'s pending-media send and waits for it to be admitted
-    /// (or to fail, which leaves a retryable failed bubble in that chat).
-    var sendMedia: @MainActor (_ message: PendingOutgoingMediaMessage, _ chat: ChatItem) async -> Void
-    /// Surfaces a send error the way every other send does.
-    var reportError: @MainActor (String) -> Void
-    /// Closes the sheet and ends the message selection after a successful forward.
+    /// Sends one message through `chat`'s ordinary send and waits for the core to accept or refuse
+    /// it. False when it was refused, which leaves it in `chat` as not delivered, with Retry.
+    var send: @MainActor (_ message: ForwardedMessage, _ chat: ChatItem) async -> Bool
+    /// Closes the sheet and ends the message selection.
     var finish: @MainActor () -> Void
+    /// Shows `chat` in the window.
+    var openChat: @MainActor (_ chat: ChatItem) -> Void
 }
 
 /// Files a forward could not fetch, shown to the user before anything is sent.
@@ -59,6 +58,8 @@ final class MessageForwardViewModel: Identifiable {
         case preparing(chatId: String)
         case confirmingUnavailableFiles(MessageForwardUnavailableFiles)
         case sending(chatId: String)
+        /// The forward is over, but not everything went out. The rest waits in the chat.
+        case partlySent(to: ChatItem)
     }
 
     struct SkippedMessage: Identifiable, Equatable {
@@ -144,7 +145,7 @@ final class MessageForwardViewModel: Identifiable {
     var isBusy: Bool {
         switch phase {
         case .choosing, .confirmingUnavailableFiles: false
-        case .preparing, .sending: true
+        case .preparing, .sending, .partlySent: true
         }
     }
 
@@ -161,13 +162,19 @@ final class MessageForwardViewModel: Identifiable {
     var busyChatId: String? {
         switch phase {
         case .preparing(let chatId), .sending(let chatId): chatId
-        case .choosing, .confirmingUnavailableFiles: nil
+        case .choosing, .confirmingUnavailableFiles, .partlySent: nil
         }
     }
 
     var unavailableFiles: MessageForwardUnavailableFiles? {
         guard case .confirmingUnavailableFiles(let files) = phase else { return nil }
         return files
+    }
+
+    /// The chat holding what this forward could not send, while the user is being told.
+    var chatWithUnsentMessages: ChatItem? {
+        guard case .partlySent(let chat) = phase else { return nil }
+        return chat
     }
 
     /// Fetches what the messages carry, then forwards to `chat` straight away when every file is
@@ -211,6 +218,15 @@ final class MessageForwardViewModel: Identifiable {
     func dismissUnavailableFiles() {
         guard case .confirmingUnavailableFiles = phase else { return }
         phase = .choosing
+    }
+
+    /// The user has been told that some of it was not sent. The sheet closes either way: choosing a
+    /// chat again would send what did go out a second time.
+    func finishPartlySent(openingChat: Bool) {
+        guard let chat = chatWithUnsentMessages else { return }
+        phase = .choosing
+        dependencies.finish()
+        if openingChat { dependencies.openChat(chat) }
     }
 
     /// The sheet is closing.
@@ -257,25 +273,16 @@ final class MessageForwardViewModel: Identifiable {
             return
         }
         phase = .sending(chatId: chat.id)
-        do {
-            // One message at a time, in transcript order: each send is admitted before the next
-            // starts, so the forwarded copies keep the order the originals had.
-            for message in plan.messages {
-                try Task.checkCancellation()
-                if message.attachments.isEmpty {
-                    try await dependencies.sendText(message.text, chat)
-                } else {
-                    await dependencies.sendMedia(
-                        PendingOutgoingMediaMessage(attachments: message.attachments, caption: message.text),
-                        chat
-                    )
-                }
-            }
-        } catch is CancellationError {
-            return
-        } catch {
-            dependencies.reportError(UserFacingError.message(for: error))
-            phase = .choosing
+        // One message at a time, in transcript order: each send is settled before the next
+        // starts, so the forwarded copies keep the order the originals had.
+        var sentEverything = true
+        for message in plan.messages {
+            let sent = await dependencies.send(message, chat)
+            guard !Task.isCancelled else { return }
+            if !sent { sentEverything = false }
+        }
+        guard sentEverything else {
+            phase = .partlySent(to: chat)
             return
         }
         phase = .choosing
@@ -291,14 +298,14 @@ extension MessageForwardViewModel {
             let account = workspace.activeAccount
         else { return nil }
         let ids = Set(workspace.forwardingMessageIds)
-        let messages = workspace.selectedMessages.filter { ids.contains($0.id) }
+        let messages = workspace.transcript.messages.filter { ids.contains($0.id) }
         let sourceChatId = workspace.selectedChat?.id
         let model = MessageForwardViewModel(
             messages: messages,
             currentSelection: { [weak workspace] in
                 guard let workspace, workspace.activeAccountId == account.id, workspace.selectedChat?.id == sourceChatId
                 else { return nil }
-                return workspace.selectedMessages.filter { ids.contains($0.id) }
+                return workspace.transcript.messages.filter { ids.contains($0.id) }
             },
             dependencies: .live(workspace: workspace, account: account, client: client)
         )
@@ -314,51 +321,23 @@ extension MessageForwardDependencies {
     ) -> MessageForwardDependencies {
         MessageForwardDependencies(
             fetchAttachment: { [weak workspace] attachment, message in
-                await workspace?.resolvedMediaDownload(attachment, for: message)
+                await workspace?.resolvedMediaDownload(attachment, for: message, accountId: account.id)
             },
-            sendText: { text, chat in
-                let clientToken = UUID().uuidString.lowercased()
-                do {
-                    _ = try await client.sendTextWithClientToken(
-                        accountRef: account.accountRef,
-                        groupIdHex: chat.id,
-                        text: text,
-                        clientToken: clientToken
-                    )
-                } catch {
-                    // A cancelled host await can race durable local admission. Resolve that
-                    // ambiguity with the same token instead of creating a duplicate forward.
-                    if let status = try? client.localSendStatus(
-                        accountRef: account.accountRef,
-                        groupIdHex: chat.id,
-                        clientToken: clientToken
-                    ) {
-                        switch status {
-                        case .queued, .engineOwned, .completed:
-                            return
-                        case .rejected, .refusedNewMembers:
-                            break
-                        }
-                    }
-                    throw error
-                }
-            },
-            sendMedia: { [weak workspace] message, chat in
-                guard let workspace else { return }
-                workspace.beginPendingOutgoingMediaSend(
-                    message,
-                    for: WorkspaceState.ComposerDraftKey(accountId: account.id, chatId: chat.id),
-                    account: account,
-                    client: client
-                )
-                await workspace.pendingOutgoingMediaSendTasks[message.id]?.value
-            },
-            reportError: { [weak workspace] description in
-                workspace?.lastError = description
+            send: { [weak workspace] message, chat in
+                // A profile switched away or signed out takes its unsent messages with it. It is
+                // marked signed out a moment before it stops being the active one.
+                guard let workspace, let active = workspace.activeAccount, active.id == account.id, !active.signedOut
+                else { return false }
+                let pending = PendingOutgoingMessage(text: message.text, attachments: message.attachments)
+                await workspace.outgoingMessages.send(pending, to: chat.id, from: account, client: client).value
+                return workspace.outgoingMessages.message(pending.id)?.isFailed != true
             },
             finish: { [weak workspace] in
                 workspace?.cancelForwarding()
                 workspace?.cancelMessageSelection()
+            },
+            openChat: { [weak workspace] chat in
+                workspace?.selectChat(chat)
             }
         )
     }
@@ -366,9 +345,8 @@ extension MessageForwardDependencies {
     /// Fetches nothing and sends nothing. For previews.
     static let inert = MessageForwardDependencies(
         fetchAttachment: { _, _ in nil },
-        sendText: { _, _ in },
-        sendMedia: { _, _ in },
-        reportError: { _ in },
-        finish: {}
+        send: { _, _ in true },
+        finish: {},
+        openChat: { _ in }
     )
 }
