@@ -364,6 +364,12 @@ enum DrawnPixels {
 /// Text read back out of a `HostedViewWindow` snapshot. For copy that must be on screen, such as a
 /// privacy disclosure, where how much a view drew cannot tell one sentence from another.
 enum DrawnText {
+    /// A single Vision-recognized line and its normalized bounding box (origin at lower left).
+    struct PositionedLine: Equatable, Sendable {
+        let text: String
+        let box: CGRect
+    }
+
     /// Whether `phrase` was drawn, ignoring case, spacing (Vision can join adjacent words), whether its
     /// apostrophes are typographic, and the narrow glyphs recognition confuses in small type.
     ///
@@ -371,15 +377,46 @@ enum DrawnText {
     /// `.accurate` only on a miss, keeping full accuracy while avoiding `.accurate` on matches.
     static func contains(_ phrase: String, in rep: NSBitmapImageRep) -> Bool {
         let target = normalized(phrase)
-        return cachedNormalizedText(in: rep, level: .fast).contains(target)
-            || cachedNormalizedText(in: rep, level: .accurate).contains(target)
+        return entry(in: rep, level: .fast).contains(target)
+            || entry(in: rep, level: .accurate).contains(target)
     }
 
-    /// Every line Vision recognizes in reading order, top to bottom then left to right, joined by
-    /// spaces. Vision's own result order is not reading order, so a phrase that wraps could
-    /// otherwise come back with another line spliced into it.
+    static func contains(_ phrase: String, in lines: [PositionedLine]) -> Bool {
+        makeReading(observations: [], lines: lines).contains(normalized(phrase))
+    }
+
+    /// Every line Vision recognizes in reading order, grouped into visually separated columns so a
+    /// neighboring pane (for example "No Chat Selected" beside a narrow sidebar) cannot splice into
+    /// a wrapped sentence.
     static func recognized(in rep: NSBitmapImageRep, level: VNRequestTextRecognitionLevel = .accurate) -> String {
         entry(in: rep, level: level).joinedText
+    }
+
+    static func recognized(from lines: [PositionedLine]) -> String {
+        makeReading(observations: [], lines: lines).joinedText
+    }
+
+    /// Partitions recognized lines along clear vertical column gutters so each pane's wrapped lines
+    /// stay contiguous. When a full-width bar (such as a toolbar) bridges columns below it, splits
+    /// horizontal bands separated by more than `1.2x` line height only if doing so uncovers a
+    /// vertical column split underneath.
+    static func readingOrderBlocks(from lines: [PositionedLine]) -> [[PositionedLine]] {
+        guard lines.count > 1 else { return lines.isEmpty ? [] : [lines] }
+
+        let columns = splitVerticalColumns(lines)
+        if columns.count > 1 {
+            return columns.flatMap { readingOrderBlocks(from: $0) }
+        }
+
+        let bands = splitHorizontalBands(lines)
+        if bands.count > 1 {
+            let subBlocks = bands.flatMap { readingOrderBlocks(from: $0) }
+            if subBlocks.count > bands.count {
+                return subBlocks
+            }
+        }
+
+        return [lines]
     }
 
     /// The center of a recognized line containing the word, in the window's top-left coordinate space.
@@ -419,7 +456,11 @@ enum DrawnText {
     private struct Reading {
         let observations: [VNRecognizedTextObservation]
         let joinedText: String
-        let normalizedText: String
+        let normalizedBlocks: [String]
+
+        func contains(_ normalizedTarget: String) -> Bool {
+            normalizedBlocks.contains { $0.contains(normalizedTarget) }
+        }
     }
 
     private struct Picture: Hashable {
@@ -428,34 +469,93 @@ enum DrawnText {
         let level: VNRequestTextRecognitionLevel
     }
 
-    private static func cachedNormalizedText(
-        in rep: NSBitmapImageRep, level: VNRequestTextRecognitionLevel
-    ) -> String {
-        entry(in: rep, level: level).normalizedText
+    private static func makeReading(
+        observations: [VNRecognizedTextObservation], lines: [PositionedLine]
+    ) -> Reading {
+        let blockTexts = readingOrderBlocks(from: lines)
+            .map(rowMajorText(from:))
+            .filter { !$0.isEmpty }
+        return Reading(
+            observations: observations,
+            joinedText: blockTexts.joined(separator: " "),
+            normalizedBlocks: blockTexts.map(normalized))
+    }
+
+    private static func rowMajorText(from lines: [PositionedLine]) -> String {
+        // Vision's boxes are normalized with the origin at the bottom left; a row is the band of
+        // height one hundredth of the image its line's middle falls in.
+        let ordered = lines.sorted { lhs, rhs in
+            let lhsRow = Int((1 - lhs.box.midY) * 100)
+            let rhsRow = Int((1 - rhs.box.midY) * 100)
+            return lhsRow != rhsRow ? lhsRow < rhsRow : lhs.box.minX < rhs.box.minX
+        }
+        return ordered.map(\.text).joined(separator: " ")
+    }
+
+    private static func splitVerticalColumns(_ lines: [PositionedLine]) -> [[PositionedLine]] {
+        let byX = lines.sorted { lhs, rhs in
+            lhs.box.minX != rhs.box.minX ? lhs.box.minX < rhs.box.minX : lhs.box.midY > rhs.box.midY
+        }
+        var columns: [[PositionedLine]] = []
+        var current: [PositionedLine] = [byX[0]]
+        var currentMaxX = byX[0].box.maxX
+        for line in byX.dropFirst() {
+            if line.box.minX - currentMaxX >= 0.04 {
+                columns.append(current)
+                current = [line]
+                currentMaxX = line.box.maxX
+            } else {
+                current.append(line)
+                currentMaxX = max(currentMaxX, line.box.maxX)
+            }
+        }
+        columns.append(current)
+        return columns
+    }
+
+    private static func splitHorizontalBands(_ lines: [PositionedLine]) -> [[PositionedLine]] {
+        let byTop = lines.sorted { lhs, rhs in
+            lhs.box.maxY != rhs.box.maxY ? lhs.box.maxY > rhs.box.maxY : lhs.box.minX < rhs.box.minX
+        }
+        var bands: [[PositionedLine]] = []
+        var current: [PositionedLine] = [byTop[0]]
+        var lowestMinY = byTop[0].box.minY
+        var maxLineHeight = byTop[0].box.height
+        for line in byTop.dropFirst() {
+            let verticalGap = lowestMinY - line.box.maxY
+            if verticalGap > max(maxLineHeight, line.box.height) * 1.2 {
+                bands.append(current)
+                current = [line]
+                lowestMinY = line.box.minY
+                maxLineHeight = line.box.height
+            } else {
+                current.append(line)
+                lowestMinY = min(lowestMinY, line.box.minY)
+                maxLineHeight = max(maxLineHeight, line.box.height)
+            }
+        }
+        bands.append(current)
+        return bands
     }
 
     private static func entry(
         in rep: NSBitmapImageRep, level: VNRequestTextRecognitionLevel
     ) -> Reading {
         guard let bytes = rep.bitmapData else {
-            return Reading(observations: [], joinedText: "", normalizedText: "")
+            return Reading(observations: [], joinedText: "", normalizedBlocks: [])
         }
         let pixels = UnsafeRawBufferPointer(start: bytes, count: rep.bytesPerRow * rep.pixelsHigh)
         let picture = Picture(pixels: SHA256.hash(data: pixels), width: rep.pixelsWide, level: level)
         if let known = readings.withLock({ $0[picture] }) { return known }
         // A pass that failed is not remembered: the next look tries again.
         guard let found = read(rep, level: level) else {
-            return Reading(observations: [], joinedText: "", normalizedText: "")
+            return Reading(observations: [], joinedText: "", normalizedBlocks: [])
         }
-        // Vision's boxes are normalized with the origin at the bottom left; a row is the band of
-        // height one hundredth of the image its line's middle falls in.
-        let lines = found.sorted { lhs, rhs in
-            let lhsRow = Int((1 - lhs.boundingBox.midY) * 100)
-            let rhsRow = Int((1 - rhs.boundingBox.midY) * 100)
-            return lhsRow != rhsRow ? lhsRow < rhsRow : lhs.boundingBox.minX < rhs.boundingBox.minX
+        let lines = found.compactMap { observation -> PositionedLine? in
+            guard let text = observation.topCandidates(1).first?.string else { return nil }
+            return PositionedLine(text: text, box: observation.boundingBox)
         }
-        let joined = lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
-        let reading = Reading(observations: found, joinedText: joined, normalizedText: normalized(joined))
+        let reading = makeReading(observations: found, lines: lines)
         readings.withLock { $0[picture] = reading }
         return reading
     }
