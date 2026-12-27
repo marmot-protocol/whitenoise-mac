@@ -5772,13 +5772,34 @@ struct GroupsTests: WorkspaceTestSupport {
     @MainActor
     @Test func nip05ResolverStreamingCapRejectsOversizedBodyWithoutContentLength() async {
         // No advertised length, so the streaming cap (not the pre-check) is what must fire.
+        // Deliver in 32 KB chunks so multi-chunk accumulation is exercised as well as the cap.
         let resolver = NIP05URLProtocolStub.resolver(
             answering: "streamed.example.com", body: Data(repeating: 0x20, count: 512 * 1024),
-            contentLength: nil)
+            contentLength: nil, chunkSize: 32 * 1024)
         do {
             _ = try await resolver.accountReference(for: "alyce@streamed.example.com")
             Issue.record("expected responseTooLarge")
         } catch NIP05ResolutionError.responseTooLarge {
+        } catch {
+            Issue.record("unexpected error: \(error)")
+        }
+    }
+
+    @MainActor
+    @Test func nip05ResolverPreservesSessionRedirectPolicyWithTaskDelegate() async {
+        // The per-task data delegate must not shadow the session-level NIP05RedirectPolicy.
+        let resolver = NIP05URLProtocolStub.resolver(
+            answering: "redirect.example.com",
+            body: Data(),
+            contentLength: 0,
+            redirectTo: URL(string: "https://127.0.0.1:8080/.well-known/nostr.json")!,
+            delegate: NIP05RedirectPolicy()
+        )
+        do {
+            _ = try await resolver.accountReference(for: "alyce@redirect.example.com")
+            Issue.record("expected redirect to loopback to be cancelled")
+        } catch let error as URLError {
+            #expect(error.code == .cancelled)
         } catch {
             Issue.record("unexpected error: \(error)")
         }
