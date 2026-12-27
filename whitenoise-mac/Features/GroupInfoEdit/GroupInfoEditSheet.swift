@@ -20,6 +20,9 @@ struct GroupInfoEditSheet<CurrentAvatar: View>: View {
     @Bindable var model: GroupInfoEditViewModel
     /// Seeds the initials avatar drawn once the picture is removed.
     let avatarSeed: String
+    /// What the initials are drawn from while the name field is empty: the chat's title, so an
+    /// unnamed group keeps the letters the rest of the app draws for it.
+    let initialsFallback: String
     /// Where **Find image on web** searches.
     let searchClient: any GroupImageSearchClient
     /// What downloads the result picked from the web search into the crop editor.
@@ -30,12 +33,14 @@ struct GroupInfoEditSheet<CurrentAvatar: View>: View {
     init(
         model: GroupInfoEditViewModel,
         avatarSeed: String,
+        initialsFallback: String,
         searchClient: any GroupImageSearchClient,
         imageSourceLoader: any GroupImageSourceLoading,
         @ViewBuilder currentAvatar: @escaping (CGFloat) -> CurrentAvatar
     ) {
         self.model = model
         self.avatarSeed = avatarSeed
+        self.initialsFallback = initialsFallback
         self.searchClient = searchClient
         self.imageSourceLoader = imageSourceLoader
         self.currentAvatar = currentAvatar
@@ -50,6 +55,7 @@ struct GroupInfoEditSheet<CurrentAvatar: View>: View {
             GroupInfoEditAvatarPicker(
                 name: model.name,
                 avatarSeed: avatarSeed,
+                initialsFallback: initialsFallback,
                 imageEdit: model.imageEdit,
                 showsImage: model.showsImage,
                 isEnabled: !model.isSaving,
@@ -121,11 +127,21 @@ enum GroupInfoEditLayout {
     static let avatarSize: CGFloat = GroupDraftImagePicker.avatarSize
 }
 
+/// What the sheet's initials avatar is drawn from.
+enum GroupInfoEditInitials {
+    /// The name as typed, or `fallback` while the field holds nothing but whitespace.
+    static func initials(name: String, fallback: String) -> String {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmedName.isEmpty ? fallback : trimmedName
+    }
+}
+
 /// The picture at the top of the sheet, with the New group panel's pills underneath: Add photo
 /// when there is none, otherwise Change photo with Remove photo beside it.
 private struct GroupInfoEditAvatarPicker<CurrentAvatar: View>: View {
     let name: String
     let avatarSeed: String
+    let initialsFallback: String
     let imageEdit: GroupInfoEditViewModel.ImageEdit
     let showsImage: Bool
     let isEnabled: Bool
@@ -139,7 +155,8 @@ private struct GroupInfoEditAvatarPicker<CurrentAvatar: View>: View {
     var body: some View {
         VStack(spacing: 10) {
             GroupInfoEditAvatar(
-                name: name, avatarSeed: avatarSeed, imageEdit: imageEdit, showsImage: showsImage,
+                name: name, avatarSeed: avatarSeed, initialsFallback: initialsFallback,
+                imageEdit: imageEdit, showsImage: showsImage,
                 size: GroupInfoEditLayout.avatarSize, currentAvatar: currentAvatar)
 
             HStack(spacing: 8) {
@@ -152,7 +169,8 @@ private struct GroupInfoEditAvatarPicker<CurrentAvatar: View>: View {
                     onError: onPickError
                 ) {
                     GroupInfoEditAvatar(
-                        name: name, avatarSeed: avatarSeed, imageEdit: imageEdit, showsImage: showsImage,
+                        name: name, avatarSeed: avatarSeed, initialsFallback: initialsFallback,
+                        imageEdit: imageEdit, showsImage: showsImage,
                         size: GroupImageSourcePickerLayout.searchAvatarSize, currentAvatar: currentAvatar)
                 }
 
@@ -174,12 +192,13 @@ private struct GroupInfoEditAvatarPicker<CurrentAvatar: View>: View {
 private struct GroupInfoEditAvatar<CurrentAvatar: View>: View {
     let name: String
     let avatarSeed: String
+    let initialsFallback: String
     let imageEdit: GroupInfoEditViewModel.ImageEdit
     let showsImage: Bool
     let size: CGFloat
     let currentAvatar: (CGFloat) -> CurrentAvatar
 
-    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var initials: String { GroupInfoEditInitials.initials(name: name, fallback: initialsFallback) }
 
     var body: some View {
         Group {
@@ -187,7 +206,7 @@ private struct GroupInfoEditAvatar<CurrentAvatar: View>: View {
             case .replaced(let draft):
                 ProfileImageAvatarView(
                     seed: avatarSeed,
-                    initials: trimmedName,
+                    initials: initials,
                     sanitizedPictureURL: nil,
                     localImagePayload: draft.preview,
                     size: size,
@@ -196,7 +215,7 @@ private struct GroupInfoEditAvatar<CurrentAvatar: View>: View {
             case .unchanged where showsImage:
                 currentAvatar(size)
             case .unchanged, .removed:
-                AvatarView(seed: avatarSeed, initials: trimmedName, size: size, isSelected: false)
+                AvatarView(seed: avatarSeed, initials: initials, size: size, isSelected: false)
             }
         }
         .frame(width: size, height: size)
@@ -247,6 +266,7 @@ private struct GroupInfoEditFooter: View {
                 runtime: FakeMarmotRuntime(accounts: [], storageRootPath: NSTemporaryDirectory())
             ),
             avatarSeed: "design-crew",
+            initialsFallback: "Design Crew",
             searchClient: OpenverseGroupImageSearchClient(),
             imageSourceLoader: SecureGroupImageSourceLoader()
         ) { size in
@@ -266,6 +286,7 @@ private struct GroupInfoEditFooter: View {
         return GroupInfoEditSheet(
             model: model,
             avatarSeed: "design-crew",
+            initialsFallback: "Design Crew",
             searchClient: OpenverseGroupImageSearchClient(),
             imageSourceLoader: SecureGroupImageSourceLoader()
         ) { _ in
@@ -282,6 +303,7 @@ private struct GroupInfoEditFooter: View {
                 runtime: FakeMarmotRuntime(accounts: [], storageRootPath: NSTemporaryDirectory())
             ),
             avatarSeed: "unnamed",
+            initialsFallback: "Unnamed group",
             searchClient: OpenverseGroupImageSearchClient(),
             imageSourceLoader: SecureGroupImageSourceLoader()
         ) { _ in

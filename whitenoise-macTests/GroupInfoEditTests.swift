@@ -594,6 +594,17 @@ struct GroupInfoEditTests {
         log.otherCommitInFlight = false
         #expect(model.canSave)
     }
+
+    // MARK: - Initials
+
+    @Test func initialsComeFromTheTypedNameWithoutItsSurroundingWhitespace() {
+        #expect(GroupInfoEditInitials.initials(name: "  Design Crew\n", fallback: "Old Title") == "Design Crew")
+    }
+
+    @Test(arguments: ["", "  \n"])
+    func initialsFallBackToTheChatTitleWhileTheNameIsBlank(name: String) {
+        #expect(GroupInfoEditInitials.initials(name: name, fallback: "Alice, Bob") == "Alice, Bob")
+    }
 }
 
 /// Answers every advisory prompt the model raises, the way the sheet's alert would.

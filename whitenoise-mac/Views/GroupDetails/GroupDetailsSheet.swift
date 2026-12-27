@@ -428,6 +428,7 @@ struct GroupDetailsSheet: View {
             GroupInfoEditSheet(
                 model: model,
                 avatarSeed: chat.avatarSeed,
+                initialsFallback: chat.title,
                 searchClient: workspace.groupImageSearchClient,
                 imageSourceLoader: workspace.groupImageSourceLoader
             ) { size in
