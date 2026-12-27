@@ -74,7 +74,9 @@ final class LinkPreviewLoader {
         let refreshedMetadata: LinkPreviewMetadata?
     }
 
-    static let shared = LinkPreviewLoader(diskCache: .shared)
+    /// Task-local rather than a constant only so that a test can give one task tree a loader of its
+    /// own, which no cache clear in a test running alongside empties. Nothing in the app sets it.
+    @TaskLocal nonisolated static var shared = LinkPreviewLoader(diskCache: .shared)
 
     nonisolated static let htmlMIMETypes: Set<String> = ["text/html", "application/xhtml+xml"]
     nonisolated private static let acceptHeader = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1"
@@ -96,7 +98,7 @@ final class LinkPreviewLoader {
     private let imageFetch: ImageFetch
     private let diskCache: LinkPreviewDiskCache?
 
-    init(
+    nonisolated init(
         fetch: @escaping PageFetch = { await RemoteImageLoader.shared.page(for: $0) },
         imageFetch: @escaping ImageFetch = { await RemoteImageLoader.shared.fetchImageData(for: $0) },
         diskCache: LinkPreviewDiskCache? = nil

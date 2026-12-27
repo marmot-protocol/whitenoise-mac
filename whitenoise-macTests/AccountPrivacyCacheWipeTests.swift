@@ -163,255 +163,332 @@ struct AccountPrivacyCacheWipeTests: WorkspaceTestSupport {
     // MARK: - Sign-Out, Remote Unlink & Removal Eviction + Unrelated Account Preservation
 
     @Test func signingOutBackgroundAccountClearsGlobalCachesAndPurgesOnlyDepartingLinkPreviews() async throws {
-        let (primary, secondary) = Self.twoAccounts()
-        let activeGroup = messageGroup()
-        let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
-        runtime.installGroups([activeGroup])
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-        let activeChat = try #require(state.activeChats.first { $0.id == activeGroup.groupIdHex })
-        state.selectChat(activeChat)
+        try await withIsolatedSharedMediaCaches {
+            let (primary, secondary) = Self.twoAccounts()
+            let activeGroup = messageGroup()
+            let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
+            runtime.installGroups([activeGroup])
+            let state = WorkspaceState(clientFactory: { runtime })
+            await state.bootstrap()
+            let activeChat = try #require(state.activeChats.first { $0.id == activeGroup.groupIdHex })
+            state.selectChat(activeChat)
 
-        let probe = try await Self.seedGlobalCaches(tag: "signout-background")
-        defer { Self.clearGlobalCaches() }
+            let probe = try await Self.seedGlobalCaches(tag: "signout-background")
+            defer { Self.clearGlobalCaches() }
 
-        let primaryURL = try #require(URL(string: "http://127.0.0.1/signout-primary-preserved"))
-        let secondaryURL = try #require(URL(string: "http://127.0.0.1/signout-secondary-purged"))
-        _ = await LinkPreviewLoader.shared.metadata(for: primaryURL, accountIdHex: primary.accountIdHex)
-        _ = await LinkPreviewLoader.shared.metadata(for: secondaryURL, accountIdHex: secondary.accountIdHex)
-        defer { LinkPreviewLoader.shared.clearCache() }
-        #expect(LinkPreviewLoader.shared.cachedMetadata(for: primaryURL, accountIdHex: primary.accountIdHex) != nil)
-        #expect(LinkPreviewLoader.shared.cachedMetadata(for: secondaryURL, accountIdHex: secondary.accountIdHex) != nil)
+            let primaryURL = try #require(URL(string: "http://127.0.0.1/signout-primary-preserved"))
+            let secondaryURL = try #require(URL(string: "http://127.0.0.1/signout-secondary-purged"))
+            _ = await LinkPreviewLoader.shared.metadata(for: primaryURL, accountIdHex: primary.accountIdHex)
+            _ = await LinkPreviewLoader.shared.metadata(for: secondaryURL, accountIdHex: secondary.accountIdHex)
+            defer { LinkPreviewLoader.shared.clearCache() }
+            #expect(LinkPreviewLoader.shared.cachedMetadata(for: primaryURL, accountIdHex: primary.accountIdHex) != nil)
+            #expect(
+                LinkPreviewLoader.shared.cachedMetadata(for: secondaryURL, accountIdHex: secondary.accountIdHex) != nil
+            )
 
-        let backup = try #require(state.accounts.first { $0.id == secondary.label })
-        await state.signOutAccount(backup)
+            let backup = try #require(state.accounts.first { $0.id == secondary.label })
+            await state.signOutAccount(backup)
 
-        #expect(runtime.signedOutAccountRefs == [secondary.label])
-        #expect(state.activeAccountId == primary.label)
-        #expect(state.selectedChat?.id == activeGroup.groupIdHex)
-        #expect(state.accounts.first { $0.id == secondary.label }?.signedOut == true)
-        await Self.assertGlobalCachesCleared(probe)
-        // Account-scoped link previews: departing account purged, active account preserved.
-        #expect(LinkPreviewLoader.shared.cachedMetadata(for: secondaryURL, accountIdHex: secondary.accountIdHex) == nil)
-        #expect(LinkPreviewLoader.shared.cachedMetadata(for: primaryURL, accountIdHex: primary.accountIdHex) != nil)
+            #expect(runtime.signedOutAccountRefs == [secondary.label])
+            #expect(state.activeAccountId == primary.label)
+            #expect(state.selectedChat?.id == activeGroup.groupIdHex)
+            #expect(state.accounts.first { $0.id == secondary.label }?.signedOut == true)
+            await Self.assertGlobalCachesCleared(probe)
+            // Account-scoped link previews: departing account purged, active account preserved.
+            #expect(
+                LinkPreviewLoader.shared.cachedMetadata(for: secondaryURL, accountIdHex: secondary.accountIdHex) == nil
+            )
+            #expect(LinkPreviewLoader.shared.cachedMetadata(for: primaryURL, accountIdHex: primary.accountIdHex) != nil)
+        }
     }
 
     @Test func remotelyUnlinkingBackgroundAccountClearsGlobalCachesAndPurgesOnlyDepartingDiskAndMemoryPreviews()
         async throws
     {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("account-wipe-unlink-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        try await withIsolatedSharedMediaCaches {
+            let root = FileManager.default.temporaryDirectory
+                .appendingPathComponent("account-wipe-unlink-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: root) }
 
-        let (primary, secondary) = Self.twoAccounts()
-        let activeGroup = messageGroup()
-        let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
-        runtime.installGroups([activeGroup])
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-        let activeChat = try #require(state.activeChats.first { $0.id == activeGroup.groupIdHex })
-        state.selectChat(activeChat)
+            let (primary, secondary) = Self.twoAccounts()
+            let activeGroup = messageGroup()
+            let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
+            runtime.installGroups([activeGroup])
+            let state = WorkspaceState(clientFactory: { runtime })
+            await state.bootstrap()
+            let activeChat = try #require(state.activeChats.first { $0.id == activeGroup.groupIdHex })
+            state.selectChat(activeChat)
 
-        let probe = try await Self.seedGlobalCaches(tag: "unlink-background")
-        defer { Self.clearGlobalCaches() }
+            let probe = try await Self.seedGlobalCaches(tag: "unlink-background")
+            defer { Self.clearGlobalCaches() }
 
-        let diskCache = Self.makeDiskCache(root: root)
-        let primaryPage = try #require(URL(string: "https://example.com/primary-article"))
-        let secondaryPage = try #require(URL(string: "https://example.com/secondary-secret"))
-        let previewLoader = LinkPreviewLoader(
-            fetch: { request in
-                let title = request.url == primaryPage ? "Primary Title" : "Secondary Secret"
-                return (Data("<head><title>\(title)</title></head>".utf8), Self.htmlResponse(request.url!))
-            },
-            imageFetch: { _ in nil },
-            diskCache: diskCache
-        )
-        #expect(
-            await previewLoader.metadata(for: primaryPage, accountIdHex: primary.accountIdHex)?.title == "Primary Title"
-        )
-        #expect(
-            await previewLoader.metadata(for: secondaryPage, accountIdHex: secondary.accountIdHex)?.title
-                == "Secondary Secret"
-        )
+            let diskCache = Self.makeDiskCache(root: root)
+            let primaryPage = try #require(URL(string: "https://example.com/primary-article"))
+            let secondaryPage = try #require(URL(string: "https://example.com/secondary-secret"))
+            let previewLoader = LinkPreviewLoader(
+                fetch: { request in
+                    let title = request.url == primaryPage ? "Primary Title" : "Secondary Secret"
+                    return (Data("<head><title>\(title)</title></head>".utf8), Self.htmlResponse(request.url!))
+                },
+                imageFetch: { _ in nil },
+                diskCache: diskCache
+            )
+            #expect(
+                await previewLoader.metadata(for: primaryPage, accountIdHex: primary.accountIdHex)?.title
+                    == "Primary Title"
+            )
+            #expect(
+                await previewLoader.metadata(for: secondaryPage, accountIdHex: secondary.accountIdHex)?.title
+                    == "Secondary Secret"
+            )
 
-        runtime.unlinkFromAnotherDevice(accountRef: secondary.label)
-        await AccountExit.leaveSignedOutAccount(
-            accountIdHex: secondary.accountIdHex,
-            in: state,
-            linkPreviewLoader: previewLoader
-        )
+            runtime.unlinkFromAnotherDevice(accountRef: secondary.label)
+            await AccountExit.leaveSignedOutAccount(
+                accountIdHex: secondary.accountIdHex,
+                in: state,
+                linkPreviewLoader: previewLoader
+            )
 
-        #expect(state.activeAccountId == primary.label)
-        #expect(state.selectedChat?.id == activeGroup.groupIdHex)
-        #expect(state.accounts.first { $0.id == secondary.label }?.unlinked == true)
-        await Self.assertGlobalCachesCleared(probe)
-        #expect(previewLoader.cachedMetadata(for: secondaryPage, accountIdHex: secondary.accountIdHex) == nil)
-        #expect(await diskCache.cachedPagePreview(for: secondaryPage, accountIdHex: secondary.accountIdHex) == .miss)
-        #expect(
-            try #require(previewLoader.cachedMetadata(for: primaryPage, accountIdHex: primary.accountIdHex))?.title
-                == "Primary Title"
-        )
-        #expect(
-            await diskCache.cachedPagePreview(for: primaryPage, accountIdHex: primary.accountIdHex)
-                == .preview(title: "Primary Title", imageData: nil)
-        )
+            #expect(state.activeAccountId == primary.label)
+            #expect(state.selectedChat?.id == activeGroup.groupIdHex)
+            #expect(state.accounts.first { $0.id == secondary.label }?.unlinked == true)
+            await Self.assertGlobalCachesCleared(probe)
+            #expect(previewLoader.cachedMetadata(for: secondaryPage, accountIdHex: secondary.accountIdHex) == nil)
+            #expect(
+                await diskCache.cachedPagePreview(for: secondaryPage, accountIdHex: secondary.accountIdHex) == .miss)
+            #expect(
+                try #require(previewLoader.cachedMetadata(for: primaryPage, accountIdHex: primary.accountIdHex))?.title
+                    == "Primary Title"
+            )
+            #expect(
+                await diskCache.cachedPagePreview(for: primaryPage, accountIdHex: primary.accountIdHex)
+                    == .preview(title: "Primary Title", imageData: nil)
+            )
+        }
     }
 
     @Test func signingOutActiveAccountClearsGIFAndGlobalImageCachesAndAccountLinkPreviews() async throws {
-        let (primary, secondary) = Self.twoAccounts()
-        let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
+        try await withIsolatedSharedMediaCaches {
+            let (primary, secondary) = Self.twoAccounts()
+            let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
+            let state = WorkspaceState(clientFactory: { runtime })
+            await state.bootstrap()
 
-        let probe = try await Self.seedGlobalCaches(tag: "signout-active")
-        defer { Self.clearGlobalCaches() }
+            let probe = try await Self.seedGlobalCaches(tag: "signout-active")
+            defer { Self.clearGlobalCaches() }
 
-        let primaryURL = try #require(URL(string: "http://127.0.0.1/signout-active-primary"))
-        let secondaryURL = try #require(URL(string: "http://127.0.0.1/signout-active-secondary"))
-        _ = await LinkPreviewLoader.shared.metadata(for: primaryURL, accountIdHex: primary.accountIdHex)
-        _ = await LinkPreviewLoader.shared.metadata(for: secondaryURL, accountIdHex: secondary.accountIdHex)
-        defer { LinkPreviewLoader.shared.clearCache() }
+            let primaryURL = try #require(URL(string: "http://127.0.0.1/signout-active-primary"))
+            let secondaryURL = try #require(URL(string: "http://127.0.0.1/signout-active-secondary"))
+            _ = await LinkPreviewLoader.shared.metadata(for: primaryURL, accountIdHex: primary.accountIdHex)
+            _ = await LinkPreviewLoader.shared.metadata(for: secondaryURL, accountIdHex: secondary.accountIdHex)
+            defer { LinkPreviewLoader.shared.clearCache() }
 
-        let active = try #require(state.accounts.first { $0.id == primary.label })
-        await state.signOutAccount(active)
+            let active = try #require(state.accounts.first { $0.id == primary.label })
+            await state.signOutAccount(active)
 
-        #expect(runtime.signedOutAccountRefs == [primary.label])
-        #expect(state.activeAccountId == secondary.label)
-        await Self.assertGlobalCachesCleared(probe)
-        #expect(LinkPreviewLoader.shared.cachedMetadata(for: primaryURL, accountIdHex: primary.accountIdHex) == nil)
-        #expect(LinkPreviewLoader.shared.cachedMetadata(for: secondaryURL, accountIdHex: secondary.accountIdHex) != nil)
+            #expect(runtime.signedOutAccountRefs == [primary.label])
+            #expect(state.activeAccountId == secondary.label)
+            await Self.assertGlobalCachesCleared(probe)
+            #expect(LinkPreviewLoader.shared.cachedMetadata(for: primaryURL, accountIdHex: primary.accountIdHex) == nil)
+            #expect(
+                LinkPreviewLoader.shared.cachedMetadata(for: secondaryURL, accountIdHex: secondary.accountIdHex) != nil
+            )
+        }
     }
 
     @Test func switchingActiveAccountDuringSignOutPreservesNewActiveSessionWhileEvictingCaches() async throws {
-        let (primary, secondary) = Self.twoAccounts()
-        let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
-        let signOutGate = AsyncFfiGate()
-        signOutGate.isEnabled = true
-        defer { signOutGate.release() }
-        runtime.onSignOutAccountMidFlight = { _ in
-            await signOutGate.passIfArmed()
+        try await withIsolatedSharedMediaCaches {
+            let (primary, secondary) = Self.twoAccounts()
+            let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
+            let signOutGate = AsyncFfiGate()
+            signOutGate.isEnabled = true
+            defer { signOutGate.release() }
+            runtime.onSignOutAccountMidFlight = { _ in
+                await signOutGate.passIfArmed()
+            }
+
+            let state = WorkspaceState(clientFactory: { runtime })
+            await state.bootstrap()
+            let primaryAccount = try #require(state.accounts.first { $0.id == primary.label })
+            let secondaryAccount = try #require(state.accounts.first { $0.id == secondary.label })
+
+            let probe = try await Self.seedGlobalCaches(tag: "switch-during-signout")
+            defer { Self.clearGlobalCaches() }
+
+            let primaryURL = try #require(URL(string: "http://127.0.0.1/switch-race-primary"))
+            let secondaryURL = try #require(URL(string: "http://127.0.0.1/switch-race-secondary"))
+            _ = await LinkPreviewLoader.shared.metadata(for: primaryURL, accountIdHex: primary.accountIdHex)
+            _ = await LinkPreviewLoader.shared.metadata(for: secondaryURL, accountIdHex: secondary.accountIdHex)
+            defer { LinkPreviewLoader.shared.clearCache() }
+
+            let signOutTask = Task { await state.signOutAccount(primaryAccount) }
+            await signOutGate.waitUntilReached()
+
+            // User switches to the secondary account while primary's sign-out is mid-flight.
+            state.switchActiveAccount(secondaryAccount, finalSelection: nil)
+            #expect(state.activeAccountId == secondary.label)
+
+            signOutGate.release()
+            await signOutTask.value
+
+            #expect(state.activeAccountId == secondary.label)
+            #expect(state.accounts.first { $0.id == primary.label }?.signedOut == true)
+            await Self.assertGlobalCachesCleared(probe)
+            #expect(LinkPreviewLoader.shared.cachedMetadata(for: primaryURL, accountIdHex: primary.accountIdHex) == nil)
+            #expect(
+                LinkPreviewLoader.shared.cachedMetadata(for: secondaryURL, accountIdHex: secondary.accountIdHex) != nil
+            )
         }
-
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-        let primaryAccount = try #require(state.accounts.first { $0.id == primary.label })
-        let secondaryAccount = try #require(state.accounts.first { $0.id == secondary.label })
-
-        let probe = try await Self.seedGlobalCaches(tag: "switch-during-signout")
-        defer { Self.clearGlobalCaches() }
-
-        let primaryURL = try #require(URL(string: "http://127.0.0.1/switch-race-primary"))
-        let secondaryURL = try #require(URL(string: "http://127.0.0.1/switch-race-secondary"))
-        _ = await LinkPreviewLoader.shared.metadata(for: primaryURL, accountIdHex: primary.accountIdHex)
-        _ = await LinkPreviewLoader.shared.metadata(for: secondaryURL, accountIdHex: secondary.accountIdHex)
-        defer { LinkPreviewLoader.shared.clearCache() }
-
-        let signOutTask = Task { await state.signOutAccount(primaryAccount) }
-        await signOutGate.waitUntilReached()
-
-        // User switches to the secondary account while primary's sign-out is mid-flight.
-        state.switchActiveAccount(secondaryAccount, finalSelection: nil)
-        #expect(state.activeAccountId == secondary.label)
-
-        signOutGate.release()
-        await signOutTask.value
-
-        #expect(state.activeAccountId == secondary.label)
-        #expect(state.accounts.first { $0.id == primary.label }?.signedOut == true)
-        await Self.assertGlobalCachesCleared(probe)
-        #expect(LinkPreviewLoader.shared.cachedMetadata(for: primaryURL, accountIdHex: primary.accountIdHex) == nil)
-        #expect(LinkPreviewLoader.shared.cachedMetadata(for: secondaryURL, accountIdHex: secondary.accountIdHex) != nil)
     }
 
     @Test func removingBackgroundAccountPurgesOnlyDepartingLinkPreviewsWhileClearingGlobalCaches() async throws {
-        let (primary, secondary) = Self.twoAccounts()
-        let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
+        try await withIsolatedSharedMediaCaches {
+            let (primary, secondary) = Self.twoAccounts()
+            let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
+            let state = WorkspaceState(clientFactory: { runtime })
+            await state.bootstrap()
 
-        let probe = try await Self.seedGlobalCaches(tag: "remove-background")
-        defer { Self.clearGlobalCaches() }
+            let probe = try await Self.seedGlobalCaches(tag: "remove-background")
+            defer { Self.clearGlobalCaches() }
 
-        let primaryURL = try #require(URL(string: "http://127.0.0.1/remove-primary-preserved"))
-        let secondaryURL = try #require(URL(string: "http://127.0.0.1/remove-secondary-purged"))
-        _ = await LinkPreviewLoader.shared.metadata(for: primaryURL, accountIdHex: primary.accountIdHex)
-        _ = await LinkPreviewLoader.shared.metadata(for: secondaryURL, accountIdHex: secondary.accountIdHex)
-        defer { LinkPreviewLoader.shared.clearCache() }
+            let primaryURL = try #require(URL(string: "http://127.0.0.1/remove-primary-preserved"))
+            let secondaryURL = try #require(URL(string: "http://127.0.0.1/remove-secondary-purged"))
+            _ = await LinkPreviewLoader.shared.metadata(for: primaryURL, accountIdHex: primary.accountIdHex)
+            _ = await LinkPreviewLoader.shared.metadata(for: secondaryURL, accountIdHex: secondary.accountIdHex)
+            defer { LinkPreviewLoader.shared.clearCache() }
 
-        let backup = try #require(state.accounts.first { $0.id == secondary.label })
-        await state.removeAccount(backup)
+            let backup = try #require(state.accounts.first { $0.id == secondary.label })
+            await state.removeAccount(backup)
 
-        #expect(state.activeAccountId == primary.label)
-        await Self.assertGlobalCachesCleared(probe)
-        #expect(LinkPreviewLoader.shared.cachedMetadata(for: secondaryURL, accountIdHex: secondary.accountIdHex) == nil)
-        #expect(LinkPreviewLoader.shared.cachedMetadata(for: primaryURL, accountIdHex: primary.accountIdHex) != nil)
+            #expect(state.activeAccountId == primary.label)
+            await Self.assertGlobalCachesCleared(probe)
+            #expect(
+                LinkPreviewLoader.shared.cachedMetadata(for: secondaryURL, accountIdHex: secondary.accountIdHex) == nil
+            )
+            #expect(LinkPreviewLoader.shared.cachedMetadata(for: primaryURL, accountIdHex: primary.accountIdHex) != nil)
+        }
+    }
+
+    @Test func concurrentProcessWideCacheWipesDoNotInterfereWithIsolatedCacheWipeVerification() async throws {
+        try await withIsolatedSharedMediaCaches {
+            let (primary, secondary) = Self.twoAccounts()
+            let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
+            let state = WorkspaceState(clientFactory: { runtime })
+            await state.bootstrap()
+
+            let probe = try await Self.seedGlobalCaches(tag: "concurrent-isolation")
+            defer { Self.clearGlobalCaches() }
+
+            let primaryURL = try #require(URL(string: "http://127.0.0.1/concurrent-primary-preserved"))
+            let secondaryURL = try #require(URL(string: "http://127.0.0.1/concurrent-secondary-purged"))
+            _ = await LinkPreviewLoader.shared.metadata(for: primaryURL, accountIdHex: primary.accountIdHex)
+            _ = await LinkPreviewLoader.shared.metadata(for: secondaryURL, accountIdHex: secondary.accountIdHex)
+            defer { LinkPreviewLoader.shared.clearCache() }
+
+            // Simulate another suite running in parallel clearing the process-wide default caches
+            // (as `clearMediaCache` and `AccountExit.finishSigningOut` in `LinkPreviewTests` do).
+            await Task.detached {
+                RemoteImageLoader.shared.clearLocalCache()
+                RemoteImageCaches.clearAll()
+                await MainActor.run {
+                    GiphyPlaybackCache.shared.removeAll()
+                    LinkPreviewLoader.shared.clearCache()
+                }
+            }.value
+
+            // Seeded entries in this test's task-local caches must still be warm right before sign-out.
+            #expect(
+                await RemoteImageLoader.shared.image(
+                    for: Data([0x00]),
+                    cacheKey: probe.remoteCacheKey,
+                    maxPixelSize: 32
+                ) != nil
+            )
+            #expect(ProfileImageLoader.shared.decodedImage(for: probe.profileAvatarURL, maxPixelSize: 32) != nil)
+            #expect(GiphyPlaybackCache.shared.isUnsupported(probe.gifURL))
+            #expect(LinkPreviewLoader.shared.cachedMetadata(for: primaryURL, accountIdHex: primary.accountIdHex) != nil)
+            #expect(
+                LinkPreviewLoader.shared.cachedMetadata(for: secondaryURL, accountIdHex: secondary.accountIdHex) != nil
+            )
+
+            let backup = try #require(state.accounts.first { $0.id == secondary.label })
+            await state.signOutAccount(backup)
+
+            await Self.assertGlobalCachesCleared(probe)
+            #expect(
+                LinkPreviewLoader.shared.cachedMetadata(for: secondaryURL, accountIdHex: secondary.accountIdHex) == nil
+            )
+            #expect(LinkPreviewLoader.shared.cachedMetadata(for: primaryURL, accountIdHex: primary.accountIdHex) != nil)
+        }
     }
 
     // MARK: - Active Account Image Load Survival & Recovery (Codex P2 r4994910008)
 
     @Test func remoteUnlinkDuringActiveLinkPreviewImageLoadDoesNotFailActiveCard() async throws {
-        let (primary, secondary) = Self.twoAccounts()
-        let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
+        try await withIsolatedSharedMediaCaches {
+            let (primary, secondary) = Self.twoAccounts()
+            let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
+            let state = WorkspaceState(clientFactory: { runtime })
+            await state.bootstrap()
 
-        let pngBytes = try Self.testPNGData(width: 64, height: 32, color: DrawnPixels.fixtureColor)
-        let imageResponse = FakeHTTP.response(headers: [("Content-Type", "image/png")], body: pngBytes)
-        let harness = RemoteMediaFakeHarness()
-        harness.network.respond { _, _ in .held }
+            let pngBytes = try Self.testPNGData(width: 64, height: 32, color: DrawnPixels.fixtureColor)
+            let imageResponse = FakeHTTP.response(headers: [("Content-Type", "image/png")], body: pngBytes)
+            let harness = RemoteMediaFakeHarness()
+            harness.network.respond { _, _ in .held }
 
-        let remoteLoader = RemoteImageLoader(transport: harness.transport)
-        let pageURL = try #require(URL(string: "https://news.example.com/active-story"))
-        let imageURL = try #require(URL(string: "https://cdn.example.com/active-story-cover.png"))
-        let html = Data(
-            """
-            <html><head>
-            <meta property="og:title" content="Active Story">
-            <meta property="og:image" content="\(imageURL.absoluteString)">
-            </head></html>
-            """.utf8)
-        let previewLoader = LinkPreviewLoader(
-            fetch: { request in (html, Self.htmlResponse(request.url!)) },
-            imageFetch: { url in await remoteLoader.fetchImageData(for: url) }
-        )
+            let remoteLoader = RemoteImageLoader(transport: harness.transport)
+            let pageURL = try #require(URL(string: "https://news.example.com/active-story"))
+            let imageURL = try #require(URL(string: "https://cdn.example.com/active-story-cover.png"))
+            let html = Data(
+                """
+                <html><head>
+                <meta property="og:title" content="Active Story">
+                <meta property="og:image" content="\(imageURL.absoluteString)">
+                </head></html>
+                """.utf8)
+            let previewLoader = LinkPreviewLoader(
+                fetch: { request in (html, Self.htmlResponse(request.url!)) },
+                imageFetch: { url in await remoteLoader.fetchImageData(for: url) }
+            )
 
-        let visibility = TranscriptCellVisibility()
-        visibility.isVisible = true
-        let card = LinkPreviewCard(
-            url: pageURL,
-            accountIdHex: primary.accountIdHex,
-            loader: previewLoader
-        )
-        .environment(\.transcriptCellVisibility, visibility)
-        .frame(width: 320, height: 260, alignment: .top)
-        .padding(8)
-        let host = HostedViewWindow(card, size: CGSize(width: 360, height: 280))
-        defer { host.close() }
+            let visibility = TranscriptCellVisibility()
+            visibility.isVisible = true
+            let card = LinkPreviewCard(
+                url: pageURL,
+                accountIdHex: primary.accountIdHex,
+                loader: previewLoader
+            )
+            .environment(\.transcriptCellVisibility, visibility)
+            .frame(width: 320, height: 260, alignment: .top)
+            .padding(8)
+            let host = HostedViewWindow(card, size: CGSize(width: 360, height: 280))
+            defer { host.close() }
 
-        // Wait until the active card's image fetch is in flight on the transport.
-        let started = await Self.waitUntil {
-            harness.network.connections.first?.hasPendingReceive == true
+            // Wait until the active card's image fetch is in flight on the transport.
+            let started = await Self.waitUntil {
+                harness.network.connections.first?.hasPendingReceive == true
+            }
+            try #require(started)
+
+            // Background account is remotely unlinked, triggering both account-scoped preview purge
+            // for the departing account and a global remote image cache wipe.
+            runtime.unlinkFromAnotherDevice(accountRef: secondary.label)
+            await AccountExit.leaveSignedOutAccount(
+                accountIdHex: secondary.accountIdHex,
+                in: state,
+                linkPreviewLoader: previewLoader
+            )
+            remoteLoader.clearCache()
+
+            // Complete the active account's held image response: the card must draw the preview image
+            // rather than getting stuck with `imageFailed = true`.
+            try #require(harness.network.connections.first).deliver(imageResponse)
+            let drewImage = await host.settleDrawing { rep in
+                DrawnPixels.fixturePixels(in: rep) > 0
+            }
+            #expect(drewImage != nil)
+            #expect(previewLoader.cachedImage(forPageURL: pageURL, accountIdHex: primary.accountIdHex) != nil)
         }
-        try #require(started)
-
-        // Background account is remotely unlinked, triggering both account-scoped preview purge
-        // for the departing account and a global remote image cache wipe.
-        runtime.unlinkFromAnotherDevice(accountRef: secondary.label)
-        await AccountExit.leaveSignedOutAccount(
-            accountIdHex: secondary.accountIdHex,
-            in: state,
-            linkPreviewLoader: previewLoader
-        )
-        remoteLoader.clearCache()
-
-        // Complete the active account's held image response: the card must draw the preview image
-        // rather than getting stuck with `imageFailed = true`.
-        try #require(harness.network.connections.first).deliver(imageResponse)
-        let drewImage = await host.settleDrawing { rep in
-            DrawnPixels.fixturePixels(in: rep) > 0
-        }
-        #expect(drewImage != nil)
-        #expect(previewLoader.cachedImage(forPageURL: pageURL, accountIdHex: primary.accountIdHex) != nil)
     }
 
     @Test func backgroundSignOutDuringActiveProfileImageLoadRecoversWithoutStayingStuckOnPlaceholder() async throws {
@@ -513,60 +590,62 @@ struct AccountPrivacyCacheWipeTests: WorkspaceTestSupport {
     }
 
     @Test func departedAccountInFlightLinkPreviewCannotRepopulateCachesAfterPurge() async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("account-wipe-stale-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        try await withIsolatedSharedMediaCaches {
+            let root = FileManager.default.temporaryDirectory
+                .appendingPathComponent("account-wipe-stale-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: root) }
 
-        let (primary, secondary) = Self.twoAccounts()
-        let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
+            let (primary, secondary) = Self.twoAccounts()
+            let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
+            let state = WorkspaceState(clientFactory: { runtime })
+            await state.bootstrap()
 
-        let pngBytes = try Self.testPNGData(width: 32, height: 16)
-        let fetchGate = AsyncFfiGate()
-        fetchGate.isEnabled = true
-        defer { fetchGate.release() }
+            let pngBytes = try Self.testPNGData(width: 32, height: 16)
+            let fetchGate = AsyncFfiGate()
+            fetchGate.isEnabled = true
+            defer { fetchGate.release() }
 
-        let pageURL = try #require(URL(string: "https://private.example.com/departing-page"))
-        let imageURL = try #require(URL(string: "https://cdn.example.com/departing-image.png"))
-        let html = Data(
-            """
-            <html><head>
-            <meta property="og:title" content="Departing Secret">
-            <meta property="og:image" content="\(imageURL.absoluteString)">
-            </head></html>
-            """.utf8)
-        let diskCache = Self.makeDiskCache(root: root)
-        let previewLoader = LinkPreviewLoader(
-            fetch: { request in (html, Self.htmlResponse(request.url!)) },
-            imageFetch: { _ in
-                await fetchGate.passIfArmed()
-                return pngBytes
-            },
-            diskCache: diskCache
-        )
+            let pageURL = try #require(URL(string: "https://private.example.com/departing-page"))
+            let imageURL = try #require(URL(string: "https://cdn.example.com/departing-image.png"))
+            let html = Data(
+                """
+                <html><head>
+                <meta property="og:title" content="Departing Secret">
+                <meta property="og:image" content="\(imageURL.absoluteString)">
+                </head></html>
+                """.utf8)
+            let diskCache = Self.makeDiskCache(root: root)
+            let previewLoader = LinkPreviewLoader(
+                fetch: { request in (html, Self.htmlResponse(request.url!)) },
+                imageFetch: { _ in
+                    await fetchGate.passIfArmed()
+                    return pngBytes
+                },
+                diskCache: diskCache
+            )
 
-        let meta = try #require(await previewLoader.metadata(for: pageURL, accountIdHex: secondary.accountIdHex))
-        let inFlightImage = Task {
-            await previewLoader.image(forPageURL: pageURL, metadata: meta, accountIdHex: secondary.accountIdHex)
+            let meta = try #require(await previewLoader.metadata(for: pageURL, accountIdHex: secondary.accountIdHex))
+            let inFlightImage = Task {
+                await previewLoader.image(forPageURL: pageURL, metadata: meta, accountIdHex: secondary.accountIdHex)
+            }
+            await fetchGate.waitUntilReached()
+
+            // Departing account is unlinked while its preview image download is still suspended.
+            runtime.unlinkFromAnotherDevice(accountRef: secondary.label)
+            await AccountExit.leaveSignedOutAccount(
+                accountIdHex: secondary.accountIdHex,
+                in: state,
+                linkPreviewLoader: previewLoader
+            )
+
+            // Even once the suspended transport closure returns bytes, neither L1 nor L2 may retain them.
+            fetchGate.release()
+            let result = await inFlightImage.value
+            #expect(result == nil)
+            #expect(previewLoader.cachedMetadata(for: pageURL, accountIdHex: secondary.accountIdHex) == nil)
+            #expect(previewLoader.cachedImage(forPageURL: pageURL, accountIdHex: secondary.accountIdHex) == nil)
+            #expect(await diskCache.cachedPagePreview(for: pageURL, accountIdHex: secondary.accountIdHex) == .miss)
         }
-        await fetchGate.waitUntilReached()
-
-        // Departing account is unlinked while its preview image download is still suspended.
-        runtime.unlinkFromAnotherDevice(accountRef: secondary.label)
-        await AccountExit.leaveSignedOutAccount(
-            accountIdHex: secondary.accountIdHex,
-            in: state,
-            linkPreviewLoader: previewLoader
-        )
-
-        // Even once the suspended transport closure returns bytes, neither L1 nor L2 may retain them.
-        fetchGate.release()
-        let result = await inFlightImage.value
-        #expect(result == nil)
-        #expect(previewLoader.cachedMetadata(for: pageURL, accountIdHex: secondary.accountIdHex) == nil)
-        #expect(previewLoader.cachedImage(forPageURL: pageURL, accountIdHex: secondary.accountIdHex) == nil)
-        #expect(await diskCache.cachedPagePreview(for: pageURL, accountIdHex: secondary.accountIdHex) == .miss)
     }
 }
 
