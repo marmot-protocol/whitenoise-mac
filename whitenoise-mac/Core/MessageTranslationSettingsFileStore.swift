@@ -17,6 +17,14 @@ private nonisolated let translationSettingsStoreLogger = Logger(
 /// identifier; nil means "follow the app language".
 nonisolated struct MessageTranslationSettingsRecord: Equatable, Sendable {
     var targetLanguage: String?
+    /// Whether received messages are translated without being asked, in chats with no choice of
+    /// their own. Off until the person turns it on.
+    var isAutomatic = false
+    /// The chats that do not follow `isAutomatic`, by group id: true is always on, false always off.
+    var automaticByChat: [String: Bool] = [:]
+
+    /// Whether every choice is the default, so there is nothing to keep.
+    var isDefault: Bool { self == MessageTranslationSettingsRecord() }
 }
 
 nonisolated protocol MessageTranslationSettingsStoring: AnyObject {
@@ -25,14 +33,33 @@ nonisolated protocol MessageTranslationSettingsStoring: AnyObject {
     func remove(forAccountId accountId: String) throws
 }
 
+extension MessageTranslationSettingsStoring {
+    /// Changes one choice and keeps the others as they are stored now. A record left with nothing
+    /// but defaults is removed.
+    nonisolated func update(
+        forAccountId accountId: String,
+        _ change: (inout MessageTranslationSettingsRecord) -> Void
+    ) throws {
+        var record = try load(forAccountId: accountId) ?? MessageTranslationSettingsRecord()
+        change(&record)
+        if record.isDefault {
+            try remove(forAccountId: accountId)
+        } else {
+            try write(record, forAccountId: accountId)
+        }
+    }
+}
+
 /// Kept in the protected local metadata store rather than UserDefaults, one versioned record per
-/// account, so the record can grow (automatic translation's per-group choices) without moving
-/// between stores.
+/// account: the target language and the automatic choices, which name the chats they are for.
 nonisolated final class MessageTranslationSettingsFileStore: MessageTranslationSettingsStoring {
     private struct Record: Codable {
         let version: Int
         let accountId: String
         let targetLanguage: String?
+        /// Absent in records written before automatic translation existed.
+        let isAutomatic: Bool?
+        let automaticByChat: [String: Bool]?
     }
 
     private static let currentVersion = 1
@@ -59,18 +86,42 @@ nonisolated final class MessageTranslationSettingsFileStore: MessageTranslationS
         let record = try records.loadAll().first {
             $0.version == Self.currentVersion && $0.accountId == accountId
         }
-        return record.map { MessageTranslationSettingsRecord(targetLanguage: $0.targetLanguage) }
+        return record.map {
+            MessageTranslationSettingsRecord(
+                targetLanguage: $0.targetLanguage,
+                isAutomatic: $0.isAutomatic ?? false,
+                automaticByChat: $0.automaticByChat ?? [:])
+        }
     }
 
     func write(_ settings: MessageTranslationSettingsRecord, forAccountId accountId: String) throws {
         try records.write(
-            Record(version: Self.currentVersion, accountId: accountId, targetLanguage: settings.targetLanguage),
+            Record(
+                version: Self.currentVersion,
+                accountId: accountId,
+                targetLanguage: settings.targetLanguage,
+                isAutomatic: settings.isAutomatic,
+                automaticByChat: settings.automaticByChat),
             forKey: accountId
         )
     }
 
     func remove(forAccountId accountId: String) throws {
         try records.remove(forKey: accountId)
+    }
+
+    /// Forgets a deleted chat's automatic choice, so its id does not stay behind on this Mac.
+    static func forgetChat(_ groupIdHex: String, accountId: String, storageRootPath: String) {
+        do {
+            let store = MessageTranslationSettingsFileStore(storageRootPath: storageRootPath)
+            guard let record = try store.load(forAccountId: accountId), record.automaticByChat[groupIdHex] != nil
+            else { return }
+            try store.update(forAccountId: accountId) { $0.automaticByChat[groupIdHex] = nil }
+        } catch {
+            translationSettingsStoreLogger.error(
+                "Failed to forget a deleted chat's translation choice: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
+        }
     }
 
     /// Forgets a removed account's settings. Called on account removal, where the owner is gone;

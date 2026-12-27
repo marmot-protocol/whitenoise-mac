@@ -52,7 +52,8 @@ final class AccountScope {
     let productAnalytics: ProductAnalyticsRecorder
     /// Answers and controls this account sends to AI agents, pending until an item settles them.
     let agentRequests: AgentRequestLedger
-    /// The language this account's messages are translated into, and whether translation exists.
+    /// The language this account's messages are translated into, whether that happens without being
+    /// asked, and whether translation exists.
     let translationSettings: MessageTranslationSettingsViewModel
     /// Dictations still settling into the draft of a chat this account has left.
     let dictationSettlements = DictationSettlements()
@@ -280,6 +281,12 @@ final class AccountScope {
             guard let self else { return }
             for owned in conversations.values {
                 owned.model.translation.setTarget(target)
+            }
+        }
+        translationSettings.automaticDidChange = { [weak self] in
+            guard let self else { return }
+            for owned in conversations.values {
+                owned.model.translation.automaticModeDidChange()
             }
         }
         chatListSelection.isEnding = { [weak self] groupIdHex in

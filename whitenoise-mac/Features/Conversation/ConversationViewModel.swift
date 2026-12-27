@@ -246,6 +246,10 @@ final class ConversationViewModel {
         self.translation = MessageTranslationViewModel(
             target: translationSettings?.targetLanguage ?? MessageTranslationSettingsViewModel.appLanguage(),
             isAvailable: { [weak translationSettings] in translationSettings?.isAvailable ?? true },
+            isAutomatic: { [weak translationSettings] in
+                translationSettings?.isAutomatic(inChat: groupIdHex) ?? false
+            },
+            visibleMessageIds: { windowReference.model?.visibleMessageIds ?? [] },
             source: { messageId in windowReference.model?.translationSource(messageId: messageId) }
         )
         let playbackFocus = MessagePlaybackFocus()

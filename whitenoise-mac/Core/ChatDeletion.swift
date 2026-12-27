@@ -3,7 +3,8 @@
 //  whitenoise-mac
 //
 //  Deleting a chat from this Mac. MDK deletes what it stored and leaves to the app what the app holds:
-//  its copies of the chat's photos and files, its notifications, and messages still being sent.
+//  its copies of the chat's photos and files, its notifications, its translation choice, and messages
+//  still being sent.
 //
 
 import Foundation
@@ -29,6 +30,10 @@ enum ChatDeletion {
         // First, because a photo being sent is written to the cache once MDK has it.
         workspace.outgoingMessages.remove { chat, _ in chat == sends }
         workspace.cancelMediaDownloads { $0.accountId == accountId && $0.groupIdHex == groupIdHex }
+        if let client = workspace.client {
+            MessageTranslationSettingsFileStore.forgetChat(
+                groupIdHex, accountId: accountId, storageRootPath: client.storageRootPath)
+        }
         await workspace.mediaDiskCache.purgeChat(groupIdHex, accountId: accountId)
         await workspace.refreshMediaCacheFootprint()
         if let account = workspace.accounts.first(where: { $0.id == accountId }) {

@@ -221,7 +221,7 @@ nonisolated enum SettingsSearchIndex {
         control(.quickReactions, on: .preferences, title: "Quick Reactions", synonyms: "emoji, reactions, favorites"),
         control(
             .messageTranslation, on: .preferences, title: "Translation",
-            synonyms: "translate, translate to, Show Original, target language"),
+            synonyms: "translate, translate to, translate automatically, Show Original, target language"),
         control(
             .dictation, on: .preferences, title: "Dictate Messages",
             synonyms: "speech, voice, microphone, speech to text", requirement: .dictationSupported),

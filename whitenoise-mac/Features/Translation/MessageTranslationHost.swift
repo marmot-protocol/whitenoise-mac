@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import Translation
 
@@ -17,6 +18,10 @@ struct MessageTranslationHost: View {
             .accessibilityHidden(true)
             .translationTask(translation.configuration) { [translation] session in
                 await translation.drain(using: SessionMessageTranslator(session: session))
+            }
+            // A language may have been downloaded in System Settings meanwhile.
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                translation.retryMissingLanguages()
             }
     }
 }

@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Settings → Preferences → Translation: the language this account's messages are translated into.
+/// Settings → Preferences → Translation: the language this account's messages are translated into,
+/// and whether they are translated without being asked.
 /// The list is Apple Translation's; a language not yet on this Mac downloads the first time a
 /// message is translated into or from it.
 struct MessageTranslationSettingsSection: View {
@@ -52,6 +53,23 @@ struct MessageTranslationSettingsSection: View {
                     Text(L10n.string("Couldn't save the language. Try again.", locale: locale))
                         .foregroundStyle(.secondary)
                 }
+
+                WNToggle(
+                    isOn: Binding(get: { model.isAutomatic }, set: { model.setAutomatic($0) })
+                ) {
+                    SettingsToggleLabel(
+                        title: L10n.string("Translate Automatically"),
+                        subtitle: L10n.string(
+                            "Translates received messages in the chats you open, using only languages already on this Mac. You can change this for each chat in Chat Info."
+                        )
+                    )
+                }
+                .accessibilityIdentifier("settings.preferences.translateAutomatically")
+
+                if model.automaticSaveFailed {
+                    Text(L10n.string("Couldn't save the setting. Try again.", locale: locale))
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .task {
@@ -89,7 +107,7 @@ private struct MessageTranslationLanguageStatusRow: View {
     }
 }
 
-private final class PreviewTranslationSettingsStore: MessageTranslationSettingsStoring {
+final class PreviewTranslationSettingsStore: MessageTranslationSettingsStoring {
     func load(forAccountId accountId: String) throws -> MessageTranslationSettingsRecord? { nil }
     func write(_ settings: MessageTranslationSettingsRecord, forAccountId accountId: String) throws {}
     func remove(forAccountId accountId: String) throws {}

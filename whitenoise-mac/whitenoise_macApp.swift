@@ -589,6 +589,9 @@ final class ConversationProjectionCoordinator {
             },
             blockedAccountIDs: { [weak blockedUsers] in
                 blockedUsers?.blockedAccountIDs ?? []
+            },
+            didPresent: { [weak model] messages in
+                model?.translation.messagesDidLoad(messages)
             }
         )
         activePresenter = presenter
@@ -649,6 +652,8 @@ final class ConversationSnapshotPresenter {
     private let loadAvatarAssets: @MainActor (ConversationWindowSnapshotFfi) async -> Void
     private let avatarBytesByReference: @MainActor () -> [String: AvatarBytesFfi]
     private let blockedAccountIDs: @MainActor () -> Set<String>
+    /// Told the transcript's messages, oldest first, each time a window of this chat is shown.
+    private let didPresent: @MainActor ([MessageItem]) -> Void
     private var latestInstallGeneration: UInt64 = 0
     private(set) var isInvalidated = false
 
@@ -659,7 +664,8 @@ final class ConversationSnapshotPresenter {
         workspace: WorkspaceState,
         loadAvatarAssets: @escaping @MainActor (ConversationWindowSnapshotFfi) async -> Void,
         avatarBytesByReference: @escaping @MainActor () -> [String: AvatarBytesFfi],
-        blockedAccountIDs: @escaping @MainActor () -> Set<String>
+        blockedAccountIDs: @escaping @MainActor () -> Set<String>,
+        didPresent: @escaping @MainActor ([MessageItem]) -> Void = { _ in }
     ) {
         self.account = account
         self.groupIdHex = groupIdHex
@@ -668,6 +674,7 @@ final class ConversationSnapshotPresenter {
         self.loadAvatarAssets = loadAvatarAssets
         self.avatarBytesByReference = avatarBytesByReference
         self.blockedAccountIDs = blockedAccountIDs
+        self.didPresent = didPresent
     }
 
     func invalidate() {
@@ -720,5 +727,8 @@ final class ConversationSnapshotPresenter {
             marksLatestRowRead: false,
             shouldCommit: isCurrent
         )
+        // A window that was superseded while it was prepared was never shown.
+        guard isCurrent() else { return }
+        didPresent(workspace.transcript.messages)
     }
 }
