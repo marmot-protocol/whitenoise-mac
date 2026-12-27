@@ -34,6 +34,22 @@ import Testing
         #expect(MessageBubbleMedia([]).shellWidth == nil)
     }
 
+    @Test(arguments: ["loop.gif": "image/gif", "notes.pdf": "application/pdf", "voice.m4a": "audio/mp4"])
+    func aLonePhotoIsAsWideAsTheRowsUnderIt(fileName: String, mediaType: String) {
+        // The fixture photo is 120 × 80, so alone it is narrower than the album.
+        let photo = MessageMediaAttachment(
+            id: "photo", reference: mediaAttachmentReference(mediaType: "image/png", fileName: "photo.png"))
+        let other = MessageMediaAttachment(
+            id: "other", reference: mediaAttachmentReference(mediaType: mediaType, fileName: fileName))
+
+        for attachments in [[photo], [photo, other]] {
+            let media = MessageBubbleMedia(attachments)
+            let album = MessageVisualMediaGrid.layout(for: media.album, fillsShell: media.albumFillsShell)
+            #expect(album.size.width == media.shellWidth)
+        }
+        #expect(MessageBubbleMedia([photo, other]).shellWidth == MessageVisualMediaGrid.width)
+    }
+
     @Test(arguments: [NSAppearance.Name.aqua, NSAppearance.Name.darkAqua])
     func aReplyWithAnImageWrapsTheImageInItsBubble(appearance: NSAppearance.Name) throws {
         let rep = try Self.rasterize(Self.row(Self.message(reply: true)), in: appearance)

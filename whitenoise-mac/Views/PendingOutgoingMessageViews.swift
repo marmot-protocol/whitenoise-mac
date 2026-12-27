@@ -269,7 +269,7 @@ private struct PendingOutgoingMedia: View {
     private var attachments: some View {
         VStack(alignment: .leading, spacing: MessageReplyMediaLayout.outerInset) {
             if !album.isEmpty {
-                PendingOutgoingMediaGrid(attachments: album)
+                PendingOutgoingMediaGrid(attachments: album, fillsShell: albumFillsShell)
             }
 
             // A GIF stages in the tile the committed row draws it in (`MessageGIFAttachmentTile`),
@@ -303,6 +303,11 @@ private struct PendingOutgoingMedia: View {
         message.visualAttachments.isEmpty && message.nonvisualAttachments.allSatisfy { $0.kind == .file }
     }
 
+    /// As the committed row's `MessageBubbleMedia.albumFillsShell`.
+    private var albumFillsShell: Bool {
+        !gifs.isEmpty || !message.nonvisualAttachments.isEmpty
+    }
+
     /// The shell's content width, as the committed row's `MessageBubbleMedia.shellWidth`.
     private var shellWidth: CGFloat {
         // Audio-only sends keep the committed player's compact width.
@@ -310,7 +315,7 @@ private struct PendingOutgoingMedia: View {
             return MessageAudioRow<EmptyView, EmptyView>.shellContentWidth
         }
         let album = album
-        guard album.count == 1, gifs.isEmpty, message.nonvisualAttachments.isEmpty
+        guard album.count == 1, !albumFillsShell
         else { return MessageVisualMediaGrid.width }
         return PendingOutgoingMediaGrid.layout(for: album).size.width
     }
@@ -465,15 +470,16 @@ private struct PendingOutgoingMessageMetadata: View {
 /// (`MessageMediaGridPresentation`) so the layout does not shift when the real row lands.
 private struct PendingOutgoingMediaGrid: View {
     let attachments: [PendingMediaAttachment]
+    var fillsShell = false
 
-    static func layout(for attachments: [PendingMediaAttachment]) -> MessageMediaGridLayout {
+    static func layout(for attachments: [PendingMediaAttachment], fillsShell: Bool = false) -> MessageMediaGridLayout {
         MessageMediaGridPresentation.layout(
             totalCount: attachments.count, width: MessageVisualMediaGrid.width,
-            singleItemDim: attachments.first?.dim)
+            singleItemDim: attachments.first?.dim, singleItemFillsWidth: fillsShell)
     }
 
     var body: some View {
-        let layout = Self.layout(for: attachments)
+        let layout = Self.layout(for: attachments, fillsShell: fillsShell)
         let visible = Array(attachments.prefix(layout.frames.count))
         ZStack(alignment: .topLeading) {
             ForEach(Array(visible.enumerated()), id: \.element.id) { index, attachment in

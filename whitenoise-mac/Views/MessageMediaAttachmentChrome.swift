@@ -166,6 +166,12 @@ struct MessageBubbleMedia {
         !album.isEmpty || !inline.isEmpty
     }
 
+    /// Whether a GIF, file or voice note under the photos sets the shell to the album's width. A lone
+    /// photo then spans that width too, rather than leaving bubble fill beside it.
+    var albumFillsShell: Bool {
+        !inline.isEmpty
+    }
+
     /// Files and nothing visual: the shell follows its widest part rather than the album's width.
     var isFilesOnly: Bool {
         album.isEmpty && !inline.isEmpty && inline.allSatisfy { $0.kind == .file }
@@ -202,9 +208,8 @@ struct MessageBubbleMedia {
         if album.isEmpty, inline.allSatisfy({ $0.kind == .audio }) {
             return MessageAudioRow<EmptyView, EmptyView>.shellContentWidth
         }
-        // A GIF, file or voice note under a lone photo spans the album's width, so the photo does
-        // not narrow it.
-        if album.count == 1, inline.isEmpty {
+        // A GIF, file or voice note under a lone photo spans the album's width, and so does the photo.
+        if album.count == 1, !albumFillsShell {
             return MessageVisualMediaGrid.layout(for: album).size.width
         }
         return MessageVisualMediaGrid.width

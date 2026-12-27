@@ -359,8 +359,10 @@ nonisolated enum MessageMediaGridPresentation {
 
     /// 1: the image's own shape (a square without dimensions); 2: side by side; 3: one large tile
     /// beside two stacked; 4: two by two; 5: two over three; 6 or more: three over three.
+    /// `singleItemFillsWidth` is for a lone image over other rows, which set the bubble's width.
     static func layout(
-        totalCount: Int, width: CGFloat, seam: CGFloat = seam, singleItemDim: String? = nil
+        totalCount: Int, width: CGFloat, seam: CGFloat = seam, singleItemDim: String? = nil,
+        singleItemFillsWidth: Bool = false
     ) -> MessageMediaGridLayout {
         let width = max(1, width)
         let half = (width - seam) / 2
@@ -373,7 +375,11 @@ nonisolated enum MessageMediaGridPresentation {
         case 0:
             frames = []
         case 1:
-            frames = [CGRect(origin: .zero, size: singleItemSize(width: width, dim: singleItemDim))]
+            let size =
+                singleItemFillsWidth
+                ? singleItemFillingSize(width: width, dim: singleItemDim)
+                : singleItemSize(width: width, dim: singleItemDim)
+            frames = [CGRect(origin: .zero, size: size)]
         case 2:
             frames = row(y: 0, count: 2, side: half)
         case 3:
@@ -406,24 +412,43 @@ nonisolated enum MessageMediaGridPresentation {
     /// `dim` is the reference's `WIDTHxHEIGHT`; without a usable one the tile is square.
     static func singleItemSize(width: CGFloat, dim: String?) -> CGSize {
         let extent = max(1, width)
-        let parts = dim?.lowercased().split(separator: "x", maxSplits: 1, omittingEmptySubsequences: false)
-        guard let parts, parts.count == 2,
-            let sourceWidth = Double(parts[0].trimmingCharacters(in: .whitespaces)),
-            let sourceHeight = Double(parts[1].trimmingCharacters(in: .whitespaces)),
-            sourceWidth.isFinite, sourceHeight.isFinite, sourceWidth > 0, sourceHeight > 0
-        else { return CGSize(width: extent, height: extent) }
+        guard let source = sourceSize(dim: dim) else { return CGSize(width: extent, height: extent) }
 
-        let ratio = min(1 / 0.35, max(0.35, sourceWidth / sourceHeight))
+        let ratio = clampedAspect(of: source)
         let minimumWidth = min(singleItemMinimumWidth, extent)
         var tileWidth = max(minimumWidth, min(extent, extent * ratio))
         var tileHeight = min(extent, extent / ratio)
         let shortSide = min(tileWidth, tileHeight)
-        if shortSide > minimumWidth, shortSide > min(sourceWidth, sourceHeight) {
+        if shortSide > minimumWidth, shortSide > min(source.width, source.height) {
             let scale = minimumWidth / shortSide
             tileWidth *= scale
             tileHeight *= scale
         }
         return CGSize(width: max(1, tileWidth.rounded()), height: max(1, tileHeight.rounded()))
+    }
+
+    /// A lone image or video that shares its bubble with a file, GIF or voice note: always the full
+    /// width, so no bubble fill shows beside it, and as tall as its aspect asks up to a square. A
+    /// portrait is cropped to that square, as in an album.
+    static func singleItemFillingSize(width: CGFloat, dim: String?) -> CGSize {
+        let extent = max(1, width)
+        guard let source = sourceSize(dim: dim) else { return CGSize(width: extent, height: extent) }
+        return CGSize(width: extent, height: max(1, min(extent, extent / clampedAspect(of: source)).rounded()))
+    }
+
+    /// A reference's `WIDTHxHEIGHT`, or nil when it is missing or unusable.
+    private static func sourceSize(dim: String?) -> CGSize? {
+        let parts = dim?.lowercased().split(separator: "x", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let parts, parts.count == 2,
+            let width = Double(parts[0].trimmingCharacters(in: .whitespaces)),
+            let height = Double(parts[1].trimmingCharacters(in: .whitespaces)),
+            width.isFinite, height.isFinite, width > 0, height > 0
+        else { return nil }
+        return CGSize(width: width, height: height)
+    }
+
+    private static func clampedAspect(of source: CGSize) -> CGFloat {
+        min(1 / 0.35, max(0.35, source.width / source.height))
     }
 }
 

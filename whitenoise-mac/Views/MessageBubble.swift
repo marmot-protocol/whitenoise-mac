@@ -936,6 +936,7 @@ struct MessageBubble: View {
                     message: message,
                     attachments: media.album,
                     isOutgoing: message.isOutgoing,
+                    fillsShell: media.albumFillsShell,
                     onOpenImageGallery: onOpenImageGallery
                 )
             }

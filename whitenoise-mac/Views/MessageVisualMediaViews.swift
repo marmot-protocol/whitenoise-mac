@@ -84,18 +84,21 @@ struct MessageVisualMediaGrid: View {
     let message: MessageItem
     let attachments: [MessageMediaAttachment]
     let isOutgoing: Bool
+    /// Whether a lone photo spans the album's width (`MessageBubbleMedia.albumFillsShell`).
+    var fillsShell = false
     let onOpenImageGallery: (MessageImageGalleryPresentation) -> Void
 
     /// The widest an album draws; a bubble holding media takes it as its content width.
     static let width: CGFloat = 360
 
-    static func layout(for attachments: [MessageMediaAttachment]) -> MessageMediaGridLayout {
+    static func layout(for attachments: [MessageMediaAttachment], fillsShell: Bool = false) -> MessageMediaGridLayout {
         MessageMediaGridPresentation.layout(
-            totalCount: attachments.count, width: width, singleItemDim: attachments.first?.reference.dim)
+            totalCount: attachments.count, width: width, singleItemDim: attachments.first?.reference.dim,
+            singleItemFillsWidth: fillsShell)
     }
 
     var body: some View {
-        let layout = Self.layout(for: attachments)
+        let layout = Self.layout(for: attachments, fillsShell: fillsShell)
         let visible = Array(attachments.prefix(layout.frames.count))
         // The "+N" tile opens the album at the first hidden photo when it is a video itself, so
         // the count never promises photos its click cannot reach.

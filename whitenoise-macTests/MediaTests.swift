@@ -2575,6 +2575,22 @@ struct MediaTests: WorkspaceTestSupport {
                 == CGSize(width: 360, height: 180))
     }
 
+    @Test func aLoneImageOverOtherRowsSpansTheWholeWidth() {
+        func size(_ dim: String?) -> CGSize {
+            MessageMediaGridPresentation.layout(
+                totalCount: 1, width: 360, singleItemDim: dim, singleItemFillsWidth: true
+            ).size
+        }
+
+        #expect(size("2000x1000") == CGSize(width: 360, height: 180))
+        // A small landscape, 288 pt wide on its own, and a portrait, 192 pt wide on its own.
+        #expect(size("300x200") == CGSize(width: 360, height: 240))
+        #expect(size("1000x2000") == CGSize(width: 360, height: 360))
+        // The aspect clamp still keeps a panorama from becoming a strip.
+        #expect(size("5000x100") == CGSize(width: 360, height: 126))
+        #expect(size(nil) == CGSize(width: 360, height: 360))
+    }
+
     @MainActor
     @Test func messageItemPrecomputesBubbleRenderContent() async throws {
         let image = MessageMediaAttachment(
