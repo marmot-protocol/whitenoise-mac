@@ -328,11 +328,14 @@ struct ConversationMessageRow: View {
         workspace.toggleMessageSelection(message)
     }
 
-    /// Whether selection mode offers this row: a chat bubble that still has its message, and not an
-    /// own send nobody received, whose own menu offers no Select either. A row already selected
-    /// keeps its mark (the caller checks `isSelected` too), so it can still be taken back.
+    /// Whether selection mode offers this row, and its menu offers Select: a chat bubble that still
+    /// has its message. A send the core gave up on can be selected to be removed with others;
+    /// `canForward` keeps it out of a forward. One still pending past its grace window cannot: the
+    /// core may yet deliver it. A row already selected keeps its mark (the caller checks
+    /// `isSelected` too), so it can still be taken back.
     static func isSelectable(_ message: MessageItem, at now: Date = .now) -> Bool {
-        message.presentation.isChatBubble && !message.isDeleted && !message.isUndeliveredSend(at: now)
+        message.presentation.isChatBubble && !message.isDeleted
+            && (message.isLocalPublishFailure || !message.isUndeliveredSend(at: now))
     }
 
     @ViewBuilder

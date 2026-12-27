@@ -5312,10 +5312,10 @@ struct TimelineTests: WorkspaceTestSupport {
 
         #expect(unpublished.supportsChatActions)
         #expect(unpublished.canRetryDelivery(at: .now))
-        // Nobody received it, so it keeps only what still works: Copy Text and its delete. No
-        // Retry either — the core's convergence retry cannot revive a `local_publish_failed` row.
+        // Nobody received it, so it keeps only what still works: Copy Text, Select (to remove
+        // several at once) and its delete. No Retry either — the core's convergence retry cannot revive a `local_publish_failed` row.
         #expect(!unpublished.offersDeliveryRetry(at: .now))
-        #expect(MessageRowAction.all(for: unpublished, workspace: state).map(\.kind) == [.copy, .delete])
+        #expect(MessageRowAction.all(for: unpublished, workspace: state).map(\.kind) == [.copy, .select, .delete])
 
         #expect(invalidated.supportsChatActions)
         #expect(!invalidated.canRetryDelivery(at: .now))
@@ -5374,6 +5374,52 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(!incoming.canRetryDelivery(at: .now))
         #expect(
             !MessageRowAction.all(for: incoming, workspace: state, retryDelivery: {}).contains { $0.kind == .retry })
+    }
+
+    @MainActor
+    @Test func failedSendsCanBeSelectedAndRemovedTogetherButNotForwarded() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let chat = try #require(state.activeChats.first { $0.id == "group" })
+        state.selectChat(chat)
+        func own(_ id: String, invalidationStatus: String?, sentAt: Date = .now) -> MessageItem {
+            MessageItem(
+                id: id, groupIdHex: "group", sourceMessageIdHex: nil, senderAccountIdHex: account.accountIdHex,
+                senderName: "Desktop Account", body: id, sentAt: sentAt, invalidationStatus: invalidationStatus,
+                isOutgoing: true)
+        }
+        let failed = ["one", "two", "three"].map { own($0, invalidationStatus: "local_publish_failed") }
+        state.transcript.replace(with: failed)
+
+        // Selection starts from the first row's own menu, and the other rows accept the click.
+        let select = try #require(
+            MessageRowAction.all(for: failed[0], workspace: state).first { $0.kind == .select })
+        select.run()
+        for message in failed.dropFirst() {
+            #expect(ConversationMessageRow.isSelectable(message))
+            state.toggleMessageSelection(message)
+        }
+
+        let deletion = SelectedMessagesDeletion(workspace: state, chat: chat)
+        #expect(deletion.canDelete)
+        #expect(deletion.unsentIds == ["one", "two", "three"])
+        #expect(deletion.title(locale: Locale(identifier: "en")) == "Remove 3 Unsent Messages?")
+
+        // Nothing here can be forwarded, so the bar's Forward is off and opens no picker.
+        let canForward = state.selectedTimelineMessagesForAction.contains(where: \.canForward)
+        #expect(!canForward)
+        state.startForwarding(state.selectedTimelineMessagesForAction)
+        let isForwarding = state.isForwardPickerPresented
+        #expect(!isForwarding)
+
+        // A send the core still holds as pending may yet go out, so it stays out of selection.
+        let unconfirmed = own(
+            "unconfirmed", invalidationStatus: nil,
+            sentAt: .now.addingTimeInterval(-(MessageItem.pendingDeliveryGrace + 1)))
+        #expect(!ConversationMessageRow.isSelectable(unconfirmed))
     }
 
     @MainActor

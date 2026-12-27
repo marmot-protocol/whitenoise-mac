@@ -98,9 +98,10 @@ struct MessageRowAction: Identifiable {
         {
             actions.append(action)
         }
-        // An undelivered send keeps only what still works on it: Retry, Copy Text, and Delete or
-        // Remove. Forwarding, editing, inspecting or selecting a message the group never had would
-        // all act on something nobody received.
+        // An undelivered send keeps only what still works on it: Retry, Copy Text, Delete or
+        // Remove, and Select once the core has given up on it, to remove several at once.
+        // Forwarding, editing or inspecting a message the group never had would all act on
+        // something nobody received.
         if message.canForward(at: now) {
             actions.append(
                 MessageRowAction(
@@ -127,7 +128,7 @@ struct MessageRowAction: Identifiable {
         }
         // Offered only where selection mode would offer the row, so a deleted message never
         // starts a selection it cannot be part of.
-        if !isUndelivered, ConversationMessageRow.isSelectable(message, at: now) {
+        if ConversationMessageRow.isSelectable(message, at: now) {
             actions.append(
                 MessageRowAction(kind: .select, title: L10n.string("Select"), systemImage: nil, role: nil) {
                     workspace.beginMessageSelection(message)
