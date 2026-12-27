@@ -37,6 +37,9 @@ struct ComposerTrailingControls: View {
 
     var body: some View {
         let transition: AnyTransition = reduceMotion ? .identity : .scale(scale: 0.6).combined(with: .opacity)
+        let sendTransition: AnyTransition =
+            reduceMotion ? .identity : .asymmetric(insertion: transition, removal: .opacity)
+        let showsSendButton = showsSend && (!isEditing || canSend || isSending)
         HStack(alignment: .bottom, spacing: ComposerFieldLayout.columnSpacing) {
             ComposerInlineIconButton(
                 title: L10n.string("Emoji"),
@@ -77,7 +80,7 @@ struct ComposerTrailingControls: View {
                 ComposerCancelEditButton(isDisabled: isSending, action: onCancelEdit)
             }
 
-            if showsSend, !isEditing || canSend || isSending {
+            if showsSendButton {
                 ComposerInlineSendButton(
                     title: isEditing ? L10n.string("Save edit") : L10n.string("Send"),
                     systemImage: isEditing ? "checkmark" : "arrow.up",
@@ -85,12 +88,12 @@ struct ComposerTrailingControls: View {
                     canSend: canSend,
                     action: onSend
                 )
-                // Voice and Send trade places rather than jump.
-                .transition(transition)
+                // Voice and Send trade places rather than jump; Send fades out without scaling
+                // so a live ProgressView is not shrunk below its minimum size during removal.
+                .transition(sendTransition)
             }
         }
-        .animation(reduceMotion ? nil : .snappy, value: showsSend)
-        .animation(reduceMotion ? nil : .snappy, value: isEditing && canSend)
+        .animation(reduceMotion ? nil : .snappy, value: showsSendButton)
         .animation(reduceMotion ? nil : .snappy, value: showsVoiceMessage)
     }
 }
