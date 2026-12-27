@@ -36,12 +36,14 @@ DESTINATION := "platform=macOS"
 # unsigned as before. Release builds and CI never use this.
 LOCAL_SIGNING := `team=""; if [ -z "${WN_UNSIGNED:-}" ] && security find-identity -v -p codesigning 2>/dev/null | grep -q '"Apple Development'; then team="$(security find-certificate -c "Apple Development" -p 2>/dev/null | openssl x509 -noout -subject 2>/dev/null | sed -n 's/.*OU *= *\([A-Z0-9]*\).*/\1/p')"; fi; if [ -n "$team" ]; then echo "DEVELOPMENT_TEAM=$team CODE_SIGN_IDENTITY=\"Apple Development\" CODE_SIGN_STYLE=Manual PROVISIONING_PROFILE_SPECIFIER= CODE_SIGN_ENTITLEMENTS= CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO ENABLE_APP_SANDBOX=NO ENABLE_HARDENED_RUNTIME=NO ENABLE_USER_SELECTED_FILES= ENABLE_FILE_ACCESS_DOWNLOADS_FOLDER="; else echo "CODE_SIGNING_ALLOWED=NO"; fi`
 
-# Shared local build caches so Xcode CAS caching (`COMPILATION_CACHE_ENABLE_CACHING=YES`) and a
-# single SwiftPM `SourcePackages` directory survive branch switches, flag changes, and fresh git
-# worktrees without re-cloning Sparkle or re-extracting the 234 MB MarmotKit binary artifact.
-# Disabled automatically on CI; opt out locally with WN_COMPILATION_CACHE=0 or
+# Shared local build caches so Xcode CAS caching (`COMPILATION_CACHE_ENABLE_CACHING=YES` with
+# `SWIFT_ENABLE_PREFIX_MAPPING=YES` for cross-worktree hits), skipped CLI index-store writes
+# (`COMPILER_INDEX_STORE_ENABLE=NO`), and a single SwiftPM `SourcePackages` directory survive
+# branch switches, flag changes, and fresh git worktrees without re-cloning Sparkle, re-extracting
+# the 234 MB MarmotKit binary artifact, or cold-recompiling every Swift file.
+# Disabled automatically on CI; opt out locally with WN_COMPILATION_CACHE=0, WN_INDEX_STORE=1, or
 # WN_SOURCE_PACKAGES_DIR="".
-BUILD_CACHE_ARGS := `args=""; if [ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ]; then if [ "${WN_COMPILATION_CACHE:-1}" != "0" ]; then args="$args COMPILATION_CACHE_ENABLE_CACHING=YES"; fi; spm_dir="${WN_SOURCE_PACKAGES_DIR-$HOME/Library/Caches/whitenoise-mac/SourcePackages}"; if [ -n "$spm_dir" ]; then mkdir -p "$spm_dir" 2>/dev/null || true; args="$args -clonedSourcePackagesDirPath \"$spm_dir\""; fi; fi; echo "$args"`
+BUILD_CACHE_ARGS := `args=""; if [ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ]; then if [ "${WN_INDEX_STORE:-0}" != "1" ]; then args="$args COMPILER_INDEX_STORE_ENABLE=NO"; fi; if [ "${WN_COMPILATION_CACHE:-1}" != "0" ]; then cas_dir="${WN_COMPILATION_CACHE_DIR-$HOME/Library/Caches/whitenoise-mac/CompilationCache}"; mkdir -p "$cas_dir" 2>/dev/null || true; args="$args COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH=\"$cas_dir\" COMPILATION_CACHE_KEEP_CAS_DIRECTORY=YES COMPILATION_CACHE_LIMIT_SIZE=${WN_COMPILATION_CACHE_LIMIT:-8000000000} SWIFT_ENABLE_COMPILE_CACHE=YES CLANG_ENABLE_COMPILE_CACHE=YES SWIFT_ENABLE_EXPLICIT_MODULES=YES CLANG_ENABLE_EXPLICIT_MODULES=YES SWIFT_ENABLE_PREFIX_MAPPING=YES SWIFT_ENABLE_PROJECT_PREFIX_MAPPING=YES CLANG_ENABLE_PREFIX_MAPPING=YES CLANG_ENABLE_PROJECT_PREFIX_MAPPING=YES"; fi; spm_dir="${WN_SOURCE_PACKAGES_DIR-$HOME/Library/Caches/whitenoise-mac/SourcePackages}"; if [ -n "$spm_dir" ]; then mkdir -p "$spm_dir" 2>/dev/null || true; args="$args -clonedSourcePackagesDirPath \"$spm_dir\""; fi; fi; echo "$args"`
 
 # Source roots checked by swift-format (matches the "Swift format lint" CI step).
 SWIFT_PATHS := "whitenoise-mac whitenoise-macTests whitenoise-macUITests"
