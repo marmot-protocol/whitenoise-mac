@@ -75,6 +75,8 @@
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSAccentColorName</key>
 	<string>AccentColor</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>White Noise connects to a proxy on your local network only when you choose one in its proxy settings.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>White Noise needs microphone access to record voice messages and to dictate messages on this Mac.</string>
 </dict>
