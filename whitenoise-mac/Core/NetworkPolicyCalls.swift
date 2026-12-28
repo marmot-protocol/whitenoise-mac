@@ -126,3 +126,38 @@ nonisolated enum NetworkPolicyFailure: Error, Equatable {
         }
     }
 }
+
+/// What startup and sign-in say about the proxy setting. In Core because `UserFacingError` and
+/// `LaunchRoute` speak it; the proxy screen's own wording stays in `ProxySettingsPresentation`.
+extension NetworkPolicyFailure {
+    /// Why startup stopped at the saved proxy setting.
+    func startupMessage(locale: Locale) -> String {
+        switch self {
+        case .loginKeyLost:
+            L10n.string(
+                "White Noise can’t open the saved proxy login, because this device no longer has the key that protects it. Change the proxy setting to continue.",
+                locale: locale)
+        case .invalid:
+            L10n.string(
+                "White Noise can’t use its saved proxy setting. Change the proxy setting to continue.", locale: locale)
+        case .busy, .unavailable, .loginNeeded:
+            L10n.string(
+                "White Noise couldn’t read its saved proxy setting. Change the proxy setting to continue.",
+                locale: locale)
+        }
+    }
+
+    /// Why Sign In or Sign Up couldn't save the proxy setting.
+    func welcomeExitMessage(locale: Locale) -> String {
+        self == .loginNeeded
+            ? L10n.string(
+                "Enter the proxy login again in Proxy, or close and reopen White Noise to start without a proxy.",
+                locale: locale)
+            : L10n.string("Couldn’t save the proxy setting. Try again in a moment.", locale: locale)
+    }
+
+    /// A saved setting applies only after White Noise reopens.
+    static func restartMessage(locale: Locale) -> String {
+        L10n.string("Close and reopen White Noise to use the new proxy setting.", locale: locale)
+    }
+}

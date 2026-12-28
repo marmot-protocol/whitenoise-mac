@@ -64,7 +64,7 @@ struct SettingsPanelView: View {
             case .relays:
                 RelaySettingsView(model: model.relays)
             case .proxy:
-                ProxySettingsPage(model: workspace.makeProxySettingsModel())
+                ProxySettingsPage(model: ProxySettingsModel.forWorkspace(workspace))
             case .keyPackages:
                 KeyPackageSettingsView(model: model.keyPackageSettings)
             case .appearance:

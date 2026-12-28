@@ -151,22 +151,10 @@ final class WorkspaceState {
     var isOffline = false
     @ObservationIgnored let connectivityWatcher: ConnectivityWatcher
     @ObservationIgnored var connectivityMonitorTask: Task<Void, Never>?
-    /// Monitoring was asked for while no runtime existed; it starts once one opens, since the
-    /// relay probe contacts relays and no route is chosen before then.
-    @ObservationIgnored var connectivityMonitoringWaitsForRuntime = false
 
-    /// Launch on an empty root, or a completed "Delete All Local Data", shows onboarding without
-    /// a runtime: opening one fixes MarmotKit's network policy for the whole process. It opens
-    /// when the user signs in or signs up (`clientForAuthentication()`).
-    var runtimeDeferredUntilSignIn = false
-    @ObservationIgnored let runtimeLaunchGate: RuntimeLaunchGate
-    /// The device-wide proxy setting as this process knows it.
-    let networkSettings: NetworkSettingsStore
-    /// Why startup failed, when the saved proxy setting was the cause; the failure screen then
-    /// offers to replace it.
-    var startupNetworkPolicyFailure: NetworkPolicyFailure?
-    /// This process already routes by another proxy setting; only reopening White Noise helps.
-    var startupNeedsRestart = false
+    /// Whether this launch has chosen its network route yet, and the proxy setting it saves
+    /// before the first runtime opens. Its state lives there, not here.
+    let launchRoute: LaunchRoute
 
     /// Profile reference from a marmot:// deep link that arrived before the workspace
     /// reached `.ready` (cold start or signed out). Never read by a view body; flushed
@@ -983,8 +971,10 @@ final class WorkspaceState {
             mediaDownloadDestinationStore
             ?? UserDefaultsMediaDownloadDestinationStore(defaults: resolvedPreferences.defaults)
         self.clientFactory = clientFactory
-        self.runtimeLaunchGate = runtimeLaunchGate
-        self.networkSettings = networkSettings ?? NetworkSettingsStore(calls: .processDefault)
+        self.launchRoute = LaunchRoute(
+            settings: networkSettings ?? NetworkSettingsStore(calls: .processDefault),
+            launchGate: runtimeLaunchGate
+        )
         self.connectivityWatcher = ConnectivityWatcher(
             interfaceMonitor: networkInterfaceMonitor,
             probe: relayHostProbe,

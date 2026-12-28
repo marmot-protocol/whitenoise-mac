@@ -202,3 +202,26 @@ final class ProxySettingsModel: Identifiable {
         }
     }
 }
+
+extension ProxySettingsModel {
+    /// The model for one presentation of the proxy screen. Before the first runtime opens the
+    /// choice stays in memory until sign-in saves it, so changing it there needs no restart.
+    static func forWorkspace(_ workspace: WorkspaceState) -> ProxySettingsModel {
+        let route = workspace.launchRoute
+        return ProxySettingsModel(store: route.settings, keepsDraftUntilWelcomeExit: route.deferredUntilSignIn) {
+            [weak workspace] in
+            guard let workspace else { return .unavailable }
+            return target(in: workspace)
+        }
+    }
+
+    /// Where the proxy screen's calls go now.
+    static func target(in workspace: WorkspaceState) -> NetworkPolicyTarget {
+        workspace.launchRoute.target(client: workspace.client, phase: workspace.phase)
+    }
+
+    /// Whether the proxy screen can read and save now.
+    static func canEdit(in workspace: WorkspaceState) -> Bool {
+        workspace.launchRoute.canEdit(client: workspace.client, phase: workspace.phase)
+    }
+}

@@ -11,6 +11,7 @@ import Foundation
 import MarmotKit
 import Synchronization
 import Testing
+
 @testable import whitenoise_mac
 
 /// Counts runtimes built and hands out the same fake each time.
@@ -64,7 +65,7 @@ struct RuntimeLaunchDeferralTests {
 
         #expect(state.phase == .onboarding)
         #expect(state.client == nil)
-        #expect(state.runtimeDeferredUntilSignIn)
+        #expect(state.launchRoute.deferredUntilSignIn)
         #expect(factory.built == 0)
         #expect(state.connectivityMonitorTask == nil)
     }
@@ -80,7 +81,7 @@ struct RuntimeLaunchDeferralTests {
 
         #expect(first != nil && second != nil)
         #expect(factory.built == 1)
-        #expect(!state.runtimeDeferredUntilSignIn)
+        #expect(!state.launchRoute.deferredUntilSignIn)
         // The stores a launch with data sets up exist on this path too.
         #expect(state.hiddenMessageStore != nil)
         #expect(state.pinnedChatStore != nil)
@@ -99,7 +100,7 @@ struct RuntimeLaunchDeferralTests {
 
         #expect(factory.built == 1)
         #expect(state.client != nil)
-        #expect(!state.runtimeDeferredUntilSignIn)
+        #expect(!state.launchRoute.deferredUntilSignIn)
     }
 
     @Test func deletingAllDataWaitsForSignInBeforeTheNextRuntime() async {
@@ -114,7 +115,7 @@ struct RuntimeLaunchDeferralTests {
 
         #expect(state.phase == .onboarding)
         #expect(state.client == nil)
-        #expect(state.runtimeDeferredUntilSignIn)
+        #expect(state.launchRoute.deferredUntilSignIn)
         #expect(factory.built == 1)
 
         _ = await state.clientForAuthentication()

@@ -62,7 +62,7 @@ struct OnboardingWelcomeView: View {
     /// Both ways in need the network, so offline neither opens a pane that could only fail.
     /// Neither opens while only a restart can apply the saved proxy setting.
     private var canStart: Bool {
-        !workspace.isAuthenticating && !workspace.isOffline && !workspace.networkSettings.restartPending
+        !workspace.isAuthenticating && !workspace.isOffline && !workspace.launchRoute.settings.restartPending
     }
 
     /// Before any profile exists the proxy is set here, so the first connection already uses it.
@@ -74,17 +74,17 @@ struct OnboardingWelcomeView: View {
     private var proxyEntry: AnyView? {
         guard showsProxyEntry else { return nil }
         return AnyView(
-            OnboardingProxyButton(kind: workspace.networkSettings.savedKind) {
-                proxySheet = workspace.makeProxySettingsModel()
+            OnboardingProxyButton(kind: workspace.launchRoute.settings.savedKind) {
+                proxySheet = ProxySettingsModel.forWorkspace(workspace)
             }
-            .disabled(workspace.isAuthenticating || !workspace.canEditNetworkPolicy)
+            .disabled(workspace.isAuthenticating || !ProxySettingsModel.canEdit(in: workspace))
         )
     }
 
     private func refreshProxyEntry() {
-        guard showsProxyEntry, workspace.canEditNetworkPolicy else { return }
-        let target = workspace.networkPolicyTarget
-        Task { await workspace.networkSettings.refreshSavedKind(on: target) }
+        guard showsProxyEntry, ProxySettingsModel.canEdit(in: workspace) else { return }
+        let target = ProxySettingsModel.target(in: workspace)
+        Task { await workspace.launchRoute.settings.refreshSavedKind(on: target) }
     }
 
     var body: some View {
@@ -103,7 +103,7 @@ struct OnboardingWelcomeView: View {
         } content: {
             // Only while there is something to say: an empty reserved line was a gap between the
             // hero and the actions on a pane that is almost never in error.
-            if workspace.networkSettings.restartPending {
+            if workspace.launchRoute.settings.restartPending {
                 OnboardingMessageLine(
                     message: nil,
                     hint: L10n.string("Close and reopen White Noise to use the new proxy setting.", locale: locale),
@@ -136,7 +136,7 @@ struct OnboardingWelcomeView: View {
         }
         .sheet(item: $proxySheet, onDismiss: refreshProxyEntry) { model in
             ProxySettingsSheet(model: model) { _ in
-                if workspace.networkSettings.restartPending {
+                if workspace.launchRoute.settings.restartPending {
                     AccessibilityNotification.Announcement(
                         L10n.string("Close and reopen White Noise to use the new proxy setting.", locale: locale)
                     ).post()
@@ -144,7 +144,7 @@ struct OnboardingWelcomeView: View {
             }
         }
         .task { refreshProxyEntry() }
-        .onChange(of: workspace.canEditNetworkPolicy) { _, canEdit in
+        .onChange(of: ProxySettingsModel.canEdit(in: workspace)) { _, canEdit in
             if canEdit { refreshProxyEntry() }
         }
     }

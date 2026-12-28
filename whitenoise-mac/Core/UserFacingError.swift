@@ -21,7 +21,7 @@ nonisolated enum UserFacingError {
             return L10n.string("Close and reopen White Noise to use the saved setting.")
         }
         if let policyFailure = NetworkPolicyFailure(startupError: error) {
-            return ProxySettingsPresentation.startupMessage(policyFailure, locale: AppLanguage.currentLocale)
+            return policyFailure.startupMessage(locale: AppLanguage.currentLocale)
         }
         if let refusal = error as? HostNetworkRoute.RouteError {
             return refusal == .unavailableWithThisProxy

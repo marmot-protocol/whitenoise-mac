@@ -543,7 +543,7 @@ struct FailureView: View {
 
     private var needsRestart: Bool {
         guard let workspace else { return false }
-        return workspace.startupNeedsRestart || workspace.networkSettings.restartPending
+        return workspace.launchRoute.startupNeedsRestart || workspace.launchRoute.settings.restartPending
     }
 
     var body: some View {
@@ -559,17 +559,21 @@ struct FailureView: View {
         } actions: {
             if let workspace, !needsRestart {
                 HStack(spacing: 8) {
-                    if workspace.startupNetworkPolicyFailure != nil {
-                        Button(L10n.string("Retry", locale: locale)) { retry() }
-                            .wnSecondaryButtonStyle()
+                    if workspace.launchRoute.startupFailure != nil {
+                        if workspace.canRetryBootstrap {
+                            Button(L10n.string("Retry", locale: locale)) { retry() }
+                                .wnSecondaryButtonStyle()
+                        }
                         Button(L10n.string("Change Proxy Setting", locale: locale)) {
                             savedUsableReplacement = false
-                            proxySheet = workspace.makeProxySettingsModel()
+                            proxySheet = ProxySettingsModel.forWorkspace(workspace)
                         }
                         .wnPrimaryButtonStyle()
-                        .disabled(!workspace.canEditNetworkPolicy)
+                        .disabled(!ProxySettingsModel.canEdit(in: workspace))
                         .accessibilityIdentifier("startup.proxy")
-                    } else {
+                    } else if workspace.canRetryBootstrap {
+                        // Only before a runtime opened: a later failure leaves one this process
+                        // can't open twice, and reopening White Noise is the way back, as before.
                         Button(L10n.string("Retry", locale: locale)) { retry() }
                             .wnSecondaryButtonStyle()
                     }
@@ -591,7 +595,7 @@ struct FailureView: View {
     }
 
     private func proxySheetClosed() {
-        if workspace?.networkSettings.restartPending == true {
+        if workspace?.launchRoute.settings.restartPending == true {
             AccessibilityNotification.Announcement(
                 L10n.string("Close and reopen White Noise to use the new proxy setting.", locale: locale)
             ).post()

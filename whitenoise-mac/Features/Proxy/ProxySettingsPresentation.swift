@@ -152,33 +152,7 @@ nonisolated enum ProxySettingsPresentation {
         case .invalid:
             L10n.string("These settings can’t be used.", locale: locale)
         case .loginNeeded:
-            welcomeExitMessage(.loginNeeded, locale: locale)
+            NetworkPolicyFailure.loginNeeded.welcomeExitMessage(locale: locale)
         }
-    }
-
-    /// Why startup stopped at the saved proxy setting.
-    static func startupMessage(_ failure: NetworkPolicyFailure, locale: Locale) -> String {
-        switch failure {
-        case .loginKeyLost:
-            L10n.string(
-                "White Noise can’t open the saved proxy login, because this device no longer has the key that protects it. Change the proxy setting to continue.",
-                locale: locale)
-        case .invalid:
-            L10n.string(
-                "White Noise can’t use its saved proxy setting. Change the proxy setting to continue.", locale: locale)
-        case .busy, .unavailable, .loginNeeded:
-            L10n.string(
-                "White Noise couldn’t read its saved proxy setting. Change the proxy setting to continue.",
-                locale: locale)
-        }
-    }
-
-    /// Why Sign In or Sign Up couldn't save the proxy setting.
-    static func welcomeExitMessage(_ failure: NetworkPolicyFailure, locale: Locale) -> String {
-        failure == .loginNeeded
-            ? L10n.string(
-                "Enter the proxy login again in Proxy, or close and reopen White Noise to start without a proxy.",
-                locale: locale)
-            : L10n.string("Couldn’t save the proxy setting. Try again in a moment.", locale: locale)
     }
 }

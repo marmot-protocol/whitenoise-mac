@@ -59,7 +59,7 @@ struct ProxySignInTests {
         let scripted = ScriptedPolicyCalls([.success(.installed)])
         let factory = CountingFactory()
         let state = await deferredWorkspace(scripted, factory: factory)
-        let model = state.makeProxySettingsModel()
+        let model = ProxySettingsModel.forWorkspace(state)
         await model.load()
         model.setKind(.tor)
         model.setEndpoint("192.168.1.20:9050")
@@ -82,7 +82,7 @@ struct ProxySignInTests {
         #expect(await state.clientForAuthentication() == nil)
 
         #expect(factory.built == 0)
-        #expect(state.networkSettings.restartPending)
+        #expect(state.launchRoute.settings.restartPending)
         #expect(state.lastError == L10n.string("Close and reopen White Noise to use the new proxy setting."))
         // A second attempt doesn't save again or open anything.
         #expect(await state.clientForAuthentication() == nil)
@@ -120,15 +120,42 @@ struct ProxySignInTests {
             Issue.record("expected the failure screen, got \(state.phase)")
             return
         }
-        #expect(state.startupNetworkPolicyFailure != nil)
-        #expect(!state.startupNeedsRestart)
-        #expect(state.canEditNetworkPolicy)
+        #expect(state.launchRoute.startupFailure != nil)
+        #expect(!state.launchRoute.startupNeedsRestart)
+        #expect(ProxySettingsModel.canEdit(in: state))
 
         factory.failure = nil
         await state.retryBootstrap()
 
         #expect(state.client != nil)
-        #expect(state.startupNetworkPolicyFailure == nil)
+        #expect(state.launchRoute.startupFailure == nil)
+    }
+
+    @Test func aFailureAfterTheRuntimeOpenedOffersNoRetry() async {
+        let factory = CountingFactory()
+        factory.runtime.listAccountsError = MarmotKitError.Runtime(details: "storage busy")
+        let state = WorkspaceState(
+            clientFactory: { try factory.make() },
+            runtimeLaunchGate: RuntimeLaunchGate { true },
+            networkSettings: .test()
+        )
+
+        await state.bootstrap()
+        guard case .failed = state.phase else {
+            Issue.record("expected the failure screen, got \(state.phase)")
+            return
+        }
+        #expect(state.client != nil)
+        #expect(!state.canRetryBootstrap)
+
+        // Retrying would set `.bootstrapping` and stall there: `bootstrap()` needs no client.
+        await state.retryBootstrap()
+
+        guard case .failed = state.phase else {
+            Issue.record("expected the failure screen to stay, got \(state.phase)")
+            return
+        }
+        #expect(factory.built == 1)
     }
 
     @Test func aProcessRoutedByAnotherPolicyOnlyOffersARestart() async {
@@ -143,8 +170,8 @@ struct ProxySignInTests {
 
         await state.bootstrap()
 
-        #expect(state.startupNeedsRestart)
-        #expect(state.startupNetworkPolicyFailure == nil)
+        #expect(state.launchRoute.startupNeedsRestart)
+        #expect(state.launchRoute.startupFailure == nil)
     }
 
     @Test func addProfileStartsWithoutSavingAPolicy() async {

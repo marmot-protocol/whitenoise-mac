@@ -29,8 +29,8 @@ extension WorkspaceState {
         }
         // Decided before any runtime exists: constructing one fixes the network policy for this
         // process, and an empty root has neither accounts nor a saved choice.
-        if client == nil, !runtimeLaunchGate.rootHoldsData() {
-            runtimeDeferredUntilSignIn = true
+        if client == nil, !launchRoute.launchGate.rootHoldsData() {
+            launchRoute.deferredUntilSignIn = true
             authenticationMode = .landing
             phase = .onboarding
             return
@@ -82,18 +82,23 @@ extension WorkspaceState {
                 durationMs: Self.elapsedMilliseconds(since: splashStartedAt),
                 outcome: .failure
             )
-            startupNetworkPolicyFailure = NetworkPolicyFailure(startupError: error)
-            startupNeedsRestart = NetworkPolicyFailure.startupNeedsRestart(error)
+            launchRoute.recordStartupFailure(error)
             phase = .failed(UserFacingError.message(for: error))
             lastError = UserFacingError.message(for: error)
         }
     }
 
+    /// Whether the failure screen can run startup again: only before a runtime opened. A failure
+    /// after that (loading accounts, going online) leaves one this process can't open twice.
+    var canRetryBootstrap: Bool {
+        guard case .failed = phase else { return false }
+        return client == nil
+    }
+
     /// Runs startup again from the failure screen, after the proxy setting was replaced.
     func retryBootstrap() async {
-        guard case .failed = phase else { return }
-        startupNetworkPolicyFailure = nil
-        startupNeedsRestart = false
+        guard canRetryBootstrap else { return }
+        launchRoute.clearStartupFailure()
         lastError = nil
         phase = .bootstrapping
         await bootstrap()
@@ -1054,7 +1059,7 @@ extension WorkspaceState {
         client = nil
         // The deletion removed the saved policy with the root; sign-in saves the route this
         // process uses again.
-        networkSettings.forgetSavesAfterErasure()
+        launchRoute.settings.forgetSavesAfterErasure()
         observabilityRuntimeGeneration &+= 1
         observabilityRuntimeConfiguration = nil
         resetToNewInstallState(storageRootPath: storageRootPath)
@@ -1064,7 +1069,7 @@ extension WorkspaceState {
     /// Installs a newly opened runtime and the host stores that live under its root.
     private func adoptRuntime(_ runtime: any MarmotRuntime) {
         client = runtime
-        runtimeDeferredUntilSignIn = false
+        launchRoute.deferredUntilSignIn = false
         storageRootPath = runtime.storageRootPath
         if hiddenMessageStore == nil {
             hiddenMessageStore = HiddenMessageFileStore(storageRootPath: storageRootPath)
@@ -1078,7 +1083,11 @@ extension WorkspaceState {
         if directPeerMemoryStore == nil {
             directPeerMemoryStore = DirectPeerMemoryFileStore(storageRootPath: storageRootPath)
         }
-        if connectivityMonitoringWaitsForRuntime {
+        // The runtime chose the route. Monitoring asked for earlier starts now; monitoring that
+        // already ran answered without the relay probe, so it looks again on this route.
+        if launchRoute.monitoringWaitsForRuntime || connectivityMonitorTask != nil {
+            connectivityMonitorTask?.cancel()
+            connectivityMonitorTask = nil
             startConnectivityMonitoring()
         }
     }
@@ -1099,8 +1108,8 @@ extension WorkspaceState {
     /// After "Delete All Local Data" the root is empty again, so the runtime waits for sign-in
     /// as on a first launch; a root that still holds data reopens at once, as before.
     private func reopenRuntimeAfterDeletion() async -> Error? {
-        guard runtimeLaunchGate.rootHoldsData() else {
-            runtimeDeferredUntilSignIn = true
+        guard launchRoute.launchGate.rootHoldsData() else {
+            launchRoute.deferredUntilSignIn = true
             return nil
         }
         return await recreateClientForOnboarding()
@@ -1112,7 +1121,9 @@ extension WorkspaceState {
     /// kind of caller as `login()` right here.
     func clientForAuthentication() async -> (any MarmotRuntime)? {
         // Account setup never runs on a route other than the saved one.
-        if let blocked = await commitNetworkPolicyBeforeSignIn() {
+        if let blocked = await launchRoute.commitBeforeSignIn(
+            on: launchRoute.target(client: client, phase: phase), locale: preferredLocale)
+        {
             lastError = blocked
             return nil
         }
