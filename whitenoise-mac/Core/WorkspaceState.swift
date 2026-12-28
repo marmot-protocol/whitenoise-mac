@@ -196,7 +196,6 @@ final class WorkspaceState {
     var searchText = ""
     var sidebarMessageSearchResultsByGroupId: [String: GlobalMessageSearchResult] = [:]
     var sidebarMessageSearchResultQuery = ""
-    var isSearchingSidebarMessages = false
     @ObservationIgnored var sidebarMessageSearchTask: Task<Void, Never>?
     /// Whether the one-time data-sharing prompt is up over Chats. See `WorkspaceState+ImprovementsPrompt`.
     var isImprovementsPromptPresented = false
