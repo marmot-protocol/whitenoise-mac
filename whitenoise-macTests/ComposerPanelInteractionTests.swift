@@ -71,10 +71,7 @@ import Testing
 
         NotificationCenter.default.post(name: .messageContextMenuWillOpen, object: NSWindow())
         #expect(state.isOpen)
-        let sheet = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 160, height: 90), styleMask: [.titled],
-            backing: .buffered, defer: false)
-        panel.beginSheet(sheet, completionHandler: nil)
+        let sheet = OffscreenTestWindow.beginPanelSheet(on: panel)
         defer { if panel.attachedSheet === sheet { panel.endSheet(sheet) } }
         try #require(await host.settle { panel.attachedSheet === sheet })
         NotificationCenter.default.post(name: .messageContextMenuWillOpen, object: host.window)
@@ -98,13 +95,19 @@ import Testing
         try #require(await host.settle { host.window.childWindows?.isEmpty == false })
         let panel = try #require(host.window.childWindows?.first)
 
-        let sheet = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 160, height: 90), styleMask: [.titled],
-            backing: .buffered, defer: false)
-        sheet.animationBehavior = .none
-        panel.beginSheet(sheet, completionHandler: nil)
+        let sheet = OffscreenTestWindow.beginPanelSheet(on: panel)
         defer { if panel.attachedSheet === sheet { panel.endSheet(sheet) } }
         try #require(await host.settle { panel.attachedSheet === sheet })
+        // Watch through the picker's fade-in. AppKit can move all three windows onto the desktop.
+        let screens = NSScreen.screens.map(\.frame)
+        let exposed = await host.settle(timeout: .milliseconds(300)) {
+            [sheet, panel, host.window].contains { window in
+                (window.alphaValue > 0 || !window.ignoresMouseEvents)
+                    && screens.contains { $0.intersects(window.frame) }
+            }
+        }
+        #expect(!exposed)
+        #expect(panel.attachedSheet === sheet)
 
         state.isOpen = false
         #expect(

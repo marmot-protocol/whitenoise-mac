@@ -369,6 +369,12 @@ struct ModerationReportTests {
         selection.wrappedValue = MessageBlockTarget(accountIdHex: Self.alice, reporter: reporter)
         try #require(await host.settle { host.window.attachedSheet != nil })
         let firstSheet = try #require(host.window.attachedSheet)
+        // Check AppKit's own alert presentation as well as the sheets the tests attach directly.
+        let screens = NSScreen.screens.map(\.frame)
+        for window in [firstSheet, host.window] where screens.contains(where: { $0.intersects(window.frame) }) {
+            #expect(window.alphaValue == 0)
+            #expect(window.ignoresMouseEvents)
+        }
         let firstContent = try #require(firstSheet.contentView)
         let oldReport = try #require(button("Block and Report", in: firstContent))
         let firstBlock = try #require(button("Block User", in: firstContent))

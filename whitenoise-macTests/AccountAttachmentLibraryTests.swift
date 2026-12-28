@@ -1435,13 +1435,8 @@ struct AccountAttachmentLibraryTests {
         )
         try #require(await waitUntil { controller.state == .listening })
 
-        let libraryWindow = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 320),
-            styleMask: [.titled, .closable],
-            backing: .buffered,
-            defer: false
-        )
-        libraryWindow.isReleasedWhenClosed = false
+        // The coordinator brings its registered window forward even with an empty show closure.
+        let libraryWindow = OffscreenTestWindow(size: CGSize(width: 480, height: 320), styleMask: [.titled, .closable])
         let otherWindow = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 480, height: 320),
             styleMask: [.titled, .closable],

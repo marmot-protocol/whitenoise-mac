@@ -492,6 +492,7 @@ private struct MediaLibraryWindowRegistration: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let window {
+                window.tabbingMode = .disallowed
                 coordinator?.register(window)
             }
         }

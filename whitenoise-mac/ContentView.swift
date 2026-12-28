@@ -386,7 +386,9 @@ private struct MainWindowRegistration: NSViewRepresentable {
     final class RegistrationView: NSView {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let window { ConversationWindowIdentity.window = window }
+            guard let window else { return }
+            window.tabbingMode = .disallowed
+            ConversationWindowIdentity.window = window
         }
     }
 }

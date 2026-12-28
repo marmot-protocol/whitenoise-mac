@@ -82,7 +82,8 @@ struct NotificationResponseRouterTests {
     /// match nothing and be dropped as "no longer available"; it is held until the chats show.
     @Test func clickDuringLaunchOpensTheChatOnceBootstrapFinishes() async throws {
         let runtime = Self.runtime()
-        let state = WorkspaceState(clientFactory: { runtime })
+        let activation = AppActivationRecorder()
+        let state = WorkspaceState(appActivationHandler: activation.record, clientFactory: { runtime })
         #expect(state.phase == .bootstrapping)
 
         let router = NotificationResponseRouter(workspace: state) { nil }
@@ -93,6 +94,7 @@ struct NotificationResponseRouterTests {
                 != L10n.string("This notification is for an account or chat that is no longer available.")
         )
 
+        #expect(activation.requests.isEmpty)
         await state.bootstrap()
         #expect(state.phase == .ready)
         router.phaseDidChange()
@@ -100,6 +102,7 @@ struct NotificationResponseRouterTests {
         #expect(router.pendingResponse == nil)
         #expect(state.activeAccountId == Self.invited.label)
         #expect(state.selection == .chat("direct-group"))
+        #expect(activation.requests == [true])
     }
 
     /// A new identity's setup is never skipped for a banner: the click waits, and the chat opens
@@ -229,7 +232,8 @@ struct NotificationResponseRouterTests {
 
     @Test func securityNotificationDuringBootstrapDeferredUntilReadyAndOpensDevices() async throws {
         let runtime = Self.runtime()
-        let state = WorkspaceState(clientFactory: { runtime })
+        let activation = AppActivationRecorder()
+        let state = WorkspaceState(appActivationHandler: activation.record, clientFactory: { runtime })
         let settings = SettingsWindowCoordinator(workspace: state)
         var showedSettings = 0
         settings.installPresentationActions(showSettings: { showedSettings += 1 }, showMain: {})
@@ -248,6 +252,7 @@ struct NotificationResponseRouterTests {
         #expect(router.pendingResponse == click)
         #expect(showedSettings == 0)
 
+        #expect(activation.requests.isEmpty)
         await state.bootstrap()
         #expect(state.phase == .ready)
         router.phaseDidChange()
@@ -259,6 +264,7 @@ struct NotificationResponseRouterTests {
         #expect(settings.page == .devices)
         #expect(settings.accountID == Self.invited.label)
         #expect(showedSettings == 1)
+        #expect(activation.requests == [true])
     }
 
     @Test func securityNotificationDuringOnboardingExitsAddProfileOrWaitsForUnfinishedSetup() async throws {
