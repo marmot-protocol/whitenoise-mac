@@ -462,57 +462,6 @@ extension View {
     }
 }
 
-/// Conversation avatar, title, and secondary status (Catching up or compact `#1088` disappearing
-/// timer + member count) inside the native toolbar. Title presentation stays separate from the
-/// Chat Info action (N04) and truncates gracefully before trailing toolbar commands disappear.
-struct ConversationToolbarIdentity: View {
-    @Environment(\.locale) private var locale
-    let chat: ChatItem
-    let metadata: ConversationMetadata?
-    let isCatchingUp: Bool
-
-    var body: some View {
-        HStack(spacing: 8) {
-            ProfileImageAvatarView(
-                seed: chat.avatarSeed,
-                initials: chat.title,
-                sanitizedPictureURL: chat.sanitizedPictureURL,
-                localImagePayload: chat.groupImagePayload,
-                size: 28,
-                isSelected: false
-            )
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(chat.title)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                if isCatchingUp {
-                    CatchingUpLabel(text: L10n.string("Catching up…", locale: locale))
-                        .font(.caption)
-                        .lineLimit(1)
-                } else {
-                    let subtitle = ConversationHeaderSubtitle.text(chat: chat, metadata: metadata)
-                    let durationSeconds = metadata?.disappearingMessageSecs
-                    if !subtitle.isEmpty || (durationSeconds ?? 0) > 0 {
-                        DisappearingMessageHeaderSubtitle(
-                            durationSeconds: durationSeconds,
-                            subtitle: subtitle
-                        )
-                        .font(.caption)
-                        .lineLimit(1)
-                    }
-                }
-            }
-            .layoutPriority(-1)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("conversation.toolbar.identity")
-    }
-}
-
 /// The destructive alert in front of the selection bar's Delete (M-1, M-31). It offers the scopes
 /// the whole selection allows, as the single-message confirmation does for one row: Delete From This Device
 /// always, and Delete for Everyone only when every selected message can go for everyone. It acts
@@ -744,26 +693,6 @@ struct SelectedMessagesDeletion: Equatable {
             )
         }
     }
-}
-
-#Preview("Conversation toolbar identity — timer") {
-    ConversationToolbarIdentity(
-        chat: ChatItem.samples[0],
-        metadata: ConversationMetadata(memberCount: 3, disappearingMessageSecs: 86_400, isSelfAdmin: true),
-        isCatchingUp: false
-    )
-    .environment(WorkspaceState.preview())
-    .padding()
-}
-
-#Preview("Conversation toolbar identity — catching up") {
-    ConversationToolbarIdentity(
-        chat: ChatItem.samples[0],
-        metadata: ConversationMetadata(memberCount: 3, disappearingMessageSecs: 0, isSelfAdmin: false),
-        isCatchingUp: true
-    )
-    .environment(WorkspaceState.preview())
-    .padding()
 }
 
 #Preview("Conversation header label") {

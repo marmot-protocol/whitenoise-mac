@@ -4,8 +4,7 @@
 //
 //  The row vocabulary every grouped settings page is written in: a group, the note under
 //  it, a read-only value, a row that opens another page, and a one-line result. The switch
-//  is not here — it is `WNToggle` — and neither are the rows of a choice, which are
-//  `WNSelect`'s: settings is not the only surface that shows either one.
+//  is not here — it is `WNToggle`: settings is not the only surface that shows one.
 //
 //  The one idea here is that a group's explanation belongs outside the card, not inside
 //  it — under a titled group's title, or under an untitled group's card. Each page used to end a `Section` with a bare `Text` in secondary grey, which put a

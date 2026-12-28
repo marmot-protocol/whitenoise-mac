@@ -1,23 +1,8 @@
 import SwiftUI
 
-/// A small spinner and a line of text, for history MDK is still fetching.
-struct CatchingUpLabel: View {
-    let text: String
-
-    var body: some View {
-        HStack(spacing: 5) {
-            ProgressView()
-                .controlSize(.mini)
-            Text(text)
-        }
-        .foregroundStyle(.secondary)
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// Under the chat list header while the account's inbox or any of its chats is still catching up
 /// after time offline, so a quiet list does not read as an up-to-date one. Each chat's toolbar
-/// subtitle says so too (`ConversationToolbarIdentity`).
+/// subtitle says so too (`ConversationToolbarModifier`).
 struct AccountCatchingUpRow: View {
     let model: AccountRecoveryStatusViewModel
 
@@ -44,10 +29,4 @@ struct AccountCatchingUpRow: View {
 #Preview("Catching up") {
     AccountCatchingUpRow(model: .preview(inboxCatchingUp: true))
         .frame(width: 320)
-}
-
-#Preview("Header label") {
-    CatchingUpLabel(text: L10n.string("Catching up…"))
-        .font(.caption)
-        .padding()
 }

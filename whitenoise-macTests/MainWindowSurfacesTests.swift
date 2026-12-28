@@ -370,10 +370,10 @@ struct MainWindowSurfacesTests: WorkspaceTestSupport {
             width: 240
         )
         assertNonZeroLayout(
-            ConversationToolbarIdentity(
+            ConversationToolbarHeaderLabel(
                 chat: ChatItem.samples[0],
-                metadata: ConversationMetadata(memberCount: 4, disappearingMessageSecs: 86_400, isSelfAdmin: true),
-                isCatchingUp: false
+                subtitle: "4 members",
+                disappearingSeconds: 86_400
             )
             .environment(workspace),
             width: 220
