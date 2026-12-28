@@ -32,6 +32,9 @@ final class NetworkSettingsStore {
     @ObservationIgnored private(set) var welcomeDraft: NetworkChoice?
 
     @ObservationIgnored private let calls: NetworkPolicyCalls
+    /// Bumped whenever `savedKind` is set from something newer than a read: a save, a Welcome
+    /// draft, an erasure. A read that started before one of those drops its answer.
+    @ObservationIgnored private var savedKindRevision = 0
 
     init(calls: NetworkPolicyCalls = .live) {
         self.calls = calls
@@ -64,8 +67,10 @@ final class NetworkSettingsStore {
             savedKind = welcomeDraft.kind
             return
         }
+        let revision = savedKindRevision
         guard case .success(let saved) = await saved(on: target) else { return }
         let status: NetworkStatusFfi? = if let saved { saved } else { await live() }
+        guard revision == savedKindRevision else { return }
         savedKind = NetworkChoice(status: status).kind
     }
 
@@ -76,6 +81,7 @@ final class NetworkSettingsStore {
         restartPending = false
         hasSavedThisLaunch = false
         savedKind = nil
+        savedKindRevision += 1
         welcomeDraft = nil
     }
 
@@ -83,6 +89,7 @@ final class NetworkSettingsStore {
     func keepForWelcomeExit(_ choice: NetworkChoice) {
         welcomeDraft = choice
         savedKind = choice.kind
+        savedKindRevision += 1
     }
 
     func check(_ choice: NetworkChoice) async -> NetworkCheckOutcomeFfi {
@@ -108,6 +115,7 @@ final class NetworkSettingsStore {
         restartPending = result == .savedForRestart
         hasSavedThisLaunch = true
         savedKind = choice.kind
+        savedKindRevision += 1
         return .success(result)
     }
 
@@ -119,9 +127,15 @@ final class NetworkSettingsStore {
     func commitForWelcomeExit(on target: NetworkPolicyTarget) async -> Result<
         NetworkPolicySaveFfi, NetworkPolicyFailure
     > {
-        if let welcomeDraft {
-            let result = await save(welcomeDraft, on: target)
-            if case .success = result { self.welcomeDraft = nil }
+        if var draft = welcomeDraft {
+            var result = await save(draft, on: target)
+            // A choice made while that save ran is the user's latest: it is saved too, and
+            // that save's result (a restart, once the first one installed) is the answer.
+            while case .success = result, let newer = welcomeDraft, newer != draft {
+                draft = newer
+                result = await save(draft, on: target)
+            }
+            if case .success = result, welcomeDraft == draft { welcomeDraft = nil }
             return result
         }
         if hasSavedThisLaunch {

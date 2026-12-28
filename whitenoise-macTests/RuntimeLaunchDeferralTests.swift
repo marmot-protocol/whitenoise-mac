@@ -124,10 +124,11 @@ struct RuntimeLaunchDeferralTests {
     @Test(arguments: [
         ([String](), false),
         ([RuntimeLaunchGate.runtimeLockName], false),
+        ([RuntimeLaunchGate.runtimeLockName, ".DS_Store"], false),
         ([RuntimeLaunchGate.runtimeLockName, "shared.sqlite3"], true),
         (["accounts"], true),
     ])
-    func aRootHoldsDataWhenAnythingButTheLockIsThere(entries: [String], holdsData: Bool) {
+    func aRootHoldsDataWhenAnythingButTheLockOrFinderMetadataIsThere(entries: [String], holdsData: Bool) {
         #expect(RuntimeLaunchGate.holdsData(entryNames: entries) == holdsData)
     }
 

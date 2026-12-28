@@ -35,8 +35,12 @@ nonisolated struct RuntimeLaunchGate: Sendable {
         }
     }
 
+    /// What Finder leaves in a folder someone opened; it says nothing about accounts or a saved
+    /// setting.
+    static let finderMetadataName = ".DS_Store"
+
     static func holdsData(entryNames: [String]) -> Bool {
-        entryNames.contains { $0 != runtimeLockName }
+        entryNames.contains { $0 != runtimeLockName && $0 != finderMetadataName }
     }
 
     static func isNotFoundError(_ error: NSError) -> Bool {

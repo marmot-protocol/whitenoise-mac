@@ -158068,13 +158068,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tor, SOCKS5, 洋葱, 网络, IP 地址, 匿名"
+            "value": "Tor, SOCKS5, onion, 洋葱, 网络, IP 地址, 匿名"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tor, SOCKS5, 洋蔥, 網路, IP 位址, 匿名"
+            "value": "Tor, SOCKS5, onion, 洋蔥, 網路, IP 位址, 匿名"
           }
         }
       }
