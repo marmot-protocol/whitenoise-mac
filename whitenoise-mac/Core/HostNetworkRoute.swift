@@ -10,8 +10,10 @@ import Synchronization
 /// - Off: direct.
 /// - Tor: through the same SOCKS port, with a made-up login of their own so Tor gives them
 ///   circuits apart from MarmotKit's. Tor accepts any login. Names resolve through Tor.
-/// - Another SOCKS5 proxy without a login: through it, to addresses this network's DNS looked
-///   up and the app checked, as MarmotKit does.
+/// - Another SOCKS5 proxy without a login: through it. Remote media dials addresses this
+///   network's DNS looked up and the app checked, as MarmotKit does. The URLSession requests
+///   (NIP-05, Openverse) hand the name to the proxy instead, so nothing is looked up locally;
+///   a proxy that takes only numeric destinations can't serve those two.
 /// - Another SOCKS5 proxy with a login: refused. MDK seals that login and never returns it,
 ///   and White Noise keeps no second copy.
 /// - Nothing installed yet: refused, since no route has been chosen.
