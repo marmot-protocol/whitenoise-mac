@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import MarmotKit
 
@@ -6,29 +7,6 @@ nonisolated struct TimelinePageRequest: Equatable {
     let direction: ConversationPageDirectionFfi
     /// The top visible message, reported to MarmotKit with `set_visible_anchor` before paging.
     let visibleAnchorMessageId: String
-}
-
-/// Older history when a visible message is within `edgeRows` of the window's first row, newer
-/// when one is within `edgeRows` of its last; older wins when both are due, and the next
-/// visibility report asks for the other. Decided from which messages are on screen, not from
-/// pixel distances, so it reads the same however tall the rows are.
-func timelinePageRequest(
-    visibleMessageIds: Set<String>,
-    messageIDs: [String],
-    hasMoreBefore: Bool,
-    hasMoreAfter: Bool,
-    edgeRows: Int = 15
-) -> TimelinePageRequest? {
-    let visibleIndices = messageIDs.indices.filter { visibleMessageIds.contains(messageIDs[$0]) }
-    guard let first = visibleIndices.first, let last = visibleIndices.last else { return nil }
-    let anchor = messageIDs[first]
-    if hasMoreBefore, first < edgeRows {
-        return TimelinePageRequest(direction: .older, visibleAnchorMessageId: anchor)
-    }
-    if hasMoreAfter, last >= messageIDs.count - edgeRows {
-        return TimelinePageRequest(direction: .newer, visibleAnchorMessageId: anchor)
-    }
-    return nil
 }
 
 /// The visible messages the reader has reached, for read marking. The bottom-most visible message
@@ -62,14 +40,56 @@ func timelineFootAction(isAtBottom: Bool, hasMoreAfter: Bool, isFollowingTail: B
     return isFollowingTail ? .none : .returnToLatest
 }
 
+/// Signed vertical reader scroll delta (`newY - oldY`, flipped table coordinates: negative toward
+/// older rows, positive toward newer rows), returning `nil` for elastic overscroll rebound back
+/// toward `0...maxY` so macOS trackpad rubber-banding never flips paging direction.
+nonisolated func timelineReaderScrollDeltaY(
+    from oldY: CGFloat,
+    to newY: CGFloat,
+    maxY: CGFloat
+) -> CGFloat? {
+    let clampedMaxY = max(0, maxY)
+    let oldClamped = min(max(0, oldY), clampedMaxY)
+    let newClamped = min(max(0, newY), clampedMaxY)
+    let clampedDelta = newClamped - oldClamped
+    if clampedDelta != 0 { return clampedDelta }
+
+    // Outside the top edge: pulling further negative is an intentional older scroll; snapping back
+    // toward 0 is elastic rebound.
+    if newY < 0 || oldY < 0 {
+        return newY < oldY ? (newY - oldY) : nil
+    }
+    // Outside the bottom edge: pulling further past `maxY` is an intentional newer scroll;
+    // snapping back toward `maxY` is elastic rebound.
+    if newY > clampedMaxY || oldY > clampedMaxY {
+        return newY > oldY ? (newY - oldY) : nil
+    }
+    return nil
+}
+
+/// Immediate follow-up action after a page request completes.
+nonisolated enum TimelinePageCompletionAction: Equatable {
+    case none
+    /// Unfilled viewport grew strictly in the requested direction without adding drawn rows;
+    /// keep filling toward that same edge.
+    case continueFill
+    /// Foot-driven `.newer` paging advanced the raw window through hidden rows while the reader
+    /// stayed at the foot with more newer history ahead; continue advancing `.newer`.
+    case continueFootNewer
+    /// Foot-driven `.newer` paging reached the end of the chat (`hasMoreAfter == false`) while the
+    /// reader remained at the foot of a retained window; re-attach to the live tail.
+    case returnToLatest
+}
+
 /// Edge-triggered pagination state for the conversation transcript.
 ///
 /// One arrival at an edge triggers at most one page and then latches until the reader moves
-/// (`readerScrolled(toward:)`) or the window is reset. The one exception is initial viewport
-/// filling: when every drawn row in the window fits on screen (so the reader cannot scroll yet)
-/// and a page grows the window strictly in the requested direction without evicting the opposite
-/// edge, one more fill page in that same direction is allowed. Once a page evicts the opposite
-/// edge, makes no progress, fails, or fills the viewport, paging rests until the reader scrolls.
+/// (`readerScrolled(toward:)`) or the window is reset. Two bounded continuations are allowed:
+/// 1. Initial viewport filling: when every drawn row fits on screen and an `.older` fill grows the
+///    raw window below `maxAutoFillWindowRows` without evicting the previous raw tail.
+/// 2. Foot-driven `.newer` advancement: when a reader at the foot of a retained window advances
+///    `.newer` through hidden rows with raw progress while `hasMoreAfter` remains true, or
+///    re-attaches to latest once `.newer` reaches the end of the chat.
 nonisolated struct TimelinePaginationEdgeState: Equatable {
     /// MarmotKit's conversation window caps its slice at 200 raw rows. Automatic initial viewport
     /// filling stops once the raw window reaches this cap so a stationary sparse chat does not
@@ -80,6 +100,8 @@ nonisolated struct TimelinePaginationEdgeState: Equatable {
     private(set) var preferredDirection: ConversationPageDirectionFfi?
     private(set) var didEvictNewerOnLastPage = false
     private var pendingViewportFillDirection: ConversationPageDirectionFfi?
+    private var pendingFootNewerAfterLayout = false
+    private var pendingReturnToLatestAfterNewerPage = false
     private var requestedEdges: Set<ConversationPageDirectionFfi> = []
 
     mutating func reset() {
@@ -87,6 +109,8 @@ nonisolated struct TimelinePaginationEdgeState: Equatable {
         preferredDirection = nil
         didEvictNewerOnLastPage = false
         pendingViewportFillDirection = nil
+        pendingFootNewerAfterLayout = false
+        pendingReturnToLatestAfterNewerPage = false
         requestedEdges.removeAll()
     }
 
@@ -97,7 +121,28 @@ nonisolated struct TimelinePaginationEdgeState: Equatable {
         preferredDirection = direction
         didEvictNewerOnLastPage = false
         pendingViewportFillDirection = nil
+        pendingFootNewerAfterLayout = false
+        pendingReturnToLatestAfterNewerPage = false
         requestedEdges.remove(direction)
+    }
+
+    /// Consumes a deferred post-layout `.newer` foot continuation once the table reports its new
+    /// layout: re-arms only `.newer` (keeping `awaitingReaderMove` intact so `.older` stays
+    /// latched) if the reader remained at the bottom.
+    mutating func consumePendingFootNewer(isAtBottom: Bool) -> Bool {
+        guard pendingFootNewerAfterLayout else { return false }
+        pendingFootNewerAfterLayout = false
+        guard isAtBottom else { return false }
+        requestedEdges.remove(.newer)
+        return true
+    }
+
+    /// Consumes a deferred post-layout tail re-attachment once the table lays out the final
+    /// `.newer` page: returns `true` only if the reader stayed at the bottom.
+    mutating func consumePendingReturnToLatest(isAtBottom: Bool) -> Bool {
+        guard pendingReturnToLatestAfterNewerPage else { return false }
+        pendingReturnToLatestAfterNewerPage = false
+        return isAtBottom
     }
 
     /// Evaluates the current viewport and returns the next page request, if any.
@@ -154,41 +199,74 @@ nonisolated struct TimelinePaginationEdgeState: Equatable {
         return TimelinePageRequest(direction: direction, visibleAnchorMessageId: messageIDs[first])
     }
 
-    /// Records completion of a page request and returns whether the transcript should immediately
-    /// issue another fill page in the same direction (when a non-evicting page added zero drawn
-    /// rows to an unfilled viewport, so the table will report no viewport change).
+    /// Records completion of a page request using raw (unfiltered) MarmotKit snapshot IDs and
+    /// returns any immediate follow-up action.
     @discardableResult
     mutating func pageCompleted(
         direction: ConversationPageDirectionFfi,
-        edgesBefore: [String?],
-        edgesAfter: [String?],
-        rawCountAfter: Int,
+        rawFirstBefore: String?,
+        rawLastBefore: String?,
+        rawMessageIDsAfter: [String],
+        hasMoreAfter: Bool,
+        isFollowingTail: Bool,
+        isAtBottom: Bool,
         wasUnfilledBeforePage: Bool,
-        drawnCountBefore: Int,
+        drawnMessageIDsBefore: [String],
         drawnMessageIDsAfter: [String],
         visibleMessageIds: Set<String>,
         succeeded: Bool
-    ) -> Bool {
-        didEvictNewerOnLastPage = succeeded && direction == .older && edgesAfter.last != edgesBefore.last
+    ) -> TimelinePageCompletionAction {
+        let evictedNewer =
+            succeeded && direction == .older
+            && rawLastBefore != nil
+            && !rawMessageIDsAfter.contains(rawLastBefore!)
+        didEvictNewerOnLastPage = evictedNewer
         pendingViewportFillDirection = nil
-        guard succeeded, edgesAfter != edgesBefore, wasUnfilledBeforePage,
-            rawCountAfter < Self.maxAutoFillWindowRows
-        else { return false }
+        pendingFootNewerAfterLayout = false
+        pendingReturnToLatestAfterNewerPage = false
+        guard succeeded else { return .none }
 
-        let grewWithoutEvictingOppositeEdge: Bool =
-            switch direction {
-            case .older:
-                edgesAfter.first != edgesBefore.first && edgesAfter.last == edgesBefore.last
-            case .newer:
-                edgesAfter.last != edgesBefore.last && edgesAfter.first == edgesBefore.first
+        let rawFirstAfter = rawMessageIDsAfter.first
+        let rawLastAfter = rawMessageIDsAfter.last
+        let tailDrawnChanged = drawnMessageIDsAfter.last != drawnMessageIDsBefore.last
+
+        if direction == .newer {
+            if !hasMoreAfter, !isFollowingTail {
+                if !tailDrawnChanged {
+                    return isAtBottom ? .returnToLatest : .none
+                }
+                pendingReturnToLatestAfterNewerPage = true
+                return .none
             }
-        guard grewWithoutEvictingOppositeEdge else { return false }
+            if hasMoreAfter, rawLastAfter != rawLastBefore {
+                if !tailDrawnChanged {
+                    if isAtBottom {
+                        // Keep `awaitingReaderMove = true` so `.older` cannot oscillate while
+                        // foot `.newer` advances through hidden rows.
+                        requestedEdges.remove(.newer)
+                        return .continueFootNewer
+                    }
+                    return .none
+                }
+                pendingFootNewerAfterLayout = true
+                return .none
+            }
+            return .none
+        }
+
+        guard rawFirstAfter != rawFirstBefore || rawLastAfter != rawLastBefore,
+            wasUnfilledBeforePage,
+            rawMessageIDsAfter.count < Self.maxAutoFillWindowRows
+        else { return .none }
+
+        let grewWithoutEvictingOppositeEdge = rawFirstAfter != rawFirstBefore && !evictedNewer
+        guard grewWithoutEvictingOppositeEdge else { return .none }
 
         // If new drawn rows arrived, defer the viewport-full check to the table's layout report
         // (`viewportChanged`) so we see the actual laid-out visibility.
-        if drawnMessageIDsAfter.count != drawnCountBefore {
+        if drawnMessageIDsAfter.count != drawnMessageIDsBefore.count {
             pendingViewportFillDirection = direction
-            return false
+            return .none
         }
 
         // The raw window grew with zero new drawn rows (for example hidden agent work rows), so the
@@ -199,11 +277,11 @@ nonisolated struct TimelinePaginationEdgeState: Equatable {
         guard let first = visibleIndices.first, let last = visibleIndices.last,
             first == 0, last == drawnMessageIDsAfter.count - 1
         else {
-            return false
+            return .none
         }
 
         awaitingReaderMove = false
         requestedEdges.remove(direction)
-        return true
+        return .continueFill
     }
 }

@@ -139,13 +139,13 @@ where Row.ID == String {
     let followsBottom: Bool
     let onViewportChanged: (TranscriptViewport) -> Void
     let onLiveScrollChanged: (Bool) -> Void
-    /// The reader moved the viewport themselves (any scroll the table did not make, mouse wheel
-    /// included, which posts no live-scroll notifications), for chrome shown only while scrolling.
-    var onReaderScrolled: (() -> Void)? = nil
-    /// Signed vertical scroll delta (`newY - oldY`, flipped table coordinates: negative toward
-    /// older rows, positive toward newer rows) delivered together with the updated viewport
-    /// whenever the reader scrolls the viewport themselves.
-    var onReaderScrollDelta: ((CGFloat, TranscriptViewport) -> Void)? = nil
+    /// Called when the reader scrolls the table themselves (any scroll the table did not make,
+    /// mouse wheel included, which posts no live-scroll notifications), delivering the clamped
+    /// vertical scroll delta (`newY - oldY` in flipped table coordinates: negative toward older
+    /// rows, positive toward newer rows, ignoring elastic overscroll rebound) alongside the
+    /// updated viewport. When set, this callback replaces `onViewportChanged` for that scroll turn
+    /// so callers receive both atomically.
+    var onReaderScrolled: ((CGFloat, TranscriptViewport) -> Void)? = nil
     let onScrollRequestApplied: (UUID) -> Void
     /// The conversation footer, hosted below the rows in a split-item accessory on macOS 26 and
     /// later so the system scroll edge effect sits behind it. Ignored before 26, where the caller
@@ -1022,7 +1022,12 @@ where Row.ID == String {
         var readerDeltaY: CGFloat?
         if let bounds = scrollView?.contentView.bounds {
             if !isMovingProgrammatically, bounds.size == lastClipBounds.size, bounds.origin != lastClipBounds.origin {
-                readerDeltaY = bounds.origin.y - lastClipBounds.origin.y
+                let maxY = max(0, (tableView?.bounds.height ?? 0) - bounds.height)
+                readerDeltaY = timelineReaderScrollDeltaY(
+                    from: lastClipBounds.origin.y,
+                    to: bounds.origin.y,
+                    maxY: maxY
+                )
                 heldTarget = nil
                 topHeldRowId = nil
             }
@@ -1405,17 +1410,9 @@ where Row.ID == String {
         if viewportDidChange {
             lastViewport = viewport
         }
-        if let deltaY = readerScrollDelta {
-            if configuration?.onReaderScrollDelta != nil {
-                report {
-                    $0.onReaderScrolled?()
-                    $0.onReaderScrollDelta?(deltaY, viewport)
-                }
-                return
-            }
-            if configuration?.onReaderScrolled != nil {
-                report { $0.onReaderScrolled?() }
-            }
+        if let deltaY = readerScrollDelta, configuration?.onReaderScrolled != nil {
+            report { $0.onReaderScrolled?(deltaY, viewport) }
+            return
         }
         guard viewportDidChange else { return }
         report { $0.onViewportChanged(viewport) }
