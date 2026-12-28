@@ -201,11 +201,7 @@ struct ChatInfoTimerPanelTests {
             contentRect: NSRect(x: 0, y: 0, width: 120, height: 80), styleMask: [.borderless],
             backing: .buffered, defer: false)
         menuWindow.level = .popUpMenu
-        let sheet = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 160, height: 90), styleMask: [.titled],
-            backing: .buffered, defer: false)
-        sheet.animationBehavior = .none
-        child.beginSheet(sheet, completionHandler: nil)
+        let sheet = OffscreenTestWindow.beginPanelSheet(on: child)
         defer { if child.attachedSheet === sheet { child.endSheet(sheet) } }
         try #require(await host.settle { child.attachedSheet === sheet })
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: sheet)
