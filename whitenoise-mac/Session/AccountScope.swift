@@ -54,6 +54,8 @@ final class AccountScope {
     let agentRequests: AgentRequestLedger
     /// The language this account's messages are translated into, and whether translation exists.
     let translationSettings: MessageTranslationSettingsViewModel
+    /// The languages being downloaded for this account's translations, and their toast.
+    let translationDownloads: TranslationDownloadsViewModel
     /// Dictations still settling into the draft of a chat this account has left.
     let dictationSettlements = DictationSettlements()
     private(set) var selectedConversationModel: ConversationViewModel?
@@ -276,6 +278,11 @@ final class AccountScope {
                 ?? MessageTranslationSettingsFileStore(storageRootPath: runtime.storageRootPath),
             catalog: translationCatalog
         )
+        self.translationDownloads = TranslationDownloadsViewModel(
+            hooks: .init(isInstalled: { [translationSettings] language, other in
+                await translationSettings.isInstalled(language, with: other)
+            })
+        )
         translationSettings.targetDidChange = { [weak self] target in
             guard let self else { return }
             for owned in conversations.values {
@@ -343,11 +350,12 @@ final class AccountScope {
                 groupChangeAdvisory,
                 moderationReporter, stickers,
                 emojiSets, chatListSelection, chatListSearch, globalMessageSearch, deviceLinking, agentRequests,
-                translationSettings, attachmentLibrary, lockdownAvatarReveals
+                translationSettings, translationDownloads, attachmentLibrary, lockdownAvatarReveals
             ] in
             LockdownModeMonitor.shared.removeObserver(lockdownObserverID)
             lockdownAvatarReveals.reset()
             translationSettings.stop()
+            translationDownloads.stop()
             agentRequests.stop()
             attachmentLibrary.stop()
             peerPqKeyAlerts.stop()
@@ -420,6 +428,7 @@ final class AccountScope {
             agentRequests: agentRequests,
             dictationSettlements: dictationSettlements,
             translationSettings: translationSettings,
+            translationDownloads: translationDownloads,
             isRecordingVoiceMessage: isRecordingVoiceMessage
         )
         let cancellation = addCancellation { [model] in model.stop() }

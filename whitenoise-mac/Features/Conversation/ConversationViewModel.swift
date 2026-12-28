@@ -92,6 +92,8 @@ final class ConversationViewModel {
     /// Translate for this chat's composer draft. Goes with the conversation, so a translation still
     /// on its way when the chat closes or the account switches is never offered or applied.
     let composerTranslation: ComposerTranslationViewModel
+    /// The account's language downloads, which outlive this conversation.
+    let translationDownloads: TranslationDownloadsViewModel?
     /// On-device transcripts of this conversation's received recordings; cancelled and dropped when
     /// the conversation goes away, so no transcript outlives its chat or its account.
     let audioTranscriptions: AudioTranscriptionsViewModel
@@ -205,6 +207,7 @@ final class ConversationViewModel {
         dictationEngine: DictationEngine = .live,
         dictationSettlements: DictationSettlements? = nil,
         translationSettings: MessageTranslationSettingsViewModel? = nil,
+        translationDownloads: TranslationDownloadsViewModel? = nil,
         audioTranscriptionEngine: AudioTranscriptionEngine = .live,
         makeReadAloudSpeaker: @escaping @MainActor () -> any ReadAloudSpeaking = { SystemReadAloudSpeaker() },
         readAloudVoices: @escaping @MainActor () -> [ReadAloudVoice] = { ReadAloudVoice.installed() },
@@ -260,6 +263,7 @@ final class ConversationViewModel {
             isMicrophoneBusy: { dictation.isActive || isRecordingVoiceMessage() }
         )
         self.composerTranslation = ComposerTranslationViewModel(settings: translationSettings)
+        self.translationDownloads = translationDownloads
         windowReference.model = self
     }
 
