@@ -1,5 +1,7 @@
 """Exercise the installed agent commands against a private, temporary notes folder."""
+import base64
 import json
+import plistlib
 from pathlib import Path
 import subprocess
 import tempfile
@@ -8,16 +10,20 @@ import uuid
 
 
 class NotesToolTests(unittest.TestCase):
+    def install(self, root):
+        scripts = Path(__file__).resolve().parent
+        sources = scripts.parents[1] / "whitenoise-mac/DebugSupport/DebugScreens/Notes"
+        command = root / "bin/notes"
+        command.parent.mkdir()
+        subprocess.run(["xcrun", "swiftc", "-D", "DEBUG", "-parse-as-library",
+                        *sources.glob("DebugNoteStore*.swift"), scripts / "notes.swift",
+                        "-o", command], check=True)
+        return command
+
     def test_reply_and_check_a_shared_note_without_allowing_settlement(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            scripts = Path(__file__).resolve().parent
-            sources = scripts.parents[1] / "whitenoise-mac/DebugSupport/DebugScreens/Notes"
-            command = root / "bin/notes"
-            command.parent.mkdir()
-            subprocess.run(["xcrun", "swiftc", "-D", "DEBUG", "-parse-as-library",
-                            *sources.glob("DebugNoteStore*.swift"), scripts / "notes.swift",
-                            "-o", command], check=True)
+            command = self.install(root)
 
             def run(*args, rejected=False):
                 result = subprocess.run([command, *args], capture_output=True, text=True)
@@ -66,3 +72,68 @@ class NotesToolTests(unittest.TestCase):
             self.assertEqual(state, dict(status="ready", version=dict(branch="layout", inputs={"layout": "a" * 40}),
                                          seen=["light"]))
             run("ready-state", "another", "b" * 40, extra, rejected=True)
+
+    def test_publish_annotations_from_a_pinned_capture(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            command = self.install(root)
+            app = root / "Debug Screens.app"
+            (app / "Contents").mkdir(parents=True)
+            version = dict(branch="develop", inputs={"develop": "d" * 40, "ui-debug-views": "c" * 40})
+            build = uuid.uuid4().hex
+            (app / "Contents/Info.plist").write_bytes(plistlib.dumps(dict(
+                CFBundleIdentifier="dev.ipf.whitenoise.mac.debugscreens", WhiteNoiseBuildFlavor="development",
+                WNDebugVersion=json.dumps(dict(version, id=build)))))
+            image = root / "window.png"
+            # 80 by 40 pixels, captured at double scale.
+            image.write_bytes(base64.b64decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAAAAABMCyLdAAAAGklEQVR4nO3BMQEAAADCoPVPbQ0PoAAAAL4MDKgAAT+aOLUAAAAASUVORK5CYII="))
+            first, second, done = "Sign In: wrong key", "Sign In: signing in", "Welcome: adding another profile"
+            states = {name: dict(seen=["light"]) for name in (first, second, done)}
+            states[done].update(status="settled", version=version)
+            notes = root / "notes.json"
+            notes.write_text(json.dumps(dict(schema=1, states=states, comments=[])))
+            mark = dict(tool="box", scale=2, rect=[[0.25, 0.5], [0.5, 0.25]])
+            request = dict(id=str(uuid.uuid4()), build=build, names=[first], window="Main", theme="light",
+                           mark=mark, text="Align the error with the field.")
+
+            def create(payload, rejected=False):
+                result = subprocess.run([command, "create", app, image], input=json.dumps(payload),
+                                        capture_output=True, text=True)
+                if rejected:
+                    self.assertNotEqual(result.returncode, 0)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    return json.loads(result.stdout)
+
+            for invalid in [dict(build="replaced"), dict(names=["typo"]), dict(theme="dark"),
+                            dict(names=[first, second]), dict(names=[first, done], mark=None),
+                            dict(mark=dict(mark, rect=[[0.9, 0], [0.5, 0.5]]))]:
+                create(dict(request, **invalid), rejected=True)
+            self.assertEqual(json.loads(notes.read_text())["states"], states)
+            record = create(request)
+            comment = record["comment"]
+            self.assertEqual(comment["version"], version)
+            self.assertEqual(comment["number"], 1)
+            self.assertEqual(comment["mark"]["originalSize"], [40, 20])
+            self.assertEqual(comment["mark"]["rect"], mark["rect"])
+            self.assertEqual(comment["scope"], "light")
+            self.assertEqual(Path(record["picture"]).read_bytes(), image.read_bytes())
+            self.assertEqual(json.loads(notes.read_text())["states"][first]["status"], "needsWork")
+            self.assertEqual(create(request), record)
+            create(dict(request, text="Different finding"), rejected=True)
+
+            shared = dict(request, id=str(uuid.uuid4()), names=[first, second], mark=None, text="Match both footers.")
+            draft = root / "draft.json"
+            draft.write_text(json.dumps(dict(schema=1, note=dict(comment, id=str(uuid.uuid4())))))
+            before = draft.read_bytes()
+            create(shared, rejected=True)
+            self.assertEqual(draft.read_bytes(), before)
+            self.assertEqual(len(json.loads(notes.read_text())["comments"]), 1)
+            draft.unlink()
+            self.assertEqual(set(create(shared)["comment"]["targets"]), {first, second})
+            pin = dict(tool="pin", scale=2, rect=[[0.25, 0.5], [0, 0]])
+            pinned = create(dict(request, id=str(uuid.uuid4()), mark=pin, window="Main/Sheet", text="Check this label."))
+            self.assertEqual(pinned["comment"]["number"], 2)
+            self.assertEqual(pinned["comment"]["window"], "Main/Sheet")
+            self.assertEqual(len(json.loads(notes.read_text())["comments"]), 3)

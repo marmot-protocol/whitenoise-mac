@@ -231,6 +231,54 @@ shows the state named in `captured`. Mark coordinates run from 0 to 1 from the t
 `rect` is within the target and `targetRect` places that target inside the picture. Each rectangle is `[[x, y], [width, height]]`.
 `originalSize` is `[width, height]` in points.
 
+### Create a comment from a fixture capture
+
+Use this only when asked to annotate Debug Screens. Check `notes list` first and skip
+existing findings. In the fixture browser, wait for the theme indicator on each
+target. Record the exact state name, appearance, window role, scale and build ID
+while capturing. Use the unmodified, shadow-free PNG of that one fixture window
+by window ID. Keep the PNG and request outside the repository.
+
+    app="/Applications/White Noise Dev.app" # or the selected version’s Debug Screens.app
+    plutil -extract WNDebugVersion raw -o - "$app/Contents/Info.plist"
+    uuidgen
+
+Use the stamp's `id` for `build` and one fresh UUID per finding. For example,
+a request in `finding.json` might look like this.
+
+```json
+{
+  "id": "4DF20B24-0997-4C39-AF9D-C000A38197EC",
+  "build": "0123456789abcdef0123456789abcdef",
+  "names": ["Sign In: wrong key"],
+  "window": "Main",
+  "theme": "light",
+  "text": "Council 3/3 · Align the error with the field as in Remote Signer.",
+  "mark": {"tool": "box", "scale": 2, "rect": [[0.1, 0.4], [0.8, 0.1]]}
+}
+```
+
+    "$notes" create "$app" "$png" < finding.json
+    "$notes" read ID
+
+Use the returned comment ID to verify the saved note. Retry with the same request
+and PNG to get the existing note. The tool reads branch and inputs from the stamped
+build. It preserves active drafts and refuses to reopen Ready to Check or Settled
+states. Report blocked findings separately. Never edit the stored files.
+
+- The first name owns the picture. Omit `mark` to share one note across several
+  names or for a general comment. Only mark a single state.
+- Use `Main`, `Settings` or `Media & Files`. Append `/Sheet` or `/Panel` for a
+  separate child window captured on its own.
+- Use `light` or `dark`. Scope defaults to that theme. Set `"scope": "both"`
+  only if the problem appears in both.
+- `scale` is pixels per point (1 or 2). Measure the whole target window including
+  the title bar. Use top-left unit coordinates `[[x,y],[width,height]]`. A `pin`
+  has zero size. A `vertical` uses `[[x,0],[0,1]]`, a `horizontal` uses
+  `[[0,y],[1,0]]`. Marks follow the whole window as it resizes.
+
+### Mark fixes ready
+
 After committing the fix, run these from the **task worktree**. Read again after replying.
 Replace REVISION with the latest `comment.revision`. Use exact state names. Omit them
 only if the fix covers every still-open target of that comment.

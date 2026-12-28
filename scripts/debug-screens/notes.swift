@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 
 /// Installed outside the app at White Noise Debug Notes/bin/notes. Keep the agent interface narrow.
 @main
@@ -20,6 +21,7 @@ struct Notes {
     private struct Usage: LocalizedError {
         var errorDescription: String? {
             """
+            notes create APP PNG < finding.json
             notes list
             notes needs-work
             notes read ID
@@ -51,6 +53,14 @@ struct Notes {
                 images: note.images.map { store.url(for: $0).path })
         }
 
+        if args.first == "create", args.count == 3 {
+            let request = try JSONDecoder().decode(
+                Submission.self, from: FileHandle.standardInput.readDataToEndOfFile())
+            let note = try request.publish(
+                app: URL(fileURLWithPath: args[1]), png: URL(fileURLWithPath: args[2]), in: store)
+            try output(record(note))
+            return
+        }
         if args == ["list"] {
             let open = try store.load().comments.filter { $0.targets.values.contains { $0.status == .open } }
             try output(
@@ -112,5 +122,109 @@ struct Notes {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .iso8601
         FileHandle.standardOutput.write(try encoder.encode(value) + Data([10]))
+    }
+}
+
+/// One finding on a captured fixture window. The first state owns the picture.
+private struct Submission: Decodable {
+    let id: UUID
+    let build: String
+    let names: [String]
+    let window: String
+    let theme: String
+    let scope: String?
+    let text: String
+    let mark: Mark?
+
+    struct Mark: Decodable {
+        let tool: String
+        let rect: CGRect
+        let scale: Int
+
+        func stored(width: Int, height: Int) throws -> DebugNoteMark {
+            guard [1, 2].contains(scale) else { throw DebugNoteError.invalid }
+            let size = CGSize(width: CGFloat(width) / CGFloat(scale), height: CGFloat(height) / CGFloat(scale))
+            let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+            guard rect.origin.x >= 0, rect.origin.y >= 0,
+                rect.size.width >= 0, rect.size.height >= 0, rect.maxX <= 1, rect.maxY <= 1
+            else { throw DebugNoteError.invalid }
+            switch tool {
+            case "box" where rect.width * size.width >= 3 && rect.height * size.height >= 3: break
+            case "pin" where rect.size == .zero: break
+            case "vertical" where rect.minY == 0 && rect.width == 0 && rect.height == 1: break
+            case "horizontal" where rect.minX == 0 && rect.width == 1 && rect.height == 0: break
+            default: throw DebugNoteError.invalid
+            }
+            return DebugNoteMark(tool: tool, rect: rect, targetRect: unit, originalSize: size, pane: "window")
+        }
+    }
+
+    private struct Refusal: LocalizedError {
+        let reason: String
+        var errorDescription: String? { reason }
+    }
+
+    private struct Stamp: Decodable {
+        let id: String
+        let branch: String
+        let inputs: [String: String]
+    }
+
+    private func version(of app: URL) throws -> DebugNoteVersion {
+        let data = try Data(contentsOf: app.appending(path: "Contents/Info.plist"))
+        guard let info = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+            let bundle = info["CFBundleIdentifier"] as? String,
+            ["dev.ipf.whitenoise.mac.dev", "dev.ipf.whitenoise.mac.debugscreens"].contains(bundle),
+            info["WhiteNoiseBuildFlavor"] as? String == "development",
+            let raw = info["WNDebugVersion"] as? String
+        else { throw DebugNoteError.unavailable }
+        let stamp = try JSONDecoder().decode(Stamp.self, from: Data(raw.utf8))
+        guard stamp.id == build, !build.isEmpty, !stamp.branch.isEmpty, !stamp.inputs.isEmpty else {
+            throw Refusal(reason: "The build has changed. Check the original capture.")
+        }
+        return DebugNoteVersion(branch: stamp.branch, inputs: stamp.inputs)
+    }
+
+    func publish(app: URL, png: URL, in store: DebugNoteStore) throws -> DebugNote {
+        let roles = window.components(separatedBy: "/")
+        guard let captured = names.first, Set(names).count == names.count,
+            names.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
+            mark == nil || names.count == 1, ["Main", "Settings", "Media & Files"].contains(roles[0]),
+            roles.dropFirst().allSatisfy({ ["Sheet", "Panel"].contains($0) }),
+            ["light", "dark"].contains(theme), scope == nil || scope == theme || scope == "both"
+        else { throw DebugNoteError.invalid }
+        let version = try version(of: app)
+        let picture = try Data(contentsOf: png)
+        guard let source = CGImageSourceCreateWithData(picture as CFData, nil),
+            CGImageSourceGetType(source) as String? == "public.png", CGImageSourceGetCount(source) == 1,
+            let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+            CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete
+        else { throw DebugNoteError.invalid }
+        var draft = DebugNoteDraft(
+            names: names, captured: captured, version: version, window: window, theme: theme,
+            mark: try mark?.stored(width: image.width, height: image.height), picture: picture, text: text,
+            scope: scope ?? theme)
+        draft.note.id = id
+        draft.note.revision = id
+        // A retry must never reopen a thread or replace a designer's edits.
+        if let saved = try store.load().comments.first(where: { $0.id == id }) {
+            guard saved.names == names, saved.captured == captured, saved.version == version,
+                saved.window == window, saved.theme == theme, saved.scope == draft.scope,
+                saved.text == text, saved.mark == draft.mark,
+                try Data(contentsOf: store.url(for: saved.picture)) == picture
+            else { throw DebugNoteError.changed }
+            return saved
+        }
+        return try store.publishWithUndo(draft) { notes in
+            for name in names {
+                guard let state = notes.states[name], state.seen.contains(theme) else {
+                    throw Refusal(
+                        reason: "No recorded \(theme) view of “\(name)”. Check the fixture name and appearance.")
+                }
+                guard state.status == nil || state.status == .needsWork else {
+                    throw Refusal(reason: "“\(name)” is already ready or settled. Leave it for the designer.")
+                }
+            }
+        }.note
     }
 }

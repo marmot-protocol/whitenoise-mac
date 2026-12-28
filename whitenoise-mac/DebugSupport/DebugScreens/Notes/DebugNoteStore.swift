@@ -107,7 +107,9 @@
             try publishWithUndo(draft).note
         }
 
-        func publishWithUndo(_ draft: DebugNoteDraft) throws -> (note: DebugNote, undo: DebugCommentChange?) {
+        func publishWithUndo(
+            _ draft: DebugNoteDraft, validate: (DebugNotes) throws -> Void = { _ in }
+        ) throws -> (note: DebugNote, undo: DebugCommentChange?) {
             try transaction(publishing: draft.id) { notes in
                 if let published = notes.comments.first(where: { $0.id == draft.id }) {
                     guard published.text == draft.text, published.scope == draft.scope,
@@ -116,6 +118,8 @@
                     else { throw DebugNoteError.changed }
                     return (published, nil)
                 }
+                // Check agent submissions against the same locked snapshot we publish into.
+                try validate(notes)
                 guard !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draft.images.isEmpty
                 else {
                     throw DebugNoteError.invalid
