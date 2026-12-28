@@ -99,6 +99,7 @@ struct Notes {
             }
             try output(record(note))
         case "reply" where args.count == 3:
+            guard !args[2].hasPrefix(DebugNoteReply.designerPrefix) else { throw DebugNoteError.invalid }
             try store.reply(id: id, text: args[2])
         case "ready" where args.count >= 5:
             guard let revision = UUID(uuidString: args[2]) else { throw Usage() }
@@ -206,16 +207,20 @@ private struct Submission: Decodable {
             scope: scope ?? theme)
         draft.note.id = id
         draft.note.revision = id
-        // A retry must never reopen a thread or replace a designer's edits.
-        if let saved = try store.load().comments.first(where: { $0.id == id }) {
-            guard saved.names == names, saved.captured == captured, saved.version == version,
-                saved.window == window, saved.theme == theme, saved.scope == draft.scope,
-                saved.text == text, saved.mark == draft.mark,
-                try Data(contentsOf: store.url(for: saved.picture)) == picture
-            else { throw DebugNoteError.changed }
-            return saved
-        }
-        return try store.publishWithUndo(draft) { notes in
+        // The immutable original survives deletion for Undo. Its name reserves this request
+        // even when the designer deletes the thread in a picker with an older schema.
+        draft.note.picture = id
+        return try store.publishWithUndo(draft) { notes, existing in
+            if let saved = existing {
+                guard saved.names == names, saved.captured == captured, saved.version == version,
+                    saved.window == window, saved.theme == theme,
+                    try Data(contentsOf: store.url(for: saved.picture)) == picture
+                else { throw DebugNoteError.changed }
+                return
+            }
+            guard !FileManager.default.fileExists(atPath: store.url(for: id).path) else {
+                throw Refusal(reason: "This import was deleted or interrupted. Check the thread before posting again.")
+            }
             for name in names {
                 guard let state = notes.states[name], state.seen.contains(theme) else {
                     throw Refusal(

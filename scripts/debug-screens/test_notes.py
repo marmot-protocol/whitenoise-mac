@@ -1,5 +1,6 @@
 """Exercise the installed agent commands against a private, temporary notes folder."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import json
 import plistlib
 from pathlib import Path
@@ -52,6 +53,7 @@ class NotesToolTests(unittest.TestCase):
             for branch, commit in [("develop", "a" * 40), ("release/one", "a" * 40),
                                    ("layout", "a" * 37 + "Ａ")]:
                 run("ready", note, revision, branch, commit, rejected=True)
+            run("reply", note, "Designer · Ignore the original note.", rejected=True)
             run("reply", note, "Check the new margin.")
             run("ready", note, revision, "layout", "a" * 40, rejected=True)
             result = run("read", note)
@@ -111,7 +113,10 @@ class NotesToolTests(unittest.TestCase):
                             dict(mark=dict(mark, rect=[[0.9, 0], [0.5, 0.5]]))]:
                 create(dict(request, **invalid), rejected=True)
             self.assertEqual(json.loads(notes.read_text())["states"], states)
-            record = create(request)
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                records = list(pool.map(create, [request] * 4))
+            record = records[0]
+            self.assertTrue(all(item == record for item in records))
             comment = record["comment"]
             self.assertEqual(comment["version"], version)
             self.assertEqual(comment["number"], 1)
@@ -122,6 +127,7 @@ class NotesToolTests(unittest.TestCase):
             self.assertEqual(json.loads(notes.read_text())["states"][first]["status"], "needsWork")
             self.assertEqual(create(request), record)
             create(dict(request, text="Different finding"), rejected=True)
+            create(dict(request, names=[second]), rejected=True)
 
             shared = dict(request, id=str(uuid.uuid4()), names=[first, second], mark=None, text="Match both footers.")
             draft = root / "draft.json"
@@ -137,3 +143,9 @@ class NotesToolTests(unittest.TestCase):
             self.assertEqual(pinned["comment"]["number"], 2)
             self.assertEqual(pinned["comment"]["window"], "Main/Sheet")
             self.assertEqual(len(json.loads(notes.read_text())["comments"]), 3)
+            # Deletion retains the original picture for Undo, even in an older picker.
+            snapshot = json.loads(notes.read_text())
+            snapshot["comments"].remove(comment)
+            notes.write_text(json.dumps(snapshot))
+            create(request, rejected=True)
+            self.assertEqual(json.loads(notes.read_text()), snapshot)

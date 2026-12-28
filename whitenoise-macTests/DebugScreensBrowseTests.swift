@@ -296,6 +296,48 @@ struct DebugScreensBrowseTests {
         #expect(names.allSatisfy { board.browser.rows[$0]?.settled == true })
     }
 
+    @Test func aDesignerReplyStaysWithItsThreadAndPreservesReviewDecisions() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let build = DebugBuild(
+            id: "sample", branch: "develop", inputs: ["develop": "base"], builtAt: 0, app: "",
+            areas: [], screens: [], shared: false)
+        let board = DebugReviewBoard(root: folder, build: build)
+        let store = try #require(board.store)
+        let version = try #require(board.version)
+        let names = ["Sign In: wrong key", "Sign In: signing in"]
+        let note = try store.publish(
+            DebugNoteDraft(
+                names: names, captured: names[0], version: version, window: "Main", theme: "light",
+                mark: nil, picture: Data([1]), text: "Move the field."))
+        board.refresh()
+        board.replyDrafts[note.id] = .init(text: "Keep it where it is.")
+        let missing = UUID()
+        board.replyDrafts[missing] = .init(text: "Another reply")
+        board.saveReply(to: missing)
+        #expect(board.replyDrafts[missing]?.text == "Another reply")
+        #expect(board.replyDrafts[missing]?.error != nil)
+        #expect(board.issue == nil)
+        try store.ready(id: note.id, revision: note.revision, version: version, names: [names[0]])
+        board.saveReply(to: note.id)
+        #expect(board.replyDrafts[note.id] == nil)
+        let saved = try #require(board.notes.comments.first)
+        #expect(saved.replies.map(\.text) == ["Designer · Keep it where it is."])
+        #expect(saved.targets[names[0]]?.status == .ready)
+        #expect(saved.targets[names[1]]?.status == .open)
+        #expect(try store.load().comments == [saved])
+
+        board.replyDrafts[missing] = nil
+        board.replyDrafts[note.id] = .init(text: "Keep the same spacing too.")
+        let undo = try store.apply(.remove(saved, nil))
+        board.refresh()
+        #expect(board.detachedReplies == [note.id])
+        _ = try store.apply(undo)
+        board.refresh()
+        #expect(board.detachedReplies.isEmpty)
+        #expect(board.replyDrafts[note.id]?.text == "Keep the same spacing too.")
+    }
+
     @Test func realOnboardingFailuresFollowTheBusyStates() throws {
         let order = DebugBrowser(parts: [DebugOnboarding.part]).ordered
         for (busy, failures) in [

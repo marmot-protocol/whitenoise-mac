@@ -517,6 +517,7 @@
         }
 
         func mayQuit() -> Bool {
+            guard board.confirmLeavingReplies() else { return false }
             do {
                 try finishWriting()
                 return true

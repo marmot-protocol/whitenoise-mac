@@ -73,6 +73,7 @@
         let name: String
         let comment: DebugNote
         var session: DebugAnnotationSession?
+        @FocusState private var editingReply: Bool
 
         var body: some View {
             GroupBox {
@@ -154,13 +155,16 @@
                 }
                 ForEach(comment.replies.indices, id: \.self) { index in
                     let reply = comment.replies[index]
+                    let prefix = DebugNoteReply.designerPrefix
+                    let mine = reply.text.hasPrefix(prefix)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
-                            Text(verbatim: "Reply").fontWeight(.medium)
+                            Text(verbatim: mine ? "You" : "Reply").fontWeight(.medium)
                             Text(reply.date, format: .dateTime.month().day().hour().minute())
                         }
                         .font(.caption).foregroundStyle(.secondary)
-                        Text(verbatim: reply.text).textSelection(.enabled)
+                        Text(verbatim: mine ? String(reply.text.dropFirst(prefix.count)) : reply.text)
+                            .textSelection(.enabled)
                     }
                     .padding(.leading, 12)
                 }
@@ -188,6 +192,17 @@
                     .font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     if let store = board.store {
+                        if board.replyDrafts[comment.id] == nil {
+                            Button {
+                                board.replyDrafts[comment.id] = .init()
+                                editingReply = true
+                            } label: {
+                                Text(verbatim: "Reply")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .fixedSize()
+                        }
                         Button {
                             DebugPictureViewer.open(
                                 comment, image: NSImage(contentsOf: store.url(for: comment.picture)),
@@ -202,6 +217,49 @@
                         .fixedSize()
                     }
                 }
+                if let draft = board.replyDrafts[comment.id] {
+                    TextField(
+                        text: replyText, prompt: Text(verbatim: "Write a reply"), axis: .vertical
+                    ) {
+                        Text(verbatim: "Reply")
+                    }
+                    .labelsHidden()
+                    .lineLimit(2...6)
+                    .wnRoundedField()
+                    .focused($editingReply)
+                    .onExitCommand { board.replyDrafts[comment.id] = nil }
+                    if let error = draft.error {
+                        Text(verbatim: error).font(.callout).textSelection(.enabled)
+                    }
+                    HStack {
+                        Spacer()
+                        Button {
+                            board.replyDrafts[comment.id] = nil
+                        } label: {
+                            Text(verbatim: "Cancel")
+                        }
+                        .wnSecondaryButtonStyle()
+                        Button {
+                            board.saveReply(to: comment.id)
+                        } label: {
+                            Text(verbatim: "Save Reply")
+                        }
+                        .wnPrimaryButtonStyle()
+                        .keyboardShortcut(editingReply ? KeyboardShortcut(.return, modifiers: .command) : nil)
+                        .help("Save Reply (⌘Return)")
+                        .disabled(draft.isEmpty)
+                    }
+                    .controlSize(.small)
+                }
+            }
+        }
+
+        private var replyText: Binding<String> {
+            let id = comment.id
+            return Binding {
+                board.replyDrafts[id]?.text ?? ""
+            } set: { value in
+                board.replyDrafts[id]?.text = value
             }
         }
 

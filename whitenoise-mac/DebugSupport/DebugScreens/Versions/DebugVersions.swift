@@ -150,12 +150,15 @@
             board: DebugReviewBoard?
         ) {
             guard !switching, building == nil, let root = DebugDesignFiles.root else { return }
+            guard board?.confirmLeavingReplies() != false else { return }
             switching = true
             notice = nil
             Task {
                 do {
                     try await DebugHandoff.open(
                         build, in: root, state: state, appearance: appearance, language: language, board: board)
+                    // The new version has opened. Failed handoffs leave the drafts intact.
+                    board?.replyDrafts.removeAll()
                     DebugHandoff.quitPicker()
                 } catch {
                     notice = error.localizedDescription

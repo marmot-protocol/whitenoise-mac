@@ -16,13 +16,14 @@
         @State private var controller = DebugScreensController()
 
         init() {
+            NSWindow.allowsAutomaticWindowTabbing = false
             ThinOverlayScroller.installAppWide()
         }
 
         var body: some Scene {
             Window(Text(verbatim: "White Noise"), id: whitenoise_macApp.mainWindowID) {
                 DebugAppWindow(controller: controller)
-                    .onAppear { appDelegate.annotations = controller.annotations }
+                    .onAppear { appDelegate.controller = controller }
             }
             .windowToolbarStyle(.unified)
             .windowResizability(.contentMinSize)
@@ -73,10 +74,14 @@
     }
 
     final class DebugScreensDelegate: NSObject, NSApplicationDelegate {
-        weak var annotations: DebugAnnotationSession?
+        weak var controller: DebugScreensController?
 
         func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-            annotations?.mayQuit() == false ? .terminateCancel : .terminateNow
+            guard let controller else { return .terminateNow }
+            // The designer already answered before the switch. Wait for the new picker to
+            // acknowledge it or let the old picker keep the drafts if the handoff fails.
+            if controller.versions.switching, controller.board.hasUnsentReplies { return .terminateCancel }
+            return controller.annotations.mayQuit() ? .terminateNow : .terminateCancel
         }
 
         private var openerExit: (any DispatchSourceProcess)?

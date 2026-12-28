@@ -64,6 +64,23 @@
         let store: DebugNoteStore?
         let version: DebugNoteVersion?
         private(set) var notes = DebugNotes()
+        // A shared thread keeps its unsent reply when the picker switches states or filters.
+        struct ReplyDraft {
+            var text = ""
+            var error: String?
+
+            var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        }
+        var replyDrafts: [UUID: ReplyDraft] = [:]
+        var hasUnsentReplies: Bool { replyDrafts.values.contains { !$0.isEmpty } }
+        // A thread can disappear here or in another picker. Undo reattaches its draft by ID.
+        var detachedReplies: [UUID] {
+            guard !replyDrafts.isEmpty else { return [] }
+            let existing = Set(notes.comments.map(\.id))
+            return replyDrafts.compactMap { id, draft in
+                !draft.isEmpty && !existing.contains(id) ? id : nil
+            }.sorted { $0.uuidString < $1.uuidString }
+        }
         var issue: String?
         private var readIssue: String?
         var readable: Bool { readIssue == nil }
@@ -119,6 +136,32 @@
                     readIssue = error.localizedDescription
                     issue = readIssue
                 }
+            }
+        }
+
+        func confirmLeavingReplies() -> Bool {
+            guard hasUnsentReplies else { return true }
+            var discard = false
+            NSApp.activate()
+            NoDefaultConfirmationContent(
+                title: "Discard Unsent Replies?",
+                message: "Unsent replies will be lost when you quit or switch versions.",
+                choices: [.init(title: "Discard Replies") { discard = true }],
+                cancelTitle: "Keep Editing"
+            ).runModal()
+            if !discard { picker?.makeKeyAndOrderFront(nil) }
+            return discard
+        }
+
+        func saveReply(to id: UUID) {
+            guard let store, let draft = replyDrafts[id], !draft.isEmpty else { return }
+            let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            do {
+                try store.reply(id: id, text: DebugNoteReply.designerPrefix + text)
+                replyDrafts[id] = nil
+                refresh()
+            } catch {
+                replyDrafts[id]?.error = error.localizedDescription
             }
         }
 

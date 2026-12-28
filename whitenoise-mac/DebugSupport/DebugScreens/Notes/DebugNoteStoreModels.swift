@@ -37,6 +37,9 @@
     }
 
     nonisolated struct DebugNoteReply: Codable, Equatable, Sendable {
+        // Earlier builds reject unknown JSON fields. Keep attribution readable there and in notes read.
+        static let designerPrefix = "Designer · "
+
         let text: String
         let date: Date
     }

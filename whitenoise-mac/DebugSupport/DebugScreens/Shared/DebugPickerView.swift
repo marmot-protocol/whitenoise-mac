@@ -136,6 +136,14 @@
 
         var body: some View {
             VStack(alignment: .leading, spacing: 8) {
+                ForEach(controller.board.detachedReplies, id: \.self) { id in
+                    if let draft = controller.board.replyDrafts[id] {
+                        DebugDetachedReply(text: draft.text) {
+                            controller.board.replyDrafts[id] = nil
+                        }
+                        .disabled(controller.locked)
+                    }
+                }
                 if let screen = controller.selectedScreen {
                     DebugStateDescription(screen: screen)
                     HStack {
@@ -207,11 +215,59 @@
         }
     }
 
-    private enum DebugPasteboard {
-        static func copy(_ text: String) {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
+    private struct DebugDetachedReply: View {
+        let text: String
+        let discard: () -> Void
+        @State private var copied = CopyConfirmation()
+        @State private var failed = false
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            GroupBox {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(verbatim: "Unsent reply to a deleted comment").font(.headline)
+                    Text(verbatim: text).textSelection(.enabled)
+                    HStack {
+                        Button {
+                            failed = !DebugPasteboard.copy(text)
+                            if failed {
+                                copied.reset()
+                            } else {
+                                copied.confirm(reduceMotion: reduceMotion)
+                            }
+                        } label: {
+                            ZStack {
+                                Text(verbatim: "Copy Reply").hidden()
+                                Text(verbatim: copied.isConfirming ? "Copied" : "Copy Reply")
+                            }
+                        }
+                        Button(role: .destructive, action: discard) {
+                            Text(verbatim: "Discard Reply")
+                        }
+                    }
+                    .controlSize(.small)
+                    if failed {
+                        Text(verbatim: "Couldn’t copy the reply. Select the text and copy it again.").font(.callout)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .onDisappear { copied.reset() }
         }
+    }
+
+    private enum DebugPasteboard {
+        @discardableResult
+        static func copy(_ text: String) -> Bool {
+            NSPasteboard.general.clearContents()
+            return NSPasteboard.general.setString(text, forType: .string)
+        }
+    }
+
+    #Preview("Deleted comment") {
+        DebugDetachedReply(text: "Keep the previous spacing.") {}
+            .padding()
+            .frame(width: DebugPickerView.width)
     }
 
     #Preview {

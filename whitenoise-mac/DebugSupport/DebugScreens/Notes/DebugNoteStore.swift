@@ -108,18 +108,21 @@
         }
 
         func publishWithUndo(
-            _ draft: DebugNoteDraft, validate: (DebugNotes) throws -> Void = { _ in }
+            _ draft: DebugNoteDraft, validateImport: ((DebugNotes, DebugNote?) throws -> Void)? = nil
         ) throws -> (note: DebugNote, undo: DebugCommentChange?) {
-            try transaction(publishing: draft.id) { notes in
-                if let published = notes.comments.first(where: { $0.id == draft.id }) {
+            // Imports never own the picker's draft. Check retries and new submissions under
+            // the same lock so two simultaneous requests agree on the original and its thread.
+            try transaction(publishing: validateImport == nil ? draft.id : nil) { notes in
+                let existing = notes.comments.first(where: { $0.id == draft.id })
+                try validateImport?(notes, existing)
+                if let published = existing {
                     guard published.text == draft.text, published.scope == draft.scope,
                         published.images == draft.note.images, published.picture == draft.note.picture,
                         published.mark == draft.mark
                     else { throw DebugNoteError.changed }
                     return (published, nil)
                 }
-                // Check agent submissions against the same locked snapshot we publish into.
-                try validate(notes)
+                if validateImport != nil, try pending(in: notes) != nil { throw DebugNoteError.changed }
                 guard !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draft.images.isEmpty
                 else {
                     throw DebugNoteError.invalid
