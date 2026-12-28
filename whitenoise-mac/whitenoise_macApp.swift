@@ -59,6 +59,7 @@ struct whitenoise_macApp: App {
     @State private var softwareUpdater: SoftwareUpdateController
     private let isUIFixture: Bool
     private let isUnitTestHost: Bool
+    private let isBackgroundTestHost: Bool
 
     static let mainWindowID = "main"
     static let mediaLibraryWindowID = "media-library"
@@ -68,6 +69,11 @@ struct whitenoise_macApp: App {
         NSWindow.allowsAutomaticWindowTabbing = false
         ThinOverlayScroller.installAppWide()
         let configuration = AppLaunchConfiguration.current
+        isBackgroundTestHost = configuration.isBackgroundTestHost
+        if configuration.isBackgroundTestHost {
+            // Tests still need real AppKit windows for layout and input.
+            NSApplication.shared.setActivationPolicy(.accessory)
+        }
         let workspace = configuration.makeWorkspace()
         let session = SessionState()
         _workspace = State(initialValue: workspace)
@@ -161,7 +167,7 @@ struct whitenoise_macApp: App {
         appDelegate.quitConfirmation = QuitConfirmation(workspace: workspace)
     }
 
-    var body: some Scene {
+    private var mainWindow: some Scene {
         // The messenger keeps its single window and its existing selection, drafts and session.
         Window("White Noise", id: Self.mainWindowID) {
             ContentView(settings: settings, addProfile: addProfile, appLock: appLock, mediaLibrary: mediaLibrary)
@@ -367,12 +373,23 @@ struct whitenoise_macApp: App {
                 isLocked: appLock.isLocked
             )
         }
+    }
+
+    var body: some Scene {
+        // Skipping bootstrap alone still lets SwiftUI open or restore a window.
+        let launch: SceneLaunchBehavior = isBackgroundTestHost ? .suppressed : .automatic
+        let restoration: SceneRestorationBehavior = isBackgroundTestHost ? .disabled : .automatic
+        mainWindow
+            .defaultLaunchBehavior(launch)
+            .restorationBehavior(restoration)
 
         Settings {
             SettingsWindowView(coordinator: settings, workspace: workspace, session: session, appLock: appLock)
         }
         // The window takes the view's fixed size and cannot be resized (M-33). Unified, so the
         // history arrows sit beside the page title (see `SettingsWindowRegistration`).
+        .defaultLaunchBehavior(launch)
+        .restorationBehavior(restoration)
         .windowResizability(.contentSize)
         .windowToolbarStyle(.unified(showsTitle: true))
 
@@ -385,6 +402,7 @@ struct whitenoise_macApp: App {
             )
             .environment(\.locale, workspace.preferredLocale)
         }
+        .defaultLaunchBehavior(launch)
         .defaultSize(width: 720, height: 560)
         .windowResizability(.contentMinSize)
         .restorationBehavior(.disabled)

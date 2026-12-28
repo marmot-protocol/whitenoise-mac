@@ -7,6 +7,77 @@ import Vision
 
 @testable import whitenoise_mac
 
+/// Keep ordered test windows clear of every display, including those left of the main one.
+@MainActor
+final class OffscreenTestWindow: NSWindow {
+    convenience init(size: CGSize, styleMask: NSWindow.StyleMask = [.borderless]) {
+        let rect = CGRect(origin: Self.origin(for: size.width), size: size)
+        self.init(contentRect: rect, styleMask: styleMask, backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+        // AppKit's offscreen order animations can exhaust the worker pool during a full run.
+        animationBehavior = .none
+        if styleMask.contains(.titled) {
+            // AppKit can center a titled window before its first order, even with no frame constraints.
+            alphaValue = 0
+            ignoresMouseEvents = true
+            setFrameOrigin(rect.origin)
+        }
+    }
+
+    private static func origin(for width: CGFloat) -> CGPoint {
+        let leftEdge = NSScreen.screens.map(\.frame.minX).min() ?? 0
+        return CGPoint(x: leftEdge - width - 10_000, y: -10_000)
+    }
+
+    func orderTranscriptWindow() {
+        orderBack(nil)
+        setFrameOrigin(Self.origin(for: frame.width))
+    }
+
+    // AppKit normally brings the title bar back onto a display on presentation and resize.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+
+    // Presenting a sheet can move both windows back onto a display, bypassing frame constraints.
+    // Keep them ordered for first-responder and sheet tests. Window opacity leaves the content
+    // layers used for snapshots intact, and tests deliver their events directly to the window.
+    private static func prepareSheet(_ sheet: NSWindow, on presenter: NSWindow) {
+        sheet.animationBehavior = .none
+        for window in [sheet] + Array(sequence(first: presenter, next: \.parent)) {
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+        }
+    }
+
+    override func beginSheet(
+        _ sheetWindow: NSWindow, completionHandler handler: ((NSApplication.ModalResponse) -> Void)? = nil
+    ) {
+        Self.prepareSheet(sheetWindow, on: self)
+        super.beginSheet(sheetWindow, completionHandler: handler)
+    }
+
+    override func beginCriticalSheet(
+        _ sheetWindow: NSWindow, completionHandler handler: ((NSApplication.ModalResponse) -> Void)? = nil
+    ) {
+        Self.prepareSheet(sheetWindow, on: self)
+        super.beginCriticalSheet(sheetWindow, completionHandler: handler)
+    }
+
+    /// A sheet presented by an app panel rather than by the fixture window itself.
+    static func beginPanelSheet(on panel: NSWindow) -> NSWindow {
+        let sheet = OffscreenTestWindow(size: CGSize(width: 160, height: 90), styleMask: [.titled])
+        // Stop the composer's in-flight fade-in before the sheet can move its panel onscreen.
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            panel.animator().alphaValue = 0
+        }
+        prepareSheet(sheet, on: panel)
+        panel.beginSheet(sheet, completionHandler: nil)
+        return sheet
+    }
+}
+
 /// A SwiftUI view hosted in a real window placed far offscreen. Unlike `ImageRenderer`, hosting
 /// runs the view's `.task`s, draws `ScrollView` content and images, and takes clicks, so a page
 /// that loads its own data can be driven and drawn in the state those loads leave it in.
@@ -20,14 +91,7 @@ final class HostedViewWindow {
     nonisolated static let scale: CGFloat = 2
 
     init(_ view: some View, size: CGSize) {
-        window = NSWindow(
-            contentRect: CGRect(origin: CGPoint(x: -10_000, y: -10_000), size: size), styleMask: [.borderless],
-            backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        // Ordering an offscreen window in and out runs AppKit's window animation on a worker thread
-        // that never finishes, one per window. A full test run leaks enough of them to exhaust the
-        // worker pool, and Vision's text recognition (`DrawnText`) then waits forever for a thread.
-        window.animationBehavior = .none
+        window = OffscreenTestWindow(size: size)
         window.appearance = NSAppearance(named: .aqua)
         window.contentView = NSHostingView(
             rootView: view.background(WNColor.backgroundPrimary).environment(\.colorScheme, .light))
