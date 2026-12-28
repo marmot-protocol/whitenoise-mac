@@ -68,14 +68,9 @@ struct GiphyTests: WorkspaceTestSupport {
         }
         .frame(width: 320, height: 400)
 
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 320, height: 400),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
+        let window = OffscreenTestWindow(size: CGSize(width: 320, height: 400))
         window.contentView = NSHostingView(rootView: view)
-        window.orderFrontRegardless()
+        window.orderBack(nil)
         defer { window.orderOut(nil) }
 
         #expect(await Self.waitUntil { cache.playback(for: media.url) != nil })
@@ -720,16 +715,11 @@ struct GiphyTests: WorkspaceTestSupport {
 
     @MainActor
     private static func playerWindow() -> (NSWindow, GiphyAnimatedNSView) {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 40, height: 20),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
+        let window = OffscreenTestWindow(size: CGSize(width: 40, height: 20))
         let player = GiphyAnimatedNSView(frame: NSRect(x: 0, y: 0, width: 40, height: 20))
         window.contentView = NSView(frame: NSRect(x: 0, y: 0, width: 40, height: 20))
         window.contentView?.addSubview(player)
-        window.orderFrontRegardless()
+        window.orderBack(nil)
         return (window, player)
     }
 
@@ -760,14 +750,9 @@ struct GiphyTests: WorkspaceTestSupport {
 
     @MainActor
     private static func hostingWindow(_ view: some View) -> NSWindow {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 320, height: 400),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
+        let window = OffscreenTestWindow(size: CGSize(width: 320, height: 400))
         window.contentView = NSHostingView(rootView: view.frame(width: 320, height: 400))
-        window.orderFrontRegardless()
+        window.orderBack(nil)
         return window
     }
 

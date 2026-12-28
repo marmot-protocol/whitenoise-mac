@@ -100,12 +100,7 @@ struct DictationControllerTests {
         await waitUntil { controller.state == .listening }
 
         func offscreenWindow() -> NSWindow {
-            let window = NSWindow(
-                contentRect: NSRect(x: -10_000, y: -10_000, width: 200, height: 160),
-                styleMask: [.titled], backing: .buffered, defer: false)
-            window.animationBehavior = .none
-            window.isReleasedWhenClosed = false
-            return window
+            OffscreenTestWindow(size: CGSize(width: 200, height: 160), styleMask: [.titled])
         }
         let settings = offscreenWindow()
         let picker = offscreenWindow()
