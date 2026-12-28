@@ -207,6 +207,9 @@ nonisolated enum SettingsSearchIndex {
         page(.relays, synonyms: "servers, network, Nostr, wss"),
         control(.addRelay, on: .relays, title: "Add Relay…"),
 
+        // Proxy
+        page(.proxy, synonyms: "Tor, SOCKS5, onion, network, IP address, anonymity"),
+
         // AI Agents
         page(.agents, synonyms: "AI, assistant, bot, connector, LLM"),
 

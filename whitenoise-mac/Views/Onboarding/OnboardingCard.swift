@@ -35,6 +35,7 @@ struct OnboardingCardHeader: View {
     let exit: OnboardingExitControl?
     var isExitEnabled = true
     var title: String?
+    var trailing: AnyView?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -46,6 +47,7 @@ struct OnboardingCardHeader: View {
                         .disabled(!isExitEnabled)
                 }
                 Spacer(minLength: 0)
+                if let trailing { trailing }
             }
             .frame(height: MessagesLayout.circleControlSize)
             .overlay {

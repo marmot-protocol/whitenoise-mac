@@ -16,6 +16,8 @@ nonisolated enum SettingsPage: Equatable, Hashable, Identifiable, Sendable {
     /// only when the runtime reports `deviceGroupsEnabled`.
     case devices
     case relays
+    /// Off, Tor or another SOCKS5 proxy for the whole Mac.
+    case proxy
     case keyPackages
     case appearance
     case privacySecurity
@@ -64,6 +66,7 @@ nonisolated enum SettingsPage: Equatable, Hashable, Identifiable, Sendable {
             .privacySecurity,
             .storage,
             .relays,
+            .proxy,
             .agents,
         ],
         [
@@ -138,6 +141,8 @@ nonisolated enum SettingsPage: Equatable, Hashable, Identifiable, Sendable {
             "Devices"
         case .relays:
             "Relays"
+        case .proxy:
+            "Proxy"
         case .keyPackages:
             "Key Packages"
         case .appearance:
@@ -185,6 +190,8 @@ nonisolated enum SettingsPage: Equatable, Hashable, Identifiable, Sendable {
             "macbook.and.iphone"
         case .relays:
             "antenna.radiowaves.left.and.right"
+        case .proxy:
+            "network.badge.shield.half.filled"
         case .keyPackages:
             "shippingbox"
         case .appearance:
@@ -230,6 +237,8 @@ nonisolated enum SettingsPage: Equatable, Hashable, Identifiable, Sendable {
             "settings.sidebar.devices"
         case .relays:
             "settings.sidebar.relays"
+        case .proxy:
+            "settings.sidebar.proxy"
         case .keyPackages:
             "settings.sidebar.key-packages"
         case .appearance:

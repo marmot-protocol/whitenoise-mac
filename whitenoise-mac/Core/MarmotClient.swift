@@ -1035,6 +1035,14 @@ nonisolated enum MarmotStorageRoot {
         }
     }
 
+    /// Creates a root that `existingRootPath()` named, kept out of backups, before MDK's free
+    /// policy calls use it.
+    static func prepare(_ rootPath: String, fileManager: FileManager = .default) throws {
+        let root = URL(fileURLWithPath: rootPath, isDirectory: true)
+        try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+        excludeFromBackup(root)
+    }
+
     /// The root's path without creating anything, or `nil` without an Application Support
     /// directory. For deciding whether launch may open a runtime.
     static func existingRootPath(fileManager: FileManager = .default) -> String? {

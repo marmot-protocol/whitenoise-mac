@@ -63,6 +63,8 @@ struct SettingsPanelView: View {
                 )
             case .relays:
                 RelaySettingsView(model: model.relays)
+            case .proxy:
+                ProxySettingsPage(model: workspace.makeProxySettingsModel())
             case .keyPackages:
                 KeyPackageSettingsView(model: model.keyPackageSettings)
             case .appearance:
@@ -138,7 +140,8 @@ private extension SettingsPage {
         switch self {
         case .overview, .profile, .identityKeys, .notifications:
             true
-        case .preferences, .devices, .relays, .keyPackages, .appearance, .privacySecurity, .blockedUsers, .storage,
+        case .preferences, .devices, .relays, .proxy, .keyPackages, .appearance, .privacySecurity, .blockedUsers,
+            .storage,
             .manageStorage, .agents, .support, .donate, .developerMode, .quarantinedGroups, .deleteProfile:
             false
         }

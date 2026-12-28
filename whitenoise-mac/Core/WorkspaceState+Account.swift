@@ -82,9 +82,21 @@ extension WorkspaceState {
                 durationMs: Self.elapsedMilliseconds(since: splashStartedAt),
                 outcome: .failure
             )
+            startupNetworkPolicyFailure = NetworkPolicyFailure(startupError: error)
+            startupNeedsRestart = NetworkPolicyFailure.startupNeedsRestart(error)
             phase = .failed(UserFacingError.message(for: error))
             lastError = UserFacingError.message(for: error)
         }
+    }
+
+    /// Runs startup again from the failure screen, after the proxy setting was replaced.
+    func retryBootstrap() async {
+        guard case .failed = phase else { return }
+        startupNetworkPolicyFailure = nil
+        startupNeedsRestart = false
+        lastError = nil
+        phase = .bootstrapping
+        await bootstrap()
     }
 
     func selectAccount(_ account: AccountItem) {
@@ -1040,6 +1052,9 @@ extension WorkspaceState {
 
     private func transitionToPostDeletionOnboarding(storageRootPath: String) {
         client = nil
+        // The deletion removed the saved policy with the root; sign-in saves the route this
+        // process uses again.
+        networkSettings.forgetSavesAfterErasure()
         observabilityRuntimeGeneration &+= 1
         observabilityRuntimeConfiguration = nil
         resetToNewInstallState(storageRootPath: storageRootPath)
@@ -1096,6 +1111,11 @@ extension WorkspaceState {
     /// Not `private`: `completeSignUp()` lives in `WorkspaceState+SignUp.swift` and is the same
     /// kind of caller as `login()` right here.
     func clientForAuthentication() async -> (any MarmotRuntime)? {
+        // Account setup never runs on a route other than the saved one.
+        if let blocked = await commitNetworkPolicyBeforeSignIn() {
+            lastError = blocked
+            return nil
+        }
         if let client { return client }
         if let error = await recreateClientForOnboarding() {
             lastError = UserFacingError.message(for: error)

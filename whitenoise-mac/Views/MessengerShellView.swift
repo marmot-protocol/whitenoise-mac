@@ -530,20 +530,75 @@ private struct StartupView: View {
     }
 }
 
-private struct FailureView: View {
+/// Startup failed. When the saved proxy setting was the cause it can be replaced here, without
+/// any runtime, and a replacement this process can use starts White Noise at once. When this
+/// process already routes by another setting, only reopening White Noise helps.
+struct FailureView: View {
     @Environment(\.locale) private var locale
+    @Environment(WorkspaceState.self) private var workspace: WorkspaceState?
     let message: String
+    @State private var proxySheet: ProxySettingsModel?
+    /// This presentation of the proxy sheet saved a policy the process can use.
+    @State private var savedUsableReplacement = false
+
+    private var needsRestart: Bool {
+        guard let workspace else { return false }
+        return workspace.startupNeedsRestart || workspace.networkSettings.restartPending
+    }
 
     var body: some View {
         ContentUnavailableView {
             Label(L10n.string("Startup failed", locale: locale), systemImage: "exclamationmark.triangle")
         } description: {
-            Text(message)
-                .foregroundStyle(WNColor.intentionErrorContent)
-                .textSelection(.enabled)
+            Text(
+                needsRestart
+                    ? L10n.string("Close and reopen White Noise to use the saved setting.", locale: locale) : message
+            )
+            .foregroundStyle(WNColor.intentionErrorContent)
+            .textSelection(.enabled)
+        } actions: {
+            if let workspace, !needsRestart {
+                HStack(spacing: 8) {
+                    if workspace.startupNetworkPolicyFailure != nil {
+                        Button(L10n.string("Retry", locale: locale)) { retry() }
+                            .wnSecondaryButtonStyle()
+                        Button(L10n.string("Change Proxy Setting", locale: locale)) {
+                            savedUsableReplacement = false
+                            proxySheet = workspace.makeProxySettingsModel()
+                        }
+                        .wnPrimaryButtonStyle()
+                        .disabled(!workspace.canEditNetworkPolicy)
+                        .accessibilityIdentifier("startup.proxy")
+                    } else {
+                        Button(L10n.string("Retry", locale: locale)) { retry() }
+                            .wnSecondaryButtonStyle()
+                    }
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("startup.failure")
+        .sheet(item: $proxySheet, onDismiss: proxySheetClosed) { model in
+            ProxySettingsSheet(model: model) { result in
+                savedUsableReplacement = result == .installed
+            }
+        }
+    }
+
+    private func retry() {
+        guard let workspace else { return }
+        Task { await workspace.retryBootstrap() }
+    }
+
+    private func proxySheetClosed() {
+        if workspace?.networkSettings.restartPending == true {
+            AccessibilityNotification.Announcement(
+                L10n.string("Close and reopen White Noise to use the new proxy setting.", locale: locale)
+            ).post()
+        } else if savedUsableReplacement {
+            retry()
+        }
+        savedUsableReplacement = false
     }
 }
 

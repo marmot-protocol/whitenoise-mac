@@ -160,6 +160,13 @@ final class WorkspaceState {
     /// when the user signs in or signs up (`clientForAuthentication()`).
     var runtimeDeferredUntilSignIn = false
     @ObservationIgnored let runtimeLaunchGate: RuntimeLaunchGate
+    /// The device-wide proxy setting as this process knows it.
+    let networkSettings: NetworkSettingsStore
+    /// Why startup failed, when the saved proxy setting was the cause; the failure screen then
+    /// offers to replace it.
+    var startupNetworkPolicyFailure: NetworkPolicyFailure?
+    /// This process already routes by another proxy setting; only reopening White Noise helps.
+    var startupNeedsRestart = false
 
     /// Profile reference from a marmot:// deep link that arrived before the workspace
     /// reached `.ready` (cold start or signed out). Never read by a view body; flushed
@@ -933,6 +940,7 @@ final class WorkspaceState {
         mediaDownloadDestinationStore: (any MediaDownloadDestinationStoring)? = nil,
         clientFactory: @escaping @MainActor () throws -> any MarmotRuntime = { try MarmotClient() },
         runtimeLaunchGate: RuntimeLaunchGate = .production,
+        networkSettings: NetworkSettingsStore? = nil,
         // Constructing either of these is inert — the monitor starts no path observation and the
         // probe opens no socket until `startConnectivityMonitoring()` asks — so the production
         // implementations are safe as defaults even in tests that never go near the network.
@@ -976,6 +984,7 @@ final class WorkspaceState {
             ?? UserDefaultsMediaDownloadDestinationStore(defaults: resolvedPreferences.defaults)
         self.clientFactory = clientFactory
         self.runtimeLaunchGate = runtimeLaunchGate
+        self.networkSettings = networkSettings ?? NetworkSettingsStore(calls: .processDefault)
         self.connectivityWatcher = ConnectivityWatcher(
             interfaceMonitor: networkInterfaceMonitor,
             probe: relayHostProbe,
