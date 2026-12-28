@@ -26,7 +26,7 @@ struct ComposerTrailingControls: View {
     let showsSend: Bool
     let isEditing: Bool
     let canSend: Bool
-    /// Overrides the system Reduce Motion preference when set (production leaves this `nil`).
+    /// Overrides `@Environment(\.accessibilityReduceMotion)` when set.
     var reducesMotion: Bool? = nil
     var emojiAnchor: ComposerControlAnchor? = nil
     let onEmoji: () -> Void
