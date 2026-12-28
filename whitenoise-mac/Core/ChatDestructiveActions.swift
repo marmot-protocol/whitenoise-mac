@@ -58,10 +58,6 @@ extension GroupDetailsSnapshot {
         )
     }
 
-    /// True when the local account left or was removed. Mirrors `ChatItem.isNoLongerMember` so the
-    /// inspector and the sidebar row read the same way.
-    var isNoLongerMember: Bool { selfMembership != .member }
-
     /// The destructive action the inspector may offer — the same policy the sidebar row uses, so
     /// the two surfaces agree by construction rather than by convention. The inspector holds the
     /// roster and eligibility up front, so it takes the refined form: an account alone in a chat it
@@ -84,11 +80,6 @@ extension GroupDetailsSnapshot {
 
     var leaveBlocker: ChatDestructiveActions.LeaveBlocker? {
         ChatDestructiveActions.leaveBlocker(membership: selfMembership, eligibility: leaveEligibility)
-    }
-
-    /// The members this account may hand the admin role to on its way out.
-    var adminHandoffCandidates: [GroupMemberItem] {
-        ChatDestructiveActions.adminHandoffCandidates(from: members)
     }
 
     /// How a `.lastAdmin` block on this chat resolves. Read even when the account is not blocked —

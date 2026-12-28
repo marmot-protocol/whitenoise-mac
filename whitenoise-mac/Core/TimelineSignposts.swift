@@ -47,20 +47,12 @@ nonisolated enum TimelineSignpost {
 }
 
 nonisolated extension OSSignposter {
-    /// Brackets a straight-line synchronous operation as a signpost interval.
+    /// Brackets a straight-line synchronous operation as a signpost interval, stamping a `count:`
+    /// onto it for correlation (e.g. how many rows were mapped / how many bytes were decoded).
     ///
     /// NB: pass only code with no early `return`/`break`/`continue` — those would exit
     /// the closure, not the enclosing function. These helpers are intentionally for
     /// single expressions / linear blocks, never whole guard-laden function bodies.
-    @discardableResult
-    func interval<T>(_ name: StaticString, _ work: () throws -> T) rethrows -> T {
-        let state = beginInterval(name, id: makeSignpostID())
-        defer { endInterval(name, state) }
-        return try work()
-    }
-
-    /// Synchronous variant that stamps a `count:` onto the interval for correlation
-    /// (e.g. how many rows were mapped / how many bytes were decoded).
     @discardableResult
     func interval<T>(_ name: StaticString, count: Int, _ work: () throws -> T) rethrows -> T {
         let state = beginInterval(name, id: makeSignpostID(), "count: \(count)")
@@ -68,16 +60,7 @@ nonisolated extension OSSignposter {
         return try work()
     }
 
-    /// Brackets a straight-line `async` operation as a signpost interval. The interval
-    /// closes on `defer`, so it is still reported if `work` throws.
-    @discardableResult
-    func asyncInterval<T>(_ name: StaticString, _ work: () async throws -> T) async rethrows -> T {
-        let state = beginInterval(name, id: makeSignpostID())
-        defer { endInterval(name, state) }
-        return try await work()
-    }
-
-    /// `async` variant that stamps a `count:` onto the interval.
+    /// `async` variant. The interval closes on `defer`, so it is still reported if `work` throws.
     @discardableResult
     func asyncInterval<T>(_ name: StaticString, count: Int, _ work: () async throws -> T) async rethrows -> T {
         let state = beginInterval(name, id: makeSignpostID(), "count: \(count)")

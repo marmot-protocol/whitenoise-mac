@@ -205,10 +205,6 @@ nonisolated struct AgentItem: Hashable, Sendable {
         self.cuts = cuts
     }
 
-    static func tagValue(_ name: String, in tags: [[String]]) -> String? {
-        tags.first { $0.first == name && $0.count >= 2 }?[1]
-    }
-
     /// Reads a single-valued tag per the Marmot agents-in-chats contract: returns its value only
     /// when the tag appears exactly once; a repeated tag ignores all copies.
     static func singleTagValue(_ name: String, in tags: [[String]]) -> String? {

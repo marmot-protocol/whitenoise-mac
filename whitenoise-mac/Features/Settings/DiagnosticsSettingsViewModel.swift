@@ -129,10 +129,6 @@ final class DiagnosticsSettingsViewModel {
         }
     }
 
-    func refresh() async {
-        await load()
-    }
-
     // MARK: - The first-run prompt
 
     /// Nobody on this Mac has answered the usage question yet, or the policy changed since.
