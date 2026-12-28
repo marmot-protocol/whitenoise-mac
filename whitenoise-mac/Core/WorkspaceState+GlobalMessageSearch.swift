@@ -177,11 +177,9 @@ extension WorkspaceState {
 
         let query = searchText
         guard MessageSearchQuery.needle(from: query) != nil else {
-            isSearchingSidebarMessages = false
             return
         }
         guard let client, let account = activeAccount else {
-            isSearchingSidebarMessages = false
             return
         }
 
@@ -192,7 +190,6 @@ extension WorkspaceState {
         }
         let visibleGroupIds = Set(scopes.map(\.groupId))
         let nicknames = activeContactNicknames
-        isSearchingSidebarMessages = true
         sidebarMessageSearchTask = Task { [weak self] in
             do {
                 try await Task.sleep(for: .milliseconds(250))
@@ -219,13 +216,11 @@ extension WorkspaceState {
                     uniqueKeysWithValues: results.map { ($0.groupId, $0) }
                 )
                 self.sidebarMessageSearchResultQuery = query
-                self.isSearchingSidebarMessages = false
                 self.sidebarMessageSearchTask = nil
             } catch is CancellationError {
                 return
             } catch {
                 guard let self, !Task.isCancelled else { return }
-                self.isSearchingSidebarMessages = false
                 self.sidebarMessageSearchTask = nil
             }
         }
@@ -236,7 +231,6 @@ extension WorkspaceState {
         sidebarMessageSearchTask = nil
         sidebarMessageSearchResultsByGroupId = [:]
         sidebarMessageSearchResultQuery = ""
-        isSearchingSidebarMessages = false
         if clearQuery { searchText = "" }
     }
 

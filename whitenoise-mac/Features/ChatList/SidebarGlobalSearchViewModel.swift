@@ -64,7 +64,6 @@ final class SidebarGlobalSearchViewModel {
     private(set) var isSearching = false
     /// Where the next older page of `results` starts; `nil` once MDK holds no older match.
     private(set) var nextCursor: MessageSearchCursor?
-    private(set) var isLoadingMore = false
     /// Why the next older page did not load. The listed matches stand and `nextCursor` is kept, so
     /// the end of the list says it is incomplete instead of reading as "no older matches".
     private(set) var loadMoreError: String?
@@ -478,7 +477,6 @@ final class SidebarGlobalSearchViewModel {
         else { return }
         let request = currentRequest
         let sessionID = searchSessionID
-        isLoadingMore = true
         loadMoreTask = Task { [weak self] in
             do {
                 let page = try await searchRunner(request, cursor) {
@@ -499,7 +497,6 @@ final class SidebarGlobalSearchViewModel {
                 }
                 self.nextCursor = page.nextCursor
                 self.loadMoreFailureCount = 0
-                self.isLoadingMore = false
                 self.loadMoreTask = nil
             } catch is CancellationError {
                 return
@@ -512,7 +509,6 @@ final class SidebarGlobalSearchViewModel {
                 // holds the cursor row) is offered a fresh search instead (`offersSearchAgain`).
                 self.loadMoreError = UserFacingError.message(for: error)
                 self.loadMoreFailureCount += 1
-                self.isLoadingMore = false
                 self.loadMoreTask = nil
             }
         }
@@ -589,7 +585,6 @@ final class SidebarGlobalSearchViewModel {
     private func cancelLoadMore() {
         loadMoreTask?.cancel()
         loadMoreTask = nil
-        isLoadingMore = false
         nextCursor = nil
         loadMoreError = nil
         loadMoreFailureCount = 0

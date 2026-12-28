@@ -1847,7 +1847,7 @@ struct ChatListTests: WorkspaceTestSupport {
 
         #expect(
             await waitFor {
-                !state.isSearchingSidebarMessages && !state.sidebarMessageSearchResultsByGroupId.isEmpty
+                !state.sidebarMessageSearchResultsByGroupId.isEmpty
             })
         #expect(state.sidebarMessageSearchResult(for: target)?.snippet.match == query)
         #expect(state.sidebarMessageSearchResult(for: target)?.messageId == visibleId)

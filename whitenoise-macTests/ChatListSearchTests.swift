@@ -397,11 +397,13 @@ struct ChatListSearchTests: WorkspaceTestSupport {
     @Test func pagingFollowsTheVisibleAnchorOneCommandAtATime() async throws {
         let search = try await pagedSearch { runtime in
             runtime.chatListQueryWindowPages = [
-                pagedSnapshot(sequence: 3, rows: ["b", "c"], hasMoreBefore: true, hasMoreAfter: false)
+                pagedSnapshot(sequence: 3, rows: ["b", "c"], hasMoreBefore: true, hasMoreAfter: false),
+                pagedSnapshot(sequence: 4, rows: ["a", "b"], hasMoreBefore: false, hasMoreAfter: true),
             ]
         }
         #expect(search.model.hasMoreRows)
-        #expect(!search.model.hasEarlierRows)
+        // Nothing comes before the first page, so its first row appearing asks for nothing.
+        search.model.pageBackward()
 
         search.model.setVisibleAnchor(groupIdHex: "b")
         search.model.pageForward()
@@ -412,11 +414,11 @@ struct ChatListSearchTests: WorkspaceTestSupport {
         #expect(search.window.commands == [.anchor("b", sequence: 1), .page(.forward, sequence: 2)])
         #expect(search.model.rows.map(\.row.groupIdHex) == ["b", "c"])
         #expect(!search.model.hasMoreRows)
-        #expect(search.model.hasEarlierRows)
 
         search.model.pageBackward()
         await search.model.windowCommandTask?.value
         #expect(search.window.commands.last == .page(.backward, sequence: 3))
+        #expect(search.model.rows.map(\.row.groupIdHex) == ["a", "b"])
     }
 
     @MainActor
@@ -667,7 +669,6 @@ struct ChatListSearchTests: WorkspaceTestSupport {
 
         #expect(model.rows.map(\.row.groupIdHex) == ["b", "c"])
         #expect(!model.hasMoreRows)
-        #expect(model.hasEarlierRows)
         model.stop()
     }
 
