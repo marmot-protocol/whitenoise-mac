@@ -64,6 +64,8 @@ struct whitenoise_macApp: App {
     static let mediaLibraryWindowID = "media-library"
 
     init() {
+        // Opt out before AppKit builds the menus. Each window also disallows manual tabbing.
+        NSWindow.allowsAutomaticWindowTabbing = false
         ThinOverlayScroller.installAppWide()
         let configuration = AppLaunchConfiguration.current
         let workspace = configuration.makeWorkspace()
