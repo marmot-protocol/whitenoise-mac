@@ -3767,6 +3767,42 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(state.transcript.paging.hasMoreAfter == false)
     }
 
+    /// Automatic translation works from what the transcript shows, so a window that was superseded or
+    /// belongs to a chat no longer open is not handed over.
+    @MainActor
+    @Test func conversationSnapshotPresenterHandsOverOnlyTheMessagesItShowed() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        var presented: [[String]] = []
+        let presenter = ConversationSnapshotPresenter(
+            account: try #require(state.activeAccount),
+            groupIdHex: "group",
+            runtime: runtime,
+            workspace: state,
+            loadAvatarAssets: { _ in },
+            avatarBytesByReference: { [:] },
+            blockedAccountIDs: { [] },
+            didPresent: { presented.append($0.map(\.id)) }
+        )
+        var snapshot = Self.conversationSnapshot(sequence: 1, title: "Group", hasMoreAfter: false)
+        snapshot.messages = [
+            Self.conversationMessage(
+                timelineMessage(
+                    id: "shown", groupIdHex: "group", sender: account.accountIdHex, plaintext: "Shown",
+                    recordedAt: 100))
+        ]
+
+        await presenter.install(snapshot)
+        #expect(presented == [["shown"]])
+        presenter.invalidate()
+        await presenter.install(snapshot)
+
+        #expect(presented == [["shown"]])
+    }
+
     @MainActor
     @Test func conversationProjectionCoordinatorInvalidatesPreviousPresenterAcrossXYXSwitch() async throws {
         let account = desktopAccount()

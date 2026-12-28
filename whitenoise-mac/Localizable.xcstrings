@@ -43906,6 +43906,72 @@
         }
       }
     },
+    "Couldn't save the setting. Try again.": {
+      "comment": "Automatic message translation (#1325): Settings → Preferences → Translation and Chat Info.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Einstellung konnte nicht gespeichert werden. Versuche es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo guardar el ajuste. Inténtalo de nuevo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Asetusta ei voitu tallentaa. Yritä uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’enregistrer le réglage. Réessayez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile salvare l’impostazione. Riprova."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível salvar o ajuste. Tente novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось сохранить настройку. Повторите попытку."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayar kaydedilemedi. Tekrar deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存设置。请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法儲存設定。請再試一次。"
+          }
+        }
+      }
+    },
     "Couldn't search GIFs": {
       "extractionState": "manual",
       "localizations": {
@@ -48823,6 +48889,138 @@
           "stringUnit": {
             "state": "translated",
             "value": "預設"
+          }
+        }
+      }
+    },
+    "Default (Off)": {
+      "comment": "Automatic message translation (#1325): Settings → Preferences → Translation and Chat Info.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard (Aus)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Predeterminado (desactivado)"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oletus (pois)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Par défaut (désactivé)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Predefinito (disattivo)"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Padrão (desativado)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "По умолчанию (выкл.)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Varsayılan (kapalı)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认（关闭）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預設（關閉）"
+          }
+        }
+      }
+    },
+    "Default (On)": {
+      "comment": "Automatic message translation (#1325): Settings → Preferences → Translation and Chat Info.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard (Ein)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Predeterminado (activado)"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oletus (päällä)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Par défaut (activé)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Predefinito (attivo)"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Padrão (ativado)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "По умолчанию (вкл.)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Varsayılan (açık)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认（开启）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預設（開啟）"
           }
         }
       }
@@ -155745,6 +155943,72 @@
         }
       }
     },
+    "Translate Automatically": {
+      "comment": "Automatic message translation (#1325): Settings → Preferences → Translation and Chat Info.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisch übersetzen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traducir automáticamente"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Käännä automaattisesti"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traduire automatiquement"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traduci automaticamente"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traduzir automaticamente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переводить автоматически"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otomatik çevir"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动翻译"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動翻譯"
+          }
+        }
+      }
+    },
     "Translate To": {
       "comment": "Message translation (#1325): Translate / Show Original and Settings → Preferences → Translation.",
       "extractionState": "manual",
@@ -155873,6 +156137,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "譯自%@"
+          }
+        }
+      }
+    },
+    "Translates received messages in the chats you open, using only languages already on this Mac. You can change this for each chat in Chat Info.": {
+      "comment": "Automatic message translation (#1325): Settings → Preferences → Translation and Chat Info.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Übersetzt empfangene Nachrichten in den Chats, die du öffnest, und verwendet nur Sprachen, die bereits auf diesem Mac sind. Du kannst dies für jeden Chat in der Chat-Info ändern."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traduce los mensajes recibidos en los chats que abres, solo con los idiomas que ya están en este Mac. Puedes cambiarlo para cada chat en Información del chat."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kääntää vastaanotetut viestit avaamissasi keskusteluissa käyttäen vain kieliä, jotka ovat jo tässä Macissa. Voit muuttaa tätä jokaiselle keskustelulle kohdassa Keskustelun tiedot."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traduit les messages reçus dans les chats que vous ouvrez, uniquement avec les langues déjà présentes sur ce Mac. Vous pouvez modifier ce réglage pour chaque chat dans Infos du chat."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traduce i messaggi ricevuti nelle chat che apri, usando solo le lingue già presenti su questo Mac. Puoi cambiarlo per ogni chat in Info chat."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traduz as mensagens recebidas nos bate-papos que você abre, usando apenas idiomas que já estão neste Mac. Você pode mudar isso para cada bate-papo em Informações do bate-papo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переводит полученные сообщения в чатах, которые вы открываете, используя только языки, уже загруженные на этот Mac. Это можно изменить для каждого чата в разделе «Информация о чате»."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Açtığınız sohbetlerde alınan mesajları yalnızca bu Mac’te zaten bulunan dilleri kullanarak çevirir. Bunu her sohbet için Sohbet bilgisi bölümünden değiştirebilirsiniz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻译你打开的聊天中收到的消息，仅使用此 Mac 上已有的语言。你可以在“聊天信息”中为每个聊天更改此设置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻譯你開啟的聊天中收到的訊息，僅使用此 Mac 上已有的語言。你可以在「聊天資訊」中為每個聊天更改此設定。"
           }
         }
       }
@@ -180430,68 +180760,68 @@
         }
       }
     },
-    "translate, translate to, Show Original, target language": {
+    "translate, translate to, translate automatically, Show Original, target language": {
       "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "übersetzen, übersetzen in, Original anzeigen, Zielsprache"
+            "value": "übersetzen, übersetzen in, Original anzeigen, Zielsprache, automatisch übersetzen"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "traducir, traducir a, mostrar original, idioma de destino"
+            "value": "traducir, traducir a, mostrar original, idioma de destino, traducir automáticamente"
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "käännä, kääntäminen, näytä alkuperäinen, kohdekieli"
+            "value": "käännä, kääntäminen, näytä alkuperäinen, kohdekieli, käännä automaattisesti"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "traduire, traduire en, afficher l’original, langue cible"
+            "value": "traduire, traduire en, afficher l’original, langue cible, traduire automatiquement"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "tradurre, traduci in, mostra originale, lingua di destinazione"
+            "value": "tradurre, traduci in, mostra originale, lingua di destinazione, traduci automaticamente"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "traduzir, traduzir para, mostrar original, idioma de destino"
+            "value": "traduzir, traduzir para, mostrar original, idioma de destino, traduzir automaticamente"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "перевести, переводить на, показать оригинал, язык перевода"
+            "value": "перевести, переводить на, показать оригинал, язык перевода, переводить автоматически"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "çevir, çeviri dili, orijinali göster, hedef dil"
+            "value": "çevir, çeviri dili, orijinali göster, hedef dil, otomatik çevir"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "翻译为、显示原文、目标语言"
+            "value": "翻译为、显示原文、目标语言、自动翻译"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "翻譯為、顯示原文、目標語言"
+            "value": "翻譯為、顯示原文、目標語言、自動翻譯"
           }
         }
       }

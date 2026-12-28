@@ -40,6 +40,24 @@ nonisolated struct MessageTranslationRequest: Equatable, Sendable {
     /// The text itself cannot be compared with the window's record: mentions are named in one and
     /// npub tokens in the other.
     let sourceDigest: String
+
+    init(messageId: String, text: String, sourceDigest: String) {
+        self.messageId = messageId
+        self.text = text
+        self.sourceDigest = sourceDigest
+    }
+
+    /// The request for a received message with words in it. Nil for an own message, a deleted or
+    /// undelivered one, and one with no words to translate (no text, a GIF, a single emoji, only
+    /// links and mentions).
+    init?(_ message: MessageItem, now: Date = .now) {
+        guard message.presentation == .chat, message.canCopyText, !message.isOutgoing, !message.isDeleted,
+            !message.isUndeliveredSend(at: now), message.pollDeliveryIndicator != .failed,
+            let text = MessageTranslationText.translatable(message)
+        else { return nil }
+        self.init(
+            messageId: message.id, text: text, sourceDigest: MessageTranslationSource.digest(of: message.body))
+    }
 }
 
 nonisolated enum MessageTranslationFailure: Equatable, Sendable {
@@ -70,12 +88,17 @@ nonisolated enum MessageTranslationPhase: Equatable, Sendable {
     }
 }
 
-/// Manual Translate / Show Original for one open conversation. Owned by `ConversationViewModel`,
+/// Translate / Show Original for one open conversation, and automatic translation of its loaded
+/// received messages when the chat has it on. Owned by `ConversationViewModel`,
 /// so leaving the chat or switching accounts destroys it along with every entry and request.
 ///
 /// Translation runs through one `.translationTask` hosted on the conversation view
 /// (`MessageTranslationHost`), never on the reused transcript rows: its session must not outlive
-/// the view. The host's closure calls `drain(using:)`, which works through the queue in order.
+/// the view. The host's closure calls `drain(using:)`, which works through the manual requests in
+/// order and takes an automatic one only when none is waiting.
+///
+/// Automatic translation is quiet: a message shows its original, with Translate still in its menu,
+/// until its translation is ready, and one that cannot be translated just stays as it is.
 @MainActor
 @Observable
 final class MessageTranslationViewModel {
@@ -83,6 +106,9 @@ final class MessageTranslationViewModel {
         let key: MessageTranslationKey
         let request: MessageTranslationRequest
         var phase: MessageTranslationPhase
+        /// Made by automatic translation and not touched by the reader since, so turning it off
+        /// takes the translation away again.
+        var isAutomatic = false
     }
 
     private(set) var entries: [String: Entry] = [:]
@@ -91,24 +117,33 @@ final class MessageTranslationViewModel {
     private(set) var configuration: TranslationSession.Configuration?
     private(set) var target: Locale.Language
 
-    /// Message ids waiting to be translated, oldest first. Kept as requests rather than reading the
-    /// menu state, so a lower-priority automatic queue can join it later.
+    /// Message ids the reader asked to translate, oldest first.
     @ObservationIgnored private var queue: [String] = []
+    /// The messages automatic translation has left to look at. Drained only while `queue` is empty.
+    @ObservationIgnored private var automatic = AutomaticTranslationQueue()
     /// The target of each drain running inside a host closure. A drain for the old target can
     /// still be finishing its last call when the session for a new one starts.
     @ObservationIgnored private var drainTargets: [UUID: String] = [:]
     @ObservationIgnored private let source: @MainActor (_ messageId: String) -> MessageTranslationSource?
     @ObservationIgnored private let availability: @MainActor () -> Bool
+    @ObservationIgnored private let automaticMode: @MainActor () -> Bool
+    @ObservationIgnored private let visibleMessageIds: @MainActor () -> Set<String>
 
     /// `source` reads a message's current revision from the conversation's window (nil when the
-    /// window no longer holds it); `isAvailable` is the account's cached regional availability.
+    /// window no longer holds it); `isAvailable` is the account's cached regional availability;
+    /// `isAutomatic` is whether this chat translates without being asked, and `visibleMessageIds`
+    /// what is on screen, which it translates first.
     init(
         target: Locale.Language,
         isAvailable: @escaping @MainActor () -> Bool = { true },
+        isAutomatic: @escaping @MainActor () -> Bool = { false },
+        visibleMessageIds: @escaping @MainActor () -> Set<String> = { [] },
         source: @escaping @MainActor (_ messageId: String) -> MessageTranslationSource?
     ) {
         self.target = target
         self.availability = isAvailable
+        self.automaticMode = isAutomatic
+        self.visibleMessageIds = visibleMessageIds
         self.source = source
     }
 
@@ -145,8 +180,8 @@ final class MessageTranslationViewModel {
             switch existing.phase {
             case .queued, .translating, .translated:
                 return
-            case .showingOriginal(let text, let sourceLanguage):
-                entries[request.messageId]?.phase = .translated(text: text, sourceLanguage: sourceLanguage)
+            case .showingOriginal:
+                showTranslation(messageId: request.messageId)
                 return
             case .failed:
                 break
@@ -168,12 +203,14 @@ final class MessageTranslationViewModel {
     func showOriginal(messageId: String) {
         guard case .translated(let text, let sourceLanguage) = entries[messageId]?.phase else { return }
         entries[messageId]?.phase = .showingOriginal(text: text, sourceLanguage: sourceLanguage)
+        entries[messageId]?.isAutomatic = false
     }
 
     /// Back to the translation already made: no new call.
     func showTranslation(messageId: String) {
         guard case .showingOriginal(let text, let sourceLanguage) = entries[messageId]?.phase else { return }
         entries[messageId]?.phase = .translated(text: text, sourceLanguage: sourceLanguage)
+        entries[messageId]?.isAutomatic = false
     }
 
     /// Forgets a message's translation or failure (dismissing a failure note).
@@ -189,9 +226,11 @@ final class MessageTranslationViewModel {
         target = newTarget
         entries.removeAll()
         queue.removeAll()
+        automatic.reset()
         if configuration != nil {
             configuration = TranslationSession.Configuration(target: newTarget)
         }
+        refreshAutomatic()
     }
 
     /// Drops entries the window says are stale: the message was deleted, or edited since it was
@@ -212,7 +251,49 @@ final class MessageTranslationViewModel {
     func stop() {
         entries.removeAll()
         queue.removeAll()
+        automatic = AutomaticTranslationQueue()
         configuration = nil
+    }
+
+    // MARK: Automatic translation
+
+    /// The transcript shows these messages, oldest first. Kept while automatic translation is off
+    /// too, so turning it on starts with what is already loaded.
+    func messagesDidLoad(_ messages: [MessageItem]) {
+        automatic.load(messages)
+        // An automatic translation goes with its message when that leaves the window, so a long
+        // read back through the history does not pile them up. It is made again on the way back.
+        for (messageId, entry) in entries where entry.isAutomatic && !automatic.isLoaded(messageId) {
+            entries[messageId] = nil
+        }
+        refreshAutomatic()
+    }
+
+    /// The account's setting or this chat's own choice changed. Turning it off puts the originals
+    /// back, except where the reader chose what to show.
+    func automaticModeDidChange() {
+        if !automaticMode() {
+            automatic.reset()
+            for (messageId, entry) in entries where entry.isAutomatic {
+                entries[messageId] = nil
+            }
+        }
+        refreshAutomatic()
+    }
+
+    /// Looks again at the messages passed over because their language was not on this Mac.
+    func retryMissingLanguages() {
+        guard automatic.forgetMissingLanguages() else { return }
+        refreshAutomatic()
+    }
+
+    private func refreshAutomatic() {
+        guard automaticMode(), isAvailable else {
+            automatic.clearPending()
+            return
+        }
+        automatic.refresh()
+        if automatic.hasPending { wakeHost() }
     }
 
     /// Restarts the host's closure when it is idle, so the queue gets drained.
@@ -227,7 +308,8 @@ final class MessageTranslationViewModel {
 
     // MARK: Draining
 
-    /// Works through the queue with `translator`, oldest request first. Called from inside the
+    /// Works through the queue with `translator`, oldest request first, then the automatic work,
+    /// looking for a new manual request before each automatic translation. Called from inside the
     /// host's `.translationTask` closure; returns when the queue is empty, the task is cancelled
     /// (the chat closing) or the model's target is no longer the session's. A translation cut off
     /// by cancellation goes back to the front of the queue for the next session.
@@ -241,7 +323,14 @@ final class MessageTranslationViewModel {
         let token = UUID()
         drainTargets[token] = sessionIdentifier
         defer { drainTargets[token] = nil }
-        while !Task.isCancelled, targetIdentifier == sessionIdentifier, !queue.isEmpty {
+        while !Task.isCancelled, targetIdentifier == sessionIdentifier {
+            guard !queue.isEmpty else {
+                guard automaticMode(), let message = automatic.takeNext(preferring: visibleMessageIds()) else { return }
+                await translateAutomatically(message, into: sessionTarget, using: translator)
+                // Passing over a message may not suspend; a long run of them must not hold up the app.
+                await Task.yield()
+                continue
+            }
             let messageId = queue.removeFirst()
             guard let entry = entries[messageId], entry.phase == .queued, entry.key.target == sessionIdentifier
             else { continue }
@@ -256,6 +345,48 @@ final class MessageTranslationViewModel {
                 return
             }
             entries[messageId]?.phase = outcome
+            // It may have downloaded the language other messages were waiting for.
+            if case .translated = outcome { retryMissingLanguages() }
+        }
+    }
+
+    /// Translates one message nobody asked about, and shows the result only if the message, the
+    /// target and the chat's choice are all still what they were when it started.
+    private func translateAutomatically(
+        _ message: MessageItem,
+        into target: Locale.Language,
+        using translator: some MessageTranslating
+    ) async {
+        // A translation is drawn whole, so a message collapsed behind Read More is left to the reader.
+        guard let request = MessageTranslationRequest(message), MessageBodyCollapse.excerpt(for: message) == nil,
+            let current = source(message.id), !current.isDeleted, current.digest == request.sourceDigest
+        else { return }
+        let key = MessageTranslationKey(
+            messageId: message.id, sourceDigest: request.sourceDigest, target: target.minimalIdentifier)
+        guard entries[message.id]?.key != key else { return }
+        automatic.begin(key)
+        let outcome = await AutomaticTranslationOutcome.of(request.text, into: target, using: translator)
+        // Reset meanwhile: the chat closed, the target changed or automatic translation went off.
+        guard automatic.finish(key) else { return }
+        switch outcome {
+        case .cancelled:
+            automatic.putBack(message)
+        case .languageMissing:
+            automatic.markLanguageMissing(message)
+        case .leftAsIs:
+            break
+        case .translated(let text, let sourceLanguage):
+            guard let current = source(message.id), !current.isDeleted, current.digest == key.sourceDigest
+            else { return }
+            let phase = MessageTranslationPhase.translated(text: text, sourceLanguage: sourceLanguage)
+            guard let existing = entries[message.id] else {
+                entries[message.id] = Entry(key: key, request: request, phase: phase, isAutomatic: true)
+                return
+            }
+            // The reader asked for this one while it was on its way: it answers that request.
+            guard existing.key == key, existing.phase == .queued else { return }
+            entries[message.id]?.phase = phase
+            queue.removeAll { $0 == message.id }
         }
     }
 
