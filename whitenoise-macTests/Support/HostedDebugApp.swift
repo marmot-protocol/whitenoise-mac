@@ -8,13 +8,14 @@ import Testing
 
 @testable import whitenoise_mac
 
-/// A debug app's windows, offscreen.
+/// A debug app's windows, offscreen unless the opt-in capture suite needs real glass.
 @MainActor
 final class HostedDebugApp {
     static let cardSize = NSSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
 
     let app: DebugApp
     let main: NSWindow
+    private let visibleForCapture: Bool
     private(set) var settings: NSWindow?
     private(set) var mediaLibrary: NSWindow?
     private(set) var settingsHasAppeared = false
@@ -22,9 +23,10 @@ final class HostedDebugApp {
     private var lastFrame = NSRect.null
     private var steadyLooks = 0
 
-    init(_ app: DebugApp, size: NSSize = NSSize(width: 1_180, height: 780)) {
+    init(_ app: DebugApp, size: NSSize = NSSize(width: 1_180, height: 780), visibleForCapture: Bool = false) {
         self.app = app
-        main = Self.makeWindow(size: size)
+        self.visibleForCapture = visibleForCapture
+        main = Self.makeWindow(size: size, visibleForCapture: visibleForCapture)
         app.window = main
         show(DebugAppContent(app: app), in: main) { [weak self] in self?.hasAppeared = true }
     }
@@ -45,7 +47,7 @@ final class HostedDebugApp {
 
     private func showSettings() {
         guard settings == nil else { return }
-        let window = Self.makeWindow(size: MessagesLayout.settingsWindowSize)
+        let window = Self.makeWindow(size: MessagesLayout.settingsWindowSize, visibleForCapture: visibleForCapture)
         settings = window
         app.settingsWindow = window
         show(DebugSettingsContent(app: app), in: window) { [weak self] in self?.settingsHasAppeared = true }
@@ -60,7 +62,7 @@ final class HostedDebugApp {
 
     private func showMediaLibrary() {
         guard mediaLibrary == nil else { return }
-        let window = Self.makeWindow(size: NSSize(width: 720, height: 560))
+        let window = Self.makeWindow(size: NSSize(width: 720, height: 560), visibleForCapture: visibleForCapture)
         mediaLibrary = window
         app.mediaLibraryWindow = window
         show(
@@ -93,12 +95,12 @@ final class HostedDebugApp {
         return predicate()
     }
 
-    private static func makeWindow(size: NSSize) -> NSWindow {
+    private static func makeWindow(size: NSSize, visibleForCapture: Bool) -> NSWindow {
+        let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+        guard visibleForCapture else { return OffscreenTestWindow(size: size, styleMask: style) }
         let window = NSWindow(
-            contentRect: NSRect(origin: NSPoint(x: -10_000, y: -10_000), size: size),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            contentRect: NSRect(origin: .zero, size: size), styleMask: style, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        // See `HostedViewWindow`: an animated offscreen window never finishes.
         window.animationBehavior = .none
         return window
     }

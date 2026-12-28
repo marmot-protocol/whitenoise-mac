@@ -23,7 +23,7 @@ struct DebugScreensCaptureTests {
                 let screen = try #require(sections.flatMap(\.screens).first { $0.name == name })
                 let app = DebugApp(screen.scenario)
                 await app.open()
-                let host = HostedDebugApp(app)
+                let host = HostedDebugApp(app, visibleForCapture: true)
                 defer { host.close() }
                 host.main.center()
                 try #require(await host.settle { host.hasSettled })
