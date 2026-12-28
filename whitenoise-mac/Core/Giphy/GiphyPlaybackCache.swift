@@ -32,7 +32,12 @@ final class GiphyPlaybackCache {
         }
     }
 
-    private let entries = NSCache<NSURL, Entry>()
+    private let totalCostLimit: Int
+    private lazy var entries: NSCache<NSURL, Entry> = {
+        let cache = NSCache<NSURL, Entry>()
+        cache.totalCostLimit = totalCostLimit
+        return cache
+    }()
     private let unsupportedURLLimit: Int
     private var unsupportedURLs: [URL] = []
     private var unsupportedURLSet: Set<URL> = []
@@ -53,8 +58,8 @@ final class GiphyPlaybackCache {
         totalCostLimit: Int = 48 * 1_024 * 1_024,
         unsupportedURLLimit: Int = GiphyPlaybackCache.defaultUnsupportedURLLimit
     ) {
+        self.totalCostLimit = totalCostLimit
         self.unsupportedURLLimit = max(0, unsupportedURLLimit)
-        entries.totalCostLimit = totalCostLimit
     }
 
     func playback(for url: URL) -> GiphyRemoteMediaLoader.PreparedPlayback? {
