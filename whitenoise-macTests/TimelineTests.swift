@@ -3610,7 +3610,8 @@ struct TimelineTests: WorkspaceTestSupport {
         let chatListSubscriptionCount = runtime.chatListSubscriptionCount
 
         await state.react(to: message, emoji: "👍")
-        await state.deleteForEveryone(message)
+        let target = try #require(state.messageDeletionTarget(for: message))
+        await state.deleteForEveryone(target)
 
         #expect(runtime.chatListSubscriptionCount == chatListSubscriptionCount)
     }
@@ -4104,7 +4105,8 @@ struct TimelineTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         await state.react(to: message, emoji: "👍")
-        await state.deleteForEveryone(message)
+        let target = try #require(state.messageDeletionTarget(for: message))
+        await state.deleteForEveryone(target)
 
         #expect(
             runtime.reactedMessage
@@ -7204,13 +7206,14 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.bootstrap()
 
         runtime.messageActionGateEnabled = true
-        async let firstDelete = state.deleteForEveryone(message)
+        let target = try #require(state.messageDeletionTarget(for: message))
+        async let firstDelete = state.deleteForEveryone(target)
         while !runtime.didReachMessageActionGate {
             await Task.yield()
         }
 
         // Overlapping repeated delete of the same message is dropped by the per-target guard.
-        await state.deleteForEveryone(message)
+        await state.deleteForEveryone(target)
         #expect(runtime.deleteMessageCallCount == 1)
 
         runtime.releaseMessageActionGate()
@@ -7255,7 +7258,8 @@ struct TimelineTests: WorkspaceTestSupport {
         )
 
         await state.bootstrap()
-        await state.deleteForEveryone(message)
+        let target = try #require(state.messageDeletionTarget(for: message))
+        await state.deleteForEveryone(target)
 
         #expect(runtime.deletedMessage == nil)
     }
@@ -7321,7 +7325,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(capability.canDeleteForMe)
         #expect(!capability.canDeleteForEveryone)
 
-        state.deleteForMe(message)
+        state.deleteForMe([try #require(state.messageDeletionTarget(for: message))])
 
         // Publishes nothing, records the hide, and filters it from a full window replace so it
         // stays gone across reprojection and restart.
@@ -9954,7 +9958,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         state.startReply(to: replyTarget)
         #expect(state.replyDraftContext?.targetMessageId == replyTarget.id)
-        state.deleteForMe(replyTarget)
+        state.deleteForMe([try #require(state.messageDeletionTarget(for: replyTarget))])
         #expect(state.replyDraftContext == nil)
 
         state.draftText = "Unfinished note"
@@ -9962,7 +9966,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.editingMessageContext?.targetMessageId == editableMessage.id)
         #expect(state.draftText == "Original text")
 
-        state.deleteForMe(editableMessage)
+        state.deleteForMe([try #require(state.messageDeletionTarget(for: editableMessage))])
         #expect(state.editingMessageContext == nil)
         #expect(state.draftText == "Unfinished note")
     }
@@ -9992,7 +9996,7 @@ struct TimelineTests: WorkspaceTestSupport {
         // A preserved reply to a message outside the deleted set is restored.
         state.startReply(to: keptReplyTarget)
         state.startEditingMessage(secondEdit)
-        state.deleteForMe(secondEdit)
+        state.deleteForMe([try #require(state.messageDeletionTarget(for: secondEdit))])
         #expect(state.editingMessageContext == nil)
         #expect(state.replyDraftContext?.targetMessageId == keptReplyTarget.id)
     }

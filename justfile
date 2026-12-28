@@ -36,6 +36,15 @@ DESTINATION := "platform=macOS"
 # unsigned as before. Release builds and CI never use this.
 LOCAL_SIGNING := `team=""; if [ -z "${WN_UNSIGNED:-}" ] && security find-identity -v -p codesigning 2>/dev/null | grep -q '"Apple Development'; then team="$(security find-certificate -c "Apple Development" -p 2>/dev/null | openssl x509 -noout -subject 2>/dev/null | sed -n 's/.*OU *= *\([A-Z0-9]*\).*/\1/p')"; fi; if [ -n "$team" ]; then echo "DEVELOPMENT_TEAM=$team CODE_SIGN_IDENTITY=\"Apple Development\" CODE_SIGN_STYLE=Manual PROVISIONING_PROFILE_SPECIFIER= CODE_SIGN_ENTITLEMENTS= CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO ENABLE_APP_SANDBOX=NO ENABLE_HARDENED_RUNTIME=NO ENABLE_USER_SELECTED_FILES= ENABLE_FILE_ACCESS_DOWNLOADS_FOLDER="; else echo "CODE_SIGNING_ALLOWED=NO"; fi`
 
+# Shared local build caches so Xcode CAS caching (`COMPILATION_CACHE_ENABLE_CACHING=YES` with
+# `SWIFT_ENABLE_PREFIX_MAPPING=YES` for cross-worktree hits), skipped CLI index-store writes
+# (`COMPILER_INDEX_STORE_ENABLE=NO`), and a single SwiftPM `SourcePackages` directory survive
+# branch switches, flag changes, and fresh git worktrees without re-cloning Sparkle, re-extracting
+# the 234 MB MarmotKit binary artifact, or cold-recompiling every Swift file.
+# Disabled automatically on CI; opt out locally with WN_COMPILATION_CACHE=0, WN_INDEX_STORE=1, or
+# WN_SOURCE_PACKAGES_DIR="".
+BUILD_CACHE_ARGS := `args=""; if [ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ]; then if [ "${WN_INDEX_STORE:-0}" != "1" ]; then args="$args COMPILER_INDEX_STORE_ENABLE=NO"; fi; if [ "${WN_COMPILATION_CACHE:-1}" != "0" ]; then cas_dir="${WN_COMPILATION_CACHE_DIR-$HOME/Library/Caches/whitenoise-mac/CompilationCache}"; mkdir -p "$cas_dir" 2>/dev/null || true; args="$args COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH=\"$cas_dir\" COMPILATION_CACHE_KEEP_CAS_DIRECTORY=YES COMPILATION_CACHE_LIMIT_SIZE=${WN_COMPILATION_CACHE_LIMIT:-8000000000} SWIFT_ENABLE_COMPILE_CACHE=YES CLANG_ENABLE_COMPILE_CACHE=YES SWIFT_ENABLE_EXPLICIT_MODULES=YES CLANG_ENABLE_EXPLICIT_MODULES=YES SWIFT_ENABLE_PREFIX_MAPPING=YES SWIFT_ENABLE_PROJECT_PREFIX_MAPPING=YES CLANG_ENABLE_PREFIX_MAPPING=YES CLANG_ENABLE_PROJECT_PREFIX_MAPPING=YES"; fi; spm_dir="${WN_SOURCE_PACKAGES_DIR-$HOME/Library/Caches/whitenoise-mac/SourcePackages}"; if [ -n "$spm_dir" ]; then mkdir -p "$spm_dir" 2>/dev/null || true; args="$args -clonedSourcePackagesDirPath \"$spm_dir\""; fi; fi; echo "$args"`
+
 # Source roots checked by swift-format (matches the "Swift format lint" CI step).
 SWIFT_PATHS := "whitenoise-mac whitenoise-macTests whitenoise-macUITests"
 
@@ -50,8 +59,55 @@ precommit: checks test build-release
     @echo ""
     @echo "✅ precommit passed — ready for PR / merge."
 
-# CI job: Static checks — the checks that need no compile of their own
-checks: lint locales sanity channel-check
+# CI job: Static checks — the checks that need no compile of their own (run in parallel)
+checks:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    just lint >"$tmp/lint.log" 2>&1 & p_lint=$!
+    just locales >"$tmp/locales.log" 2>&1 & p_locales=$!
+    just sanity >"$tmp/sanity.log" 2>&1 & p_sanity=$!
+    just channel-check >"$tmp/channel.log" 2>&1 & p_channel=$!
+    rc=0
+    for item in "lint:$p_lint" "locales:$p_locales" "sanity:$p_sanity" "channel-check:$p_channel"; do
+        name="${item%%:*}"
+        pid="${item##*:}"
+        log="$tmp/${name%-check}.log"
+        if wait "$pid"; then
+            cat "$log"
+        else
+            echo "=== $name FAILED ===" >&2
+            cat "$log" >&2
+            rc=1
+        fi
+    done
+    exit "$rc"
+
+# Fast iteration checks: lint only changed Swift files plus locales, sanity, and channel-check in parallel
+checks-fast BASE="origin/develop":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    just lint-changed "{{BASE}}" >"$tmp/lint.log" 2>&1 & p_lint=$!
+    just locales >"$tmp/locales.log" 2>&1 & p_locales=$!
+    just sanity >"$tmp/sanity.log" 2>&1 & p_sanity=$!
+    just channel-check >"$tmp/channel.log" 2>&1 & p_channel=$!
+    rc=0
+    for item in "lint-changed:$p_lint" "locales:$p_locales" "sanity:$p_sanity" "channel-check:$p_channel"; do
+        name="${item%%:*}"
+        pid="${item##*:}"
+        log="$tmp/${name%%-*}.log"
+        if wait "$pid"; then
+            cat "$log"
+        else
+            echo "=== $name FAILED ===" >&2
+            cat "$log" >&2
+            rc=1
+        fi
+    done
+    exit "$rc"
 
 # CI step: Swift format lint (strict — warnings fail the build)
 lint:
@@ -61,6 +117,37 @@ lint:
         --parallel \
         --strict \
         {{SWIFT_PATHS}}
+
+# Fast iteration lint: check only Swift files changed vs BASE (or all files if .swift-format changed)
+lint-changed BASE="origin/develop":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    base_ref="{{BASE}}"
+    if ! git rev-parse --verify --quiet "$base_ref" >/dev/null; then
+        base_ref="HEAD"
+    fi
+    if git diff --name-only "$base_ref" -- .swift-format | grep -q . \
+        || git diff --name-only -- .swift-format | grep -q .; then
+        exec just lint
+    fi
+    files=()
+    while IFS= read -r f; do
+        [[ -n "$f" && -f "$f" ]] && files+=("$f")
+    done < <(
+        {
+            git diff --name-only --diff-filter=ACMRT "$base_ref" -- {{SWIFT_PATHS}}
+            git ls-files --others --exclude-standard -- {{SWIFT_PATHS}}
+        } | grep '\.swift$' | sort -u
+    )
+    if [[ ${#files[@]} -eq 0 ]]; then
+        echo "No changed Swift files to lint."
+        exit 0
+    fi
+    xcrun swift-format lint \
+        --configuration .swift-format \
+        --parallel \
+        --strict \
+        "${files[@]}"
 
 # Rewrite sources in place to satisfy `just lint`
 autofix:
@@ -80,6 +167,17 @@ locales *ARGS:
 # CI step: macOS project sanity checks
 sanity:
     scripts/ci/macos-sanity-checks.sh
+
+# Build the Debug app and unit-test bundle once (use before `just test-retest` or `just test-fast`)
+build-tests:
+    xcodebuild build-for-testing \
+        -project "{{PROJECT}}" \
+        -scheme "{{SCHEME}}" \
+        -testPlan PR \
+        -destination "{{DESTINATION}}" \
+        -enableCodeCoverage NO \
+        {{BUILD_CACHE_ARGS}} \
+        {{LOCAL_SIGNING}}
 
 # Fails loudly if all filters together match 0 tests (functions need trailing '()').
 # Example: just test-only TimelineTests TranscriptTableViewTests
@@ -104,6 +202,8 @@ test-only +TARGETS:
         -scheme "{{SCHEME}}" \
         -testPlan PR \
         -destination "{{DESTINATION}}" \
+        -enableCodeCoverage NO \
+        {{BUILD_CACHE_ARGS}} \
         {{LOCAL_SIGNING}} \
         "${args[@]}" 2>&1 | tee "$log"
     if ! grep -Eq 'Executed [1-9][0-9]* tests?|Test run with [1-9][0-9]* tests?' "$log"; then
@@ -111,7 +211,44 @@ test-only +TARGETS:
         exit 1
     fi
 
-# CI step: Unit tests (PR test plan, full suite)
+# Re-run targeted unit tests without rebuilding (~4s vs ~35s for `just test-only`).
+# Run `just build-tests` once after editing Swift code, then call `just test-retest` across suites.
+[positional-arguments]
+test-retest +TARGETS:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    args=()
+    for target in "$@"; do
+        if [[ "$target" == whitenoise-macTests/* ]]; then
+            args+=("-only-testing:$target")
+        else
+            args+=("-only-testing:whitenoise-macTests/$target")
+        fi
+    done
+    log="$(mktemp)"
+    trap 'rm -f "$log"' EXIT
+    xcodebuild test-without-building \
+        -project "{{PROJECT}}" \
+        -scheme "{{SCHEME}}" \
+        -testPlan PR \
+        -destination "{{DESTINATION}}" \
+        -enableCodeCoverage NO \
+        {{BUILD_CACHE_ARGS}} \
+        {{LOCAL_SIGNING}} \
+        "${args[@]}" 2>&1 | tee "$log"
+    if ! grep -Eq 'Executed [1-9][0-9]* tests?|Test run with [1-9][0-9]* tests?' "$log"; then
+        echo "error: filter matched 0 tests — check suite/function names (functions need trailing '()')." >&2
+        exit 1
+    fi
+
+# Direct Swift Testing runner (~1s per suite, works even in headless SSH sessions without
+# testmanagerd). Pass `--build` to rebuild first; uses Swift Testing `--filter` regexes.
+# Note: HostedViewWindow / AppKit UI suites still require a graphical session (`just test-retest`).
+[positional-arguments]
+test-fast +ARGS:
+    scripts/test-fast.sh "$@"
+
+# CI step: Unit tests (PR test plan, full suite; matches CI's -enableCodeCoverage NO)
 test:
     rm -rf TestResults.xcresult
     xcodebuild test \
@@ -120,10 +257,24 @@ test:
         -testPlan PR \
         -destination "{{DESTINATION}}" \
         -resultBundlePath TestResults.xcresult \
-        -enableCodeCoverage YES \
+        -enableCodeCoverage NO \
+        {{BUILD_CACHE_ARGS}} \
         {{LOCAL_SIGNING}}
 
-# CI step: Release build smoke (arm64)
+# Optional local diagnostic: run full unit tests with coverage instrumentation for `just coverage`
+test-coverage:
+    rm -rf TestResults.xcresult
+    xcodebuild test \
+        -project "{{PROJECT}}" \
+        -scheme "{{SCHEME}}" \
+        -testPlan PR \
+        -destination "{{DESTINATION}}" \
+        -resultBundlePath TestResults.xcresult \
+        -enableCodeCoverage YES \
+        {{BUILD_CACHE_ARGS}} \
+        {{LOCAL_SIGNING}}
+
+# CI step: Release build smoke (arm64; skips unused dSYM & coverage mapping)
 build-release:
     xcodebuild build \
         -project "{{PROJECT}}" \
@@ -132,6 +283,10 @@ build-release:
         -destination "{{DESTINATION}}" \
         ARCHS=arm64 \
         ONLY_ACTIVE_ARCH=NO \
+        DEBUG_INFORMATION_FORMAT=dwarf \
+        ENABLE_CODE_COVERAGE=NO \
+        CLANG_COVERAGE_MAPPING=NO \
+        {{BUILD_CACHE_ARGS}} \
         CODE_SIGNING_ALLOWED=NO
 
 # CI step: Direct DMG (Sparkle 2) Release build smoke (arm64, unsigned; daily and PRs into master)
@@ -143,10 +298,14 @@ build-direct:
         -destination "{{DESTINATION}}" \
         ARCHS=arm64 \
         ONLY_ACTIVE_ARCH=NO \
+        DEBUG_INFORMATION_FORMAT=dwarf \
+        ENABLE_CODE_COVERAGE=NO \
+        CLANG_COVERAGE_MAPPING=NO \
+        {{BUILD_CACHE_ARGS}} \
         CODE_SIGNING_ALLOWED=NO
 
 # Optional local diagnostic (not part of precommit or CI): reads the
-# TestResults.xcresult bundle `just test` leaves behind.
+# TestResults.xcresult bundle `just test-coverage` leaves behind.
 # Report line coverage of the app target
 coverage *ARGS:
     scripts/ci/coverage.sh {{ARGS}}
@@ -167,6 +326,9 @@ run *ARGS:
         -configuration Debug \
         -destination "{{DESTINATION}}" \
         -derivedDataPath build \
+        ENABLE_CODE_COVERAGE=NO \
+        CLANG_COVERAGE_MAPPING=NO \
+        {{BUILD_CACHE_ARGS}} \
         {{LOCAL_SIGNING}} \
         {{ARGS}}
     if pgrep -x "White Noise Dev" >/dev/null; then
@@ -210,6 +372,9 @@ run-staging *ARGS:
         -configuration Debug-Staging \
         -destination "{{DESTINATION}}" \
         -derivedDataPath build \
+        ENABLE_CODE_COVERAGE=NO \
+        CLANG_COVERAGE_MAPPING=NO \
+        {{BUILD_CACHE_ARGS}} \
         {{LOCAL_SIGNING}} \
         {{ARGS}}
     if pgrep -x "White Noise Staging" >/dev/null; then

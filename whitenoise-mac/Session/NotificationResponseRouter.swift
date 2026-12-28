@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 
 /// Where a click on one of the app's banners lands, whatever the shell is showing when it arrives.
@@ -138,7 +137,7 @@ final class NotificationResponseRouter {
         guard userInfo["groupIdHex"] != nil || isSecurityAlert else { return }
         if let appLock, appLock.isLocked {
             appLock.enqueueOrRouteNotificationResponse(userInfo) { _ in }
-            NSApplication.shared.activate(ignoringOtherApps: true)
+            workspace.appActivationHandler(true)
             return
         }
         switch workspace.phase {
@@ -171,13 +170,13 @@ final class NotificationResponseRouter {
             workspace.setBackgroundStatus(
                 L10n.string("This notification is for an account or chat that is no longer available.")
             )
-            NSApplication.shared.activate(ignoringOtherApps: true)
+            workspace.appActivationHandler(true)
             return
         }
         if workspace.activeAccountId != account.id {
             workspace.switchActiveAccount(account, finalSelection: nil)
         }
-        NSApplication.shared.activate(ignoringOtherApps: true)
+        workspace.appActivationHandler(true)
         WorkspaceAccountPresentation.focusMainWindow.post(from: workspace)
         onOpenSettingsPage(.devices)
     }

@@ -30,11 +30,13 @@ nonisolated enum GlobalMessageSearchEngine {
     private struct Hit {
         let record: TimelineMessageRecordFfi
         let chatTitle: String
+        let snippetSourceText: String
     }
 
-    /// The next page of matches for `query` across `scopes`, newest first, starting below `cursor`
-    /// (the newest matches when `nil`). One account-wide MDK query answers it; rows from chats
-    /// outside `scopes` are dropped here.
+    /// The next page of matches for `query` and `filters` across `scopes`, newest first, starting
+    /// below `cursor` (the newest matches when `nil`). MDK applies text, chat, sender, and date
+    /// filters before `limit`; rows from chats outside `scopes` or hidden/expired on the host are
+    /// dropped here.
     static func searchPage(
         client: any MarmotRuntime,
         accountRef: String,
@@ -44,14 +46,32 @@ nonisolated enum GlobalMessageSearchEngine {
         scopes: [GlobalMessageSearchScope],
         blockedSenders: Set<String> = [],
         query: String,
+        filters: MessageSearchFilters = .none,
+        calendar: Calendar = .autoupdatingCurrent,
         cursor: MessageSearchCursor? = nil,
         now: Date = Date(),
         checkCancellation: @escaping @Sendable () throws -> Void
     ) throws -> GlobalMessageSearchPage {
-        guard let needle = MessageSearchQuery.needle(from: query), !scopes.isEmpty else {
+        let needle = MessageSearchQuery.needle(from: query)
+        guard needle != nil || !filters.isEmpty, !scopes.isEmpty else {
             return GlobalMessageSearchPage()
         }
         let scopesById = Dictionary(scopes.map { ($0.groupId, $0) }, uniquingKeysWith: { first, _ in first })
+        let filterGroupId = filters.normalizedGroupIdHex
+        if let filterGroupId, scopesById[filterGroupId] == nil {
+            return GlobalMessageSearchPage()
+        }
+        let filterSender = filters.normalizedSenderAccountIdHex
+        if let filterSender,
+            filterSender != localAccountId.lowercased(),
+            blockedSenders.contains(filterSender)
+        {
+            return GlobalMessageSearchPage()
+        }
+        let dateBounds = filters.normalizedDateRange?.unixBounds(calendar: calendar)
+        if dateBounds?.isEmptyWindow == true {
+            return GlobalMessageSearchPage()
+        }
 
         var hits: [Hit] = []
         var seen = Set<String>()
@@ -62,10 +82,18 @@ nonisolated enum GlobalMessageSearchEngine {
             try checkCancellation()
             let page = try client.timelineMessages(
                 accountRef: accountRef,
-                query: MessageSearchQuery.ffiQuery(needle: needle, cursor: pageCursor)
+                query: MessageSearchQuery.ffiQuery(
+                    needle: needle,
+                    groupIdHex: filterGroupId,
+                    sender: filterSender,
+                    since: dateBounds?.since,
+                    until: dateBounds?.until,
+                    cursor: pageCursor
+                )
             )
 
             for record in page.messages.reversed() {
+                if let filterGroupId, record.groupIdHex != filterGroupId { continue }
                 guard let scope = scopesById[record.groupIdHex],
                     MessageSearchQuery.admits(
                         record,
@@ -73,9 +101,10 @@ nonisolated enum GlobalMessageSearchEngine {
                         blockedSenders: blockedSenders,
                         now: now
                     ),
+                    let snippetSource = snippetSourceText(for: record),
                     seen.insert("\(record.groupIdHex):\(record.messageIdHex)").inserted
                 else { continue }
-                hits.append(Hit(record: record, chatTitle: scope.title))
+                hits.append(Hit(record: record, chatTitle: scope.title, snippetSourceText: snippetSource))
             }
 
             guard page.hasMoreBefore, let oldest = page.messages.first else {
@@ -104,6 +133,59 @@ nonisolated enum GlobalMessageSearchEngine {
             ),
             nextCursor: nextCursor
         )
+    }
+
+    /// Re-verifies that a previously listed result still exists and remains admissible in MDK
+    /// before opening it, so deleted, invalidated, locally hidden, blocked, or retention-expired
+    /// messages do not reopen from a stale result row.
+    static func isResultAdmissible(
+        _ result: GlobalMessageSearchResult,
+        client: any MarmotRuntime,
+        accountRef: String,
+        scopes: [GlobalMessageSearchScope],
+        blockedSenders: Set<String> = [],
+        now: Date = Date(),
+        checkCancellation: @escaping @Sendable () throws -> Void
+    ) throws -> Bool {
+        try checkCancellation()
+        guard let scope = scopes.first(where: { $0.groupId == result.groupId }) else { return false }
+        let hiddenIds = scope.hiddenMessageIDs ?? []
+        if hiddenIds.contains(result.messageId) { return false }
+        if !result.senderId.isEmpty, blockedSenders.contains(result.senderId.lowercased()) { return false }
+        if MessageSearchQuery.isRetentionExpired(expiresAt: result.retentionExpiresAt, now: now) { return false }
+
+        let since = result.timelineAt
+        let until: UInt64? = result.timelineAt < UInt64.max ? result.timelineAt + 1 : nil
+        let sender = result.senderId.isEmpty ? nil : result.senderId
+        var cursor: MessageSearchCursor?
+
+        for _ in 0..<maxNativePagesPerLoad {
+            try checkCancellation()
+            let page = try client.timelineMessages(
+                accountRef: accountRef,
+                query: MessageSearchQuery.ffiQuery(
+                    needle: nil,
+                    groupIdHex: result.groupId,
+                    sender: sender,
+                    since: since,
+                    until: until,
+                    cursor: cursor
+                )
+            )
+            if let match = page.messages.first(where: { $0.messageIdHex == result.messageId }) {
+                return MessageSearchQuery.admits(
+                    match,
+                    hiddenMessageIds: hiddenIds,
+                    blockedSenders: blockedSenders,
+                    now: now
+                ) && snippetSourceText(for: match) != nil
+            }
+            guard page.hasMoreBefore, let oldest = page.messages.first else { break }
+            let advanced = MessageSearchCursor(record: oldest)
+            guard advanced != cursor else { break }
+            cursor = advanced
+        }
+        return false
     }
 
     /// The newest match in each chat of `scopes`, for the sidebar's chat rows. Each chat is one MDK
@@ -149,7 +231,8 @@ nonisolated enum GlobalMessageSearchEngine {
                         now: now
                     )
                 {
-                    newestHits.append(Hit(record: record, chatTitle: scope.title))
+                    guard let snippetSource = snippetSourceText(for: record) else { continue }
+                    newestHits.append(Hit(record: record, chatTitle: scope.title, snippetSourceText: snippetSource))
                     break searchScope
                 }
 
@@ -178,7 +261,7 @@ nonisolated enum GlobalMessageSearchEngine {
         localAccountId: String,
         localDisplayName: String,
         nicknames: ContactNicknames = .none,
-        needle: String,
+        needle: String?,
         checkCancellation: @escaping @Sendable () throws -> Void
     ) throws -> [GlobalMessageSearchResult] {
         try checkCancellation()
@@ -207,11 +290,43 @@ nonisolated enum GlobalMessageSearchEngine {
                 isOutgoing: record.sender == localAccountId,
                 timelineAt: record.timelineAt,
                 // MDK matched the needle as one literal string, so the snippet centers on all of it,
-                // found by the same rule rather than the looser token one.
-                snippet: GlobalMessageSearchText.snippet(from: record.plaintext, literal: needle),
-                senderId: record.sender
+                // found by the same rule rather than the looser token one. Filter-only searches
+                // have no text needle and render the message's bounded leading excerpt (or its
+                // media/sticker/GIF preview label when the plaintext is blank).
+                snippet: GlobalMessageSearchText.snippet(from: hit.snippetSourceText, literal: needle ?? ""),
+                senderId: record.sender,
+                retentionExpiresAt: record.retentionExpiresAt
             )
         }
+    }
+
+    /// Resolves non-empty display text for a search snippet: plaintext when present (with GIPHY
+    /// envelopes mapped to their preview label), falling back to sticker or media preview labels
+    /// for captionless attachments so filter-only searches never render empty bubbles. Returns
+    /// `nil` for blank non-media rows so they are excluded.
+    static func snippetSourceText(for record: TimelineMessageRecordFfi) -> String? {
+        let mediaAttachments = MessageMediaAttachment.attachments(
+            record.media,
+            messageIdHex: record.messageIdHex
+        )
+        if mediaAttachments.isEmpty,
+            let giphyLabel = RemoteGiphyMedia.envelopePreviewText(for: record.plaintext)
+        {
+            return giphyLabel
+        }
+        if !record.plaintext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return record.plaintext
+        }
+        if record.sticker != nil, mediaAttachments.isEmpty {
+            return L10n.string("Sticker")
+        }
+        if !mediaAttachments.isEmpty {
+            let preview = MessageMediaAttachment.previewText(for: mediaAttachments)
+            if !preview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return preview
+            }
+        }
+        return nil
     }
 
     /// Newest first in MDK's account-wide search order, `(timelineAt, messageId, groupId)`, group

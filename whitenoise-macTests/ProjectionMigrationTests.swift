@@ -757,17 +757,6 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(model.snapshot?.revision == 3)
     }
 
-    @Test func settingsDiagnosticsFlushUsesTheUnifiedExporter() async {
-        let runtime = FakeMarmotRuntime(accounts: [])
-        let settings = SettingsViewModel(account: AccountItem.samples[0], runtime: runtime)
-        let model = settings.diagnostics
-
-        await model.flush()
-
-        #expect(runtime.productAnalyticsFlushCount == 1)
-        #expect(model.status == runtime.usageStatus)
-    }
-
     @Test func relaySettingsOwnsItsAccountSnapshotAndPublishesBothRoles() async {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.installRelayLists(
@@ -3776,6 +3765,42 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(state.transcript.messages.map(\.id) == ["newer-msg"])
         #expect(state.transcript.paging.hasMoreBefore == true)
         #expect(state.transcript.paging.hasMoreAfter == false)
+    }
+
+    /// Automatic translation works from what the transcript shows, so a window that was superseded or
+    /// belongs to a chat no longer open is not handed over.
+    @MainActor
+    @Test func conversationSnapshotPresenterHandsOverOnlyTheMessagesItShowed() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        var presented: [[String]] = []
+        let presenter = ConversationSnapshotPresenter(
+            account: try #require(state.activeAccount),
+            groupIdHex: "group",
+            runtime: runtime,
+            workspace: state,
+            loadAvatarAssets: { _ in },
+            avatarBytesByReference: { [:] },
+            blockedAccountIDs: { [] },
+            didPresent: { presented.append($0.map(\.id)) }
+        )
+        var snapshot = Self.conversationSnapshot(sequence: 1, title: "Group", hasMoreAfter: false)
+        snapshot.messages = [
+            Self.conversationMessage(
+                timelineMessage(
+                    id: "shown", groupIdHex: "group", sender: account.accountIdHex, plaintext: "Shown",
+                    recordedAt: 100))
+        ]
+
+        await presenter.install(snapshot)
+        #expect(presented == [["shown"]])
+        presenter.invalidate()
+        await presenter.install(snapshot)
+
+        #expect(presented == [["shown"]])
     }
 
     @MainActor

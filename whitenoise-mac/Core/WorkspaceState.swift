@@ -196,7 +196,6 @@ final class WorkspaceState {
     var searchText = ""
     var sidebarMessageSearchResultsByGroupId: [String: GlobalMessageSearchResult] = [:]
     var sidebarMessageSearchResultQuery = ""
-    var isSearchingSidebarMessages = false
     @ObservationIgnored var sidebarMessageSearchTask: Task<Void, Never>?
     /// Whether the one-time data-sharing prompt is up over Chats. See `WorkspaceState+ImprovementsPrompt`.
     var isImprovementsPromptPresented = false
@@ -893,6 +892,8 @@ final class WorkspaceState {
         remoteSignerSignIn: RemoteSignerSignInModel? = nil,
         appActivityProvider: @escaping @MainActor () -> Bool = { NSApplication.shared.isActive },
         appActivationHandler: @escaping @MainActor (_ ignoringOtherApps: Bool) -> Void = {
+            // Simulated banner clicks and deep links must not take focus from the developer.
+            guard !AppLaunchConfiguration.current.isBackgroundTestHost else { return }
             NSApplication.shared.activate(ignoringOtherApps: $0)
         },
         conversationWindowVisibilityProvider: @escaping @MainActor () -> Bool = {
@@ -1053,21 +1054,6 @@ final class WorkspaceState {
     /// identity is still one this Mac holds rather than one that is gone.
     var signedInAccounts: [AccountItem] {
         accounts.filter { !$0.signedOut }
-    }
-
-    /// Whether there is another signed-in identity to switch *to*.
-    ///
-    /// Not `accounts.count > 1`: with one signed-in identity and one deactivated one, that offered
-    /// `Switch Account` and then opened a list holding only the account already active. Asked
-    /// against `activeAccountId` rather than `signedInAccounts.count`, so it stays right while a
-    /// mutation is mid-flight and the active identity is itself signed out or gone.
-    ///
-    /// Currently reached from no view — it gated the Settings switcher popover, which is gone, and
-    /// Settings' `Add Profile` row is unconditional. Kept because the question it answers is the
-    /// one any future switching control has to ask, and it is the wrong answer (`accounts.count > 1`)
-    /// that this name exists to keep out.
-    var hasOtherSignedInAccount: Bool {
-        signedInAccounts.contains { $0.id != activeAccountId }
     }
 
     var activeChats: [ChatItem] {

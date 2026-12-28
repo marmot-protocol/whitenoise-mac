@@ -230,6 +230,7 @@ private struct SettingsWindowRegistration: NSViewRepresentable {
             super.viewDidMoveToWindow()
             NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
             guard let window else { return }
+            window.tabbingMode = .disallowed
             SettingsWindowIdentity.window = window
             Self.applyFixedChrome(to: window)
             coordinator.register(window, sheetIsPresented: sheetIsPresented)

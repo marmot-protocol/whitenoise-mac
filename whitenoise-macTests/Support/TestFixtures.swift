@@ -294,16 +294,23 @@ final class FakeLocalNotificationCenter: LocalNotificationCenter {
         deliveredRequests.append(notification)
     }
 
-    func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async {
+    func removeNotifications(
+        forAccountIdHexes accountIdHexes: Set<String>, groupIdHexes: Set<String>?, includingIdentifiers: [String]
+    ) async {
         removedExplicitIdentifiers.append(contentsOf: includingIdentifiers)
         let matching = Set(
             MacLocalNotificationCenter.notificationIdentifiers(
                 matchingAccountIdHexes: accountIdHexes,
+                groupIdHexes: groupIdHexes,
                 in: deliveredRequests.map { ($0.identifier, $0.userInfo) },
                 includingIdentifiers: includingIdentifiers
             )
         )
         deliveredRequests.removeAll { matching.contains($0.identifier) }
+    }
+
+    func removeAllNotifications() {
+        deliveredRequests = []
     }
 
     func removeDeliveredNotifications(withIdentifiers identifiers: [String]) async {
@@ -372,7 +379,11 @@ final class GatedLocalNotificationCenter: LocalNotificationCenter {
 
     func post(_ notification: LocalNotificationRequest) async throws {}
 
-    func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async {}
+    func removeNotifications(
+        forAccountIdHexes accountIdHexes: Set<String>, groupIdHexes: Set<String>?, includingIdentifiers: [String]
+    ) async {}
+
+    func removeAllNotifications() {}
 
     func removeDeliveredNotifications(withIdentifiers identifiers: [String]) async {}
 
@@ -561,14 +572,35 @@ func notificationSettings(
 /// The system creates the protocol's objects, so the answers can only be shared by the whole
 /// process. Tests run in parallel: each one answers for a domain of its own.
 final class NIP05URLProtocolStub: URLProtocol {
-    private static let lock = NSLock()
-    private static var answers: [String: (body: Data, contentLength: Int?)] = [:]
+    private struct Answer {
+        let body: Data
+        let contentLength: Int?
+        let chunkSize: Int?
+        let redirectTo: URL?
+    }
 
-    static func resolver(answering domain: String, body: Data, contentLength: Int?) -> NIP05Resolver {
-        lock.withLock { answers[domain] = (body, contentLength) }
+    private static let lock = NSLock()
+    private static var answers: [String: Answer] = [:]
+
+    static func resolver(
+        answering domain: String,
+        body: Data,
+        contentLength: Int?,
+        chunkSize: Int? = nil,
+        redirectTo: URL? = nil,
+        delegate: URLSessionDelegate? = nil
+    ) -> NIP05Resolver {
+        lock.withLock {
+            answers[domain] = Answer(
+                body: body,
+                contentLength: contentLength,
+                chunkSize: chunkSize,
+                redirectTo: redirectTo
+            )
+        }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [NIP05URLProtocolStub.self]
-        return NIP05Resolver(session: URLSession(configuration: configuration))
+        return NIP05Resolver(session: URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil))
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -580,10 +612,26 @@ final class NIP05URLProtocolStub: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost))
             return
         }
+        if let redirectTo = answer.redirectTo {
+            let redirectResponse = HTTPURLResponse(
+                url: url, statusCode: 302, httpVersion: nil, headerFields: ["Location": redirectTo.absoluteString]
+            )!
+            client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: redirectTo), redirectResponse: redirectResponse)
+            return
+        }
         let headers = answer.contentLength.map { ["Content-Length": "\($0)"] } ?? [:]
         let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: answer.body)
+        if let chunkSize = answer.chunkSize, chunkSize > 0 {
+            var offset = answer.body.startIndex
+            while offset < answer.body.endIndex {
+                let end = min(offset + chunkSize, answer.body.endIndex)
+                client?.urlProtocol(self, didLoad: answer.body[offset..<end])
+                offset = end
+            }
+        } else {
+            client?.urlProtocol(self, didLoad: answer.body)
+        }
         client?.urlProtocolDidFinishLoading(self)
     }
 

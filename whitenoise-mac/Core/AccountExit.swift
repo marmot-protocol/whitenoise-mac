@@ -39,7 +39,7 @@ enum AccountExit {
         else {
             await linkPreviewLoader.purgeAccount(normalizedAccountIdHex)
             await workspace.localNotificationCenter.removeNotifications(
-                forAccountIdHexes: [normalizedAccountIdHex], includingIdentifiers: [])
+                forAccountIdHexes: [normalizedAccountIdHex], groupIdHexes: nil, includingIdentifiers: [])
             return
         }
         let wasActive = workspace.activeAccountId == account.id
@@ -74,7 +74,7 @@ enum AccountExit {
         // After signing out, so MDK is not kept waiting on Notification Center, and whether or not
         // that finished: the account is unlinked either way.
         await workspace.localNotificationCenter.removeNotifications(
-            forAccountIdHexes: [normalizedAccountIdHex], includingIdentifiers: [])
+            forAccountIdHexes: [normalizedAccountIdHex], groupIdHexes: nil, includingIdentifiers: [])
     }
 
     /// Withdraws the notifications and purges encrypted link previews of every profile marked
@@ -89,7 +89,7 @@ enum AccountExit {
         await loader.purgeUnlinkedAccounts(unlinked)
         guard !unlinked.isEmpty else { return }
         await workspace.localNotificationCenter.removeNotifications(
-            forAccountIdHexes: unlinked, includingIdentifiers: [])
+            forAccountIdHexes: unlinked, groupIdHexes: nil, includingIdentifiers: [])
     }
 
     /// The listed account a notification is for: by id first, then by reference.

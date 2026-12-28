@@ -251,6 +251,12 @@ struct GroupDetailsSheet: View {
                         }
                     }
 
+                    if let translationSettings = session.accountScope?.translationSettings,
+                        translationSettings.isAvailable
+                    {
+                        AutomaticTranslationChatSection(model: translationSettings, groupIdHex: chat.id)
+                    }
+
                     // 3. Shared content. An invitation not yet accepted has no history to show.
                     if !snapshot.pendingConfirmation {
                         RetainedSharedMediaSection(

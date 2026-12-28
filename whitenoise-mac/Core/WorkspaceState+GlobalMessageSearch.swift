@@ -18,6 +18,8 @@ struct GlobalMessageSearchResult: Identifiable, Equatable, Sendable {
     let snippet: GlobalMessageSearchSnippet
     /// Who wrote the match, so the sidebar can say "You:" by account rather than by display name.
     var senderId: String = ""
+    /// Disappearing-message deadline (Unix seconds) when set, so stale rows cannot reopen once expired.
+    var retentionExpiresAt: UInt64? = nil
 
     var id: String { "\(groupId):\(messageId)" }
 }
@@ -79,17 +81,13 @@ nonisolated enum GlobalMessageSearchText {
         return tokens
     }
 
-    static func matches(_ text: String, tokens: [String]) -> Bool {
-        matches(searchableText: searchableText(text), tokens: tokens)
-    }
-
     /// `text` folded the way `tokens(in:)` folds a query. Normalizing once and matching many
     /// queries against the result is what keeps an in-chat search's keystrokes cheap.
     static func searchableText(_ text: String) -> String {
         normalize(text)
     }
 
-    /// `matches(_:tokens:)` for text already passed through `searchableText(_:)`.
+    /// Whether every token appears in order in text already passed through `searchableText(_:)`.
     static func matches(searchableText normalized: String, tokens: [String]) -> Bool {
         guard !tokens.isEmpty else { return false }
         var searchStart = normalized.startIndex
@@ -100,21 +98,6 @@ nonisolated enum GlobalMessageSearchText {
             searchStart = range.upperBound
         }
         return true
-    }
-
-    /// The snippet around the first token, found loosely (case, diacritics and width ignored), for
-    /// the token searches that match that way.
-    static func snippet(from text: String, tokens: [String]) -> GlobalMessageSearchSnippet {
-        let flat = flattened(text)
-        guard let first = tokens.first,
-            let matchRange = flat.range(
-                of: first,
-                options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
-            )
-        else {
-            return unmatchedSnippet(flat)
-        }
-        return snippet(in: flat, around: matchRange)
     }
 
     /// The snippet around a match MDK found as one literal string (case folded, nothing else). The
@@ -194,11 +177,9 @@ extension WorkspaceState {
 
         let query = searchText
         guard MessageSearchQuery.needle(from: query) != nil else {
-            isSearchingSidebarMessages = false
             return
         }
         guard let client, let account = activeAccount else {
-            isSearchingSidebarMessages = false
             return
         }
 
@@ -209,7 +190,6 @@ extension WorkspaceState {
         }
         let visibleGroupIds = Set(scopes.map(\.groupId))
         let nicknames = activeContactNicknames
-        isSearchingSidebarMessages = true
         sidebarMessageSearchTask = Task { [weak self] in
             do {
                 try await Task.sleep(for: .milliseconds(250))
@@ -236,13 +216,11 @@ extension WorkspaceState {
                     uniqueKeysWithValues: results.map { ($0.groupId, $0) }
                 )
                 self.sidebarMessageSearchResultQuery = query
-                self.isSearchingSidebarMessages = false
                 self.sidebarMessageSearchTask = nil
             } catch is CancellationError {
                 return
             } catch {
                 guard let self, !Task.isCancelled else { return }
-                self.isSearchingSidebarMessages = false
                 self.sidebarMessageSearchTask = nil
             }
         }
@@ -253,7 +231,6 @@ extension WorkspaceState {
         sidebarMessageSearchTask = nil
         sidebarMessageSearchResultsByGroupId = [:]
         sidebarMessageSearchResultQuery = ""
-        isSearchingSidebarMessages = false
         if clearQuery { searchText = "" }
     }
 

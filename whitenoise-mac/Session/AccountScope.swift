@@ -52,8 +52,11 @@ final class AccountScope {
     let productAnalytics: ProductAnalyticsRecorder
     /// Answers and controls this account sends to AI agents, pending until an item settles them.
     let agentRequests: AgentRequestLedger
-    /// The language this account's messages are translated into, and whether translation exists.
+    /// The language this account's messages are translated into, whether that happens without being
+    /// asked, and whether translation exists.
     let translationSettings: MessageTranslationSettingsViewModel
+    /// The languages being downloaded for this account's translations, and their toast.
+    let translationDownloads: TranslationDownloadsViewModel
     /// Dictations still settling into the draft of a chat this account has left.
     let dictationSettlements = DictationSettlements()
     private(set) var selectedConversationModel: ConversationViewModel?
@@ -151,7 +154,7 @@ final class AccountScope {
         let localAccountId = account.accountIdHex
         let localDisplayName = account.displayName
         self.globalMessageSearch = SidebarGlobalSearchViewModel(
-            searchRunner: { [blockedUsers] query, cursor, checkCancellation in
+            filteredSearchRunner: { [blockedUsers] request, cursor, checkCancellation in
                 let scopes = globalMessageSearchScopes()
                 let nicknames = globalMessageSearchNicknames()
                 // The engine drops senders blocked when the page is read; `isBlockedSender` below
@@ -166,7 +169,8 @@ final class AccountScope {
                         nicknames: nicknames,
                         scopes: scopes,
                         blockedSenders: blockedSenders,
-                        query: query,
+                        query: request.query,
+                        filters: request.filters,
                         cursor: cursor,
                         checkCancellation: {
                             try checkCancellation()
@@ -177,6 +181,40 @@ final class AccountScope {
             },
             isBlockedSender: { [blockedUsers] sender in
                 blockedUsers.hidesMessageText(from: sender, selfAccountID: localAccountId)
+            },
+            validateResult: { [blockedUsers] result, checkCancellation in
+                let scopes = globalMessageSearchScopes()
+                let blockedSenders = blockedUsers.blockedAccountIDs
+                return try await FFIExecutor.runCancellable { ffiCheckCancellation in
+                    try GlobalMessageSearchEngine.isResultAdmissible(
+                        result,
+                        client: runtime,
+                        accountRef: accountRef,
+                        scopes: scopes,
+                        blockedSenders: blockedSenders,
+                        checkCancellation: {
+                            try checkCancellation()
+                            try ffiCheckCancellation()
+                        }
+                    )
+                }
+            },
+            groupSenderLoader: { groupIdHex in
+                let details = try await runtime.groupDetails(accountRef: accountRef, groupIdHex: groupIdHex)
+                let nicknames = globalMessageSearchNicknames()
+                // Return all members unfiltered here; `SidebarMessageSearchFilterOptions.senderOptions`
+                // applies block-list visibility (including unknown block-list state) reactively on
+                // render so members are never permanently dropped before the block list loads or
+                // after someone is unblocked.
+                return details.members.compactMap { member in
+                    member.messageSearchSenderOption(
+                        localAccountIdHex: localAccountId,
+                        localDisplayName: localDisplayName,
+                        nicknames: nicknames,
+                        isBlocked: false,
+                        fallbackDisplayName: { runtime.displayName(accountIdHex: $0) }
+                    )
+                }
             }
         )
         self.attentionModel = AccountAttentionViewModel(runtime: runtime)
@@ -243,10 +281,21 @@ final class AccountScope {
                 ?? MessageTranslationSettingsFileStore(storageRootPath: runtime.storageRootPath),
             catalog: translationCatalog
         )
+        self.translationDownloads = TranslationDownloadsViewModel(
+            hooks: .init(isInstalled: { [translationSettings] language, other in
+                await translationSettings.isInstalled(language, with: other)
+            })
+        )
         translationSettings.targetDidChange = { [weak self] target in
             guard let self else { return }
             for owned in conversations.values {
                 owned.model.translation.setTarget(target)
+            }
+        }
+        translationSettings.automaticDidChange = { [weak self] in
+            guard let self else { return }
+            for owned in conversations.values {
+                owned.model.translation.automaticModeDidChange()
             }
         }
         chatListSelection.isEnding = { [weak self] groupIdHex in
@@ -310,11 +359,12 @@ final class AccountScope {
                 groupChangeAdvisory,
                 moderationReporter, stickers,
                 emojiSets, chatListSelection, chatListSearch, globalMessageSearch, deviceLinking, agentRequests,
-                translationSettings, attachmentLibrary, lockdownAvatarReveals
+                translationSettings, translationDownloads, attachmentLibrary, lockdownAvatarReveals
             ] in
             LockdownModeMonitor.shared.removeObserver(lockdownObserverID)
             lockdownAvatarReveals.reset()
             translationSettings.stop()
+            translationDownloads.stop()
             agentRequests.stop()
             attachmentLibrary.stop()
             peerPqKeyAlerts.stop()
@@ -392,6 +442,7 @@ final class AccountScope {
             dictationEngine: dictationEngine ?? .live,
             dictationSettlements: dictationSettlements,
             translationSettings: translationSettings,
+            translationDownloads: translationDownloads,
             audioTranscriptions: audioTranscriptions, makeReadAloudSpeaker: makeReadAloudSpeaker,
             readAloudVoices: readAloudVoices,
             isRecordingVoiceMessage: isRecordingVoiceMessage

@@ -50,8 +50,16 @@ struct MessageTranslationLanguageCatalog {
     }
 }
 
-/// The account's translation choices: which language messages are translated into, and whether
-/// Apple Translation exists here at all. Lives on `AccountScope`, so switching accounts swaps it.
+/// Whether one chat's received messages are translated automatically: as the account's setting says,
+/// or always on or off whatever it says.
+nonisolated enum AutomaticTranslationMode: Hashable, Sendable {
+    case accountDefault
+    case on
+    case off
+}
+
+/// The account's translation choices: which language messages are translated into, whether they are
+/// translated without being asked, and whether Apple Translation exists here at all. Lives on `AccountScope`, so switching accounts swaps it.
 @MainActor
 @Observable
 final class MessageTranslationSettingsViewModel {
@@ -68,6 +76,13 @@ final class MessageTranslationSettingsViewModel {
     /// The last choice could not be saved, so it did not take effect. Cleared by the next choice
     /// that saves.
     private(set) var saveFailed = false
+    /// Whether received messages are translated without being asked, in chats that follow the
+    /// account. Off until turned on.
+    private(set) var isAutomatic = false
+    /// The last automatic choice, the account's or a chat's, could not be saved and did not take
+    /// effect. Cleared by the next one that saves.
+    private(set) var automaticSaveFailed = false
+    private var automaticByChat: [String: Bool] = [:]
     /// The language the person last translated a draft into, in any chat of this account, so the
     /// composer offers it again. Kept for the account's session only: what someone writes in is
     /// chosen per conversation, not set once in Preferences.
@@ -76,6 +91,8 @@ final class MessageTranslationSettingsViewModel {
     /// Called after the target changes, so every open conversation can drop translations made for
     /// the old one.
     @ObservationIgnored var targetDidChange: (@MainActor (Locale.Language) -> Void)?
+    /// Called after an automatic choice changes, so every open conversation starts or stops.
+    @ObservationIgnored var automaticDidChange: (@MainActor () -> Void)?
 
     @ObservationIgnored private let accountId: String
     @ObservationIgnored private let store: any MessageTranslationSettingsStoring
@@ -95,16 +112,19 @@ final class MessageTranslationSettingsViewModel {
         self.store = store
         self.catalog = catalog ?? .forCurrentProcess
         self.defaultLanguage = defaultLanguage
-        var chosen: Locale.Language?
+        var record = MessageTranslationSettingsRecord()
         do {
-            chosen = try store.load(forAccountId: accountId)?.targetLanguage.map(Locale.Language.init(identifier:))
+            record = try store.load(forAccountId: accountId) ?? record
         } catch {
             translationSettingsLogger.error(
                 "Failed to read translation settings: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
             )
         }
+        let chosen = record.targetLanguage.map(Locale.Language.init(identifier:))
         chosenLanguage = chosen
         targetLanguage = chosen ?? defaultLanguage()
+        isAutomatic = record.isAutomatic
+        automaticByChat = record.automaticByChat
     }
 
     /// The app language, else the Mac's first preferred language.
@@ -121,13 +141,7 @@ final class MessageTranslationSettingsViewModel {
     /// than a choice that silently reverts at the next launch.
     func setTargetLanguage(_ language: Locale.Language?) {
         do {
-            if let language {
-                try store.write(
-                    MessageTranslationSettingsRecord(targetLanguage: language.minimalIdentifier),
-                    forAccountId: accountId)
-            } else {
-                try store.remove(forAccountId: accountId)
-            }
+            try store.update(forAccountId: accountId) { $0.targetLanguage = language?.minimalIdentifier }
         } catch {
             translationSettingsLogger.error(
                 "Failed to write translation settings: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
@@ -141,6 +155,52 @@ final class MessageTranslationSettingsViewModel {
         guard resolved.minimalIdentifier != targetLanguage.minimalIdentifier else { return }
         targetLanguage = resolved
         targetDidChange?(resolved)
+    }
+
+    /// Whether a chat's received messages are translated without being asked.
+    func isAutomatic(inChat groupIdHex: String) -> Bool {
+        automaticByChat[groupIdHex] ?? isAutomatic
+    }
+
+    func automaticMode(forChat groupIdHex: String) -> AutomaticTranslationMode {
+        switch automaticByChat[groupIdHex] {
+        case nil: .accountDefault
+        case true?: .on
+        case false?: .off
+        }
+    }
+
+    /// Turns automatic translation on or off for every chat with no choice of its own. Like the
+    /// target language, it takes effect only once saved.
+    func setAutomatic(_ isOn: Bool) {
+        guard saveAutomatic({ $0.isAutomatic = isOn }) else { return }
+        isAutomatic = isOn
+        automaticDidChange?()
+    }
+
+    func setAutomaticMode(_ mode: AutomaticTranslationMode, forChat groupIdHex: String) {
+        let choice: Bool? =
+            switch mode {
+            case .accountDefault: nil
+            case .on: true
+            case .off: false
+            }
+        guard saveAutomatic({ $0.automaticByChat[groupIdHex] = choice }) else { return }
+        automaticByChat[groupIdHex] = choice
+        automaticDidChange?()
+    }
+
+    private func saveAutomatic(_ change: (inout MessageTranslationSettingsRecord) -> Void) -> Bool {
+        do {
+            try store.update(forAccountId: accountId, change)
+            automaticSaveFailed = false
+        } catch {
+            translationSettingsLogger.error(
+                "Failed to write automatic translation settings: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
+            automaticSaveFailed = true
+        }
+        return !automaticSaveFailed
     }
 
     /// Remembers the language a draft was last translated into.
@@ -223,15 +283,34 @@ final class MessageTranslationSettingsViewModel {
     /// regional one it does not list (`es-CL`) is never installed even when `es` is.
     private func installReferences(offered: [Locale.Language]) -> [Locale.Language] {
         let candidates = [defaultLanguage(), Locale.Language(identifier: "en")] + catalog.preferredLanguages()
-        return Self.uniqued(
-            candidates.compactMap { candidate in
-                let regionless = Locale.Language(
-                    languageCode: candidate.languageCode,
-                    script: Locale.Language(identifier: candidate.maximalIdentifier).script)
-                return offered.first { $0.minimalIdentifier == candidate.minimalIdentifier }
-                    ?? offered.first { $0.minimalIdentifier == regionless.minimalIdentifier }
-                    ?? offered.first { MessageLanguageDetection.isSameLanguage($0, candidate) }
-            })
+        return Self.uniqued(candidates.compactMap { Self.offeredLanguage(for: $0, in: offered) })
+    }
+
+    /// The language Apple Translation offers for `candidate`: itself, the one without its region, or
+    /// another region's.
+    private static func offeredLanguage(
+        for candidate: Locale.Language, in offered: [Locale.Language]
+    ) -> Locale.Language? {
+        let regionless = Locale.Language(
+            languageCode: candidate.languageCode,
+            script: Locale.Language(identifier: candidate.maximalIdentifier).script)
+        return offered.first { $0.minimalIdentifier == candidate.minimalIdentifier }
+            ?? offered.first { $0.minimalIdentifier == regionless.minimalIdentifier }
+            ?? offered.first { MessageLanguageDetection.isSameLanguage($0, candidate) }
+    }
+
+    /// Whether `language` is on this Mac now, whatever the picker's list last read: together with
+    /// `other` when given, else with any language the person is likely to have.
+    func isInstalled(_ language: Locale.Language, with other: Locale.Language?) async -> Bool {
+        let offered = Self.uniqued(await catalog.supportedLanguages())
+        let language = Self.offeredLanguage(for: language, in: offered) ?? language
+        let references =
+            other.map { [Self.offeredLanguage(for: $0, in: offered) ?? $0] }
+            ?? installReferences(offered: offered)
+        let isOther = { !MessageLanguageDetection.isSameLanguage($0, language) }
+        let others = references.filter(isOther)
+        // English on a Mac that prefers only English has no reference left: any other language will do.
+        return await isInstalled(language, withAnyOf: others.isEmpty ? offered.filter(isOther) : others)
     }
 
     /// Stops at the first reference that says yes.

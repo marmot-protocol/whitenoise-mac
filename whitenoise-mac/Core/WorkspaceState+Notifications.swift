@@ -6,7 +6,6 @@
 //
 
 import AVFoundation
-import AppKit
 import Combine
 import Foundation
 import MarmotKit
@@ -132,6 +131,7 @@ extension WorkspaceState {
             ) {
                 await localNotificationCenter.removeNotifications(
                     forAccountIdHexes: [update.accountIdHex],
+                    groupIdHexes: nil,
                     includingIdentifiers: [request.identifier]
                 )
                 return
@@ -155,7 +155,7 @@ extension WorkspaceState {
                 setBackgroundStatus(
                     L10n.string("This notification is for an account or chat that is no longer available.")
                 )
-                NSApplication.shared.activate(ignoringOtherApps: true)
+                appActivationHandler(true)
                 return
             }
             switchedAccounts = false
@@ -170,7 +170,7 @@ extension WorkspaceState {
         if !switchedAccounts {
             closeNewChatComposer()
         }
-        NSApplication.shared.activate(ignoringOtherApps: true)
+        appActivationHandler(true)
         WorkspaceAccountPresentation.focusMainWindow.post(from: self)
 
         Task {

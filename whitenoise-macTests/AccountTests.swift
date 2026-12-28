@@ -2016,9 +2016,6 @@ struct AccountTests: WorkspaceTestSupport {
 
         #expect(state.accounts.map(\.id) == ["Desktop Account", "Backup Account"])
         #expect(state.signedInAccounts.map(\.id) == ["Desktop Account"])
-        // And with the deactivated identity out of the list, there is nothing to switch to: the
-        // management row offers `Add Account` rather than a switcher holding one row.
-        #expect(!state.hasOtherSignedInAccount)
 
         // Signing it back in puts it back in both lists — the filter is derived from the account
         // list, not a separate copy that could fall out of step with it.
@@ -2026,7 +2023,6 @@ struct AccountTests: WorkspaceTestSupport {
         await state.signInAccount(backup)
 
         #expect(state.signedInAccounts.map(\.id) == ["Desktop Account", "Backup Account"])
-        #expect(state.hasOtherSignedInAccount)
     }
 
     /// Signing a background identity out drops it from `signedInAccounts` — so from the rail —
@@ -2056,14 +2052,13 @@ struct AccountTests: WorkspaceTestSupport {
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
-        #expect(state.hasOtherSignedInAccount)
+        #expect(state.signedInAccounts.map(\.id) == ["Desktop Account", "Other Account"])
         let background = try #require(state.accounts.first { $0.id == "Other Account" })
 
         await state.signOutAccount(background)
 
         #expect(state.activeAccountId == "Desktop Account")
         #expect(state.signedInAccounts.map(\.id) == ["Desktop Account"])
-        #expect(!state.hasOtherSignedInAccount)
         // Still stored, so signing in with its key reactivates this identity rather than
         // creating a second one beside it.
         #expect(state.accounts.first { $0.id == "Other Account" }?.signedOut == true)

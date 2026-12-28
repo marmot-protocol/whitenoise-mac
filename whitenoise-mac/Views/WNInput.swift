@@ -200,7 +200,7 @@ extension WNInput where Accessory == EmptyView {
 }
 
 extension View {
-    /// The edge every typed-into box draws: `borderTertiary` at rest, `borderPrimary` while focused.
+    /// The edge every typed-into box draws, focused or not: `borderTertiary`.
     ///
     /// The fill alone is not an edge. In Light, `fillSecondary` is `neutral100` — the same value a
     /// grouped settings card and a sheet's glass resolve to — so a filled field on Settings →
@@ -210,73 +210,33 @@ extension View {
     ///
     /// `AnyShape` is not insettable, so the stroke is drawn at twice the width and clipped to the
     /// shape: the half that lands inside is the outline, and the field's size never changes.
-    func wnInputOutline(_ shape: AnyShape, isFocused: Bool) -> some View {
+    func wnInputOutline(_ shape: AnyShape) -> some View {
         overlay {
             shape
-                .stroke(
-                    isFocused ? WNColor.borderPrimary : WNColor.borderTertiary,
-                    lineWidth: WNInputMetrics.outlineWidth * 2
-                )
+                .stroke(WNColor.borderTertiary, lineWidth: WNInputMetrics.outlineWidth * 2)
                 .clipShape(shape)
                 .allowsHitTesting(false)
         }
     }
-}
 
-/// How a typed-into box shows keyboard focus.
-enum WNInputFocusStyle {
-    /// The outline steps from `borderTertiary` to `borderPrimary`. Legacy; not the default.
-    case outline
-    /// The outline stays at rest and a soft halo is drawn just outside the box — the capsule
-    /// search fields' focus cue (`capsuleFocusHalo`), following the box's own shape so a
-    /// multi-line field gets it too. The app's default (C15, M-42): never a black ring.
-    case halo
-}
-
-extension EnvironmentValues {
-    /// How the `WNInput`s and key fields in this subtree show focus. Set once on a surface, the way
-    /// `wnButtonShape` is.
-    @Entry var wnInputFocusStyle = WNInputFocusStyle.halo
-}
-
-extension View {
-    /// Sets how every typed-into box in this subtree shows keyboard focus.
-    func wnInputFocusStyle(_ style: WNInputFocusStyle) -> some View {
-        environment(\.wnInputFocusStyle, style)
-    }
-
-    /// The box's edge and focus cue, in the style the environment asks for.
+    /// The box's edge and focus cue. The outline stays at rest and a soft halo is drawn just
+    /// outside the box — the capsule search fields' focus cue (`capsuleFocusHalo`), following the
+    /// box's own shape so a multi-line field gets it too (C15, M-42): never a black ring.
     func wnInputFocusIndicator(_ shape: AnyShape, isFocused: Bool) -> some View {
-        modifier(WNInputFocusIndicator(shape: shape, isFocused: isFocused))
-    }
-}
-
-private struct WNInputFocusIndicator: ViewModifier {
-    @Environment(\.wnInputFocusStyle) private var style
-    let shape: AnyShape
-    let isFocused: Bool
-
-    func body(content: Content) -> some View {
-        switch style {
-        case .outline:
-            content.wnInputOutline(shape, isFocused: isFocused)
-        case .halo:
-            content
-                .wnInputOutline(shape, isFocused: false)
-                .overlay {
-                    if isFocused {
-                        shape
-                            .stroke(
-                                Color.primary.opacity(MessagesLayout.focusHaloOpacity),
-                                lineWidth: MessagesLayout.focusHaloWidth
-                            )
-                            // Centred on a path half its width outside the box, as
-                            // `capsuleFocusHalo` draws it: the halo runs from the edge outward.
-                            .padding(-MessagesLayout.focusHaloWidth / 2)
-                            .allowsHitTesting(false)
-                    }
+        wnInputOutline(shape)
+            .overlay {
+                if isFocused {
+                    shape
+                        .stroke(
+                            Color.primary.opacity(MessagesLayout.focusHaloOpacity),
+                            lineWidth: MessagesLayout.focusHaloWidth
+                        )
+                        // Centred on a path half its width outside the box, as
+                        // `capsuleFocusHalo` draws it: the halo runs from the edge outward.
+                        .padding(-MessagesLayout.focusHaloWidth / 2)
+                        .allowsHitTesting(false)
                 }
-        }
+            }
     }
 }
 

@@ -139,12 +139,24 @@ just checks
 just test-only TimelineTests TranscriptTableViewTests
 just test-only 'TimelineTests/someTestName()'
 
+# Faster multi-suite iteration: build once, then retest without rebuilding (~4s vs ~35s)
+just build-tests
+just test-retest TimelineTests TranscriptTableViewTests
+
+# Direct Swift Testing runner (~1s per non-GUI suite; works even over headless SSH without testmanagerd)
+just test-fast ChatListTests
+just test-fast --build AccountTests
+
 # Full unit test suite (PR test plan, arm64)
 just test
 
 # Full local pre-PR verification gate (checks, test, build-release)
 just precommit
 ```
+
+Do not block a shell tool call in `gh run watch`, `gh pr checks --watch`, or `while ... sleep`
+polling loops to wait on CI or background jobs — use asynchronous PR watching (`watch_pull_request`)
+or check status on demand instead.
 
 `just test` and `just test-only` sign with `LOCAL_SIGNING` (your local Apple Development identity
 when present, with `ENABLE_APP_SANDBOX=NO` and no entitlements) so macOS preserves Removable
@@ -153,6 +165,12 @@ or temp roots. **Never use `CODE_SIGNING_ALLOWED=NO` for local unit-test runs** 
 or sandboxed local test runs drop TCC grants on every rebuild and hit Seatbelt errors. Reserve
 `CODE_SIGNING_ALLOWED=NO` for headless CI runners and Release smoke builds (`just build-release`,
 `just build-direct`).
+
+Local `just` build/test recipes also pass `BUILD_CACHE_ARGS` (automatically skipped on CI):
+Xcode compilation caching (`COMPILATION_CACHE_ENABLE_CACHING=YES`) plus a shared SwiftPM
+`SourcePackages` cache (`~/Library/Caches/whitenoise-mac/SourcePackages`) so fresh git worktrees
+reuse the downloaded MarmotKit/Sparkle artifacts and rebuilds hit Xcode's CAS cache. Opt out
+with `WN_COMPILATION_CACHE=0` or `WN_SOURCE_PACKAGES_DIR=""`.
 
 Each test gets two minutes (`defaultTestExecutionTimeAllowance` in `TestPlans/PR.xctestplan`); the
 slowest takes about 25 seconds on CI. One that waits forever is then named and stopped, instead of
@@ -319,11 +337,12 @@ you add it.
 ## Test coverage
 
 `just coverage` is an optional local diagnostic (not part of `just precommit` or CI) that reports
-Swift line coverage for the app target from the `TestResults.xcresult` bundle `just test` leaves
-behind. Only first-party source under `whitenoise-mac/` counts; the MarmotKit bindings and the
-test bundle are separate targets and are filtered out. A file whose header carries
-`// coverage:ignore-file` is excluded entirely — reach for that only when a file genuinely cannot
-be exercised from a test.
+Swift line coverage for the app target from the `TestResults.xcresult` bundle `just test-coverage`
+leaves behind (`just test` runs with `-enableCodeCoverage NO`, matching CI, so `just test-only` and
+`just test` share the same compiled build without invalidating DerivedData). Only first-party source
+under `whitenoise-mac/` counts; the MarmotKit bindings and the test bundle are separate targets and
+are filtered out. A file whose header carries `// coverage:ignore-file` is excluded entirely — reach
+for that only when a file genuinely cannot be exercised from a test.
 
 Two things the number will not tell you. Files xccov never reports are *not* counted as 0%: they
 are compiled into no instrumented target, which is a target membership problem rather than a

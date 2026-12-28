@@ -176,6 +176,7 @@ struct MessengerShellView: View {
         // user has moved to another chat still reports.
         .overlay(alignment: .bottomLeading) {
             VStack(alignment: .leading, spacing: 0) {
+                TranslationDownloadToast(model: session.accountScope?.translationDownloads)
                 MediaDownloadToast(model: session.accountScope?.mediaDownloadNotices)
                 ModerationReportToast(reporter: session.accountScope?.moderationReporter)
                 RefusedIntentToast(model: session.accountScope?.refusedIntents)

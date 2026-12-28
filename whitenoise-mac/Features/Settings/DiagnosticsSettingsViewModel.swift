@@ -129,10 +129,6 @@ final class DiagnosticsSettingsViewModel {
         }
     }
 
-    func refresh() async {
-        await load()
-    }
-
     // MARK: - The first-run prompt
 
     /// Nobody on this Mac has answered the usage question yet, or the policy changed since.
@@ -184,20 +180,6 @@ final class DiagnosticsSettingsViewModel {
         guard canFinishPrompt else { return false }
         _ = await finishPrompt()
         return true
-    }
-
-    func flush() async {
-        guard let runtime else { return }
-        do {
-            try await runtime.flushProductAnalytics()
-            guard !Task.isCancelled else { return }
-            status = try await FFIExecutor.run { [runtime] in try runtime.usageDiagnosticsStatus() }
-            error = nil
-        } catch is CancellationError {
-            return
-        } catch {
-            self.error = .unavailable(UserFacingError.message(for: error))
-        }
     }
 
     func loadAuditLogs() async {

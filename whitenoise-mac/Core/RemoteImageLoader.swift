@@ -492,10 +492,6 @@ private nonisolated final class RemoteImageLoadRegistry<Value: Sendable>: @unche
         taskToCancel?.cancel()
     }
 
-    func cancelAll() {
-        removeAllTasks().forEach { $0.cancel() }
-    }
-
     /// Detach under the owning cache-generation lock, then cancel outside both locks.
     func removeAllTasks() -> [Task<Value?, Never>] {
         lock.lock()

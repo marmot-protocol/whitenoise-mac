@@ -62,6 +62,7 @@ struct whitenoise_macApp: App {
     @State private var softwareUpdater: SoftwareUpdateController
     private let isUIFixture: Bool
     private let isUnitTestHost: Bool
+    private let isBackgroundTestHost: Bool
 
     #if DEBUG
         // macOS keeps a window's place under its id, and Debug Screens must not move this app's windows.
@@ -74,8 +75,15 @@ struct whitenoise_macApp: App {
     #endif
 
     init() {
+        // Opt out before AppKit builds the menus. Each window also disallows manual tabbing.
+        NSWindow.allowsAutomaticWindowTabbing = false
         ThinOverlayScroller.installAppWide()
         let configuration = AppLaunchConfiguration.current
+        isBackgroundTestHost = configuration.isBackgroundTestHost
+        if configuration.isBackgroundTestHost {
+            // Tests still need real AppKit windows for layout and input.
+            NSApplication.shared.setActivationPolicy(.accessory)
+        }
         let workspace = configuration.makeWorkspace()
         let session = SessionState()
         _workspace = State(initialValue: workspace)
@@ -169,7 +177,7 @@ struct whitenoise_macApp: App {
         appDelegate.quitConfirmation = QuitConfirmation(workspace: workspace)
     }
 
-    var body: some Scene {
+    private var mainWindow: some Scene {
         // The messenger keeps its single window and its existing selection, drafts and session.
         Window("White Noise", id: Self.mainWindowID) {
             ContentView(settings: settings, addProfile: addProfile, appLock: appLock, mediaLibrary: mediaLibrary)
@@ -378,12 +386,23 @@ struct whitenoise_macApp: App {
                 DebugScreensLauncherCommands()
             #endif
         }
+    }
+
+    var body: some Scene {
+        // Skipping bootstrap alone still lets SwiftUI open or restore a window.
+        let launch: SceneLaunchBehavior = isBackgroundTestHost ? .suppressed : .automatic
+        let restoration: SceneRestorationBehavior = isBackgroundTestHost ? .disabled : .automatic
+        mainWindow
+            .defaultLaunchBehavior(launch)
+            .restorationBehavior(restoration)
 
         Settings {
             SettingsWindowView(coordinator: settings, workspace: workspace, session: session, appLock: appLock)
         }
         // The window takes the view's fixed size and cannot be resized (M-33). Unified, so the
         // history arrows sit beside the page title (see `SettingsWindowRegistration`).
+        .defaultLaunchBehavior(launch)
+        .restorationBehavior(restoration)
         .windowResizability(.contentSize)
         .windowToolbarStyle(.unified(showsTitle: true))
 
@@ -396,6 +415,7 @@ struct whitenoise_macApp: App {
             )
             .environment(\.locale, workspace.preferredLocale)
         }
+        .defaultLaunchBehavior(launch)
         .defaultSize(width: 720, height: 560)
         .windowResizability(.contentMinSize)
         .restorationBehavior(.disabled)
@@ -602,6 +622,9 @@ final class ConversationProjectionCoordinator {
             },
             blockedAccountIDs: { [weak blockedUsers] in
                 blockedUsers?.blockedAccountIDs ?? []
+            },
+            didPresent: { [weak model] messages in
+                model?.translation.messagesDidLoad(messages)
             }
         )
         activePresenter = presenter
@@ -662,6 +685,8 @@ final class ConversationSnapshotPresenter {
     private let loadAvatarAssets: @MainActor (ConversationWindowSnapshotFfi) async -> Void
     private let avatarBytesByReference: @MainActor () -> [String: AvatarBytesFfi]
     private let blockedAccountIDs: @MainActor () -> Set<String>
+    /// Told the transcript's messages, oldest first, each time a window of this chat is shown.
+    private let didPresent: @MainActor ([MessageItem]) -> Void
     private var latestInstallGeneration: UInt64 = 0
     private(set) var isInvalidated = false
 
@@ -672,7 +697,8 @@ final class ConversationSnapshotPresenter {
         workspace: WorkspaceState,
         loadAvatarAssets: @escaping @MainActor (ConversationWindowSnapshotFfi) async -> Void,
         avatarBytesByReference: @escaping @MainActor () -> [String: AvatarBytesFfi],
-        blockedAccountIDs: @escaping @MainActor () -> Set<String>
+        blockedAccountIDs: @escaping @MainActor () -> Set<String>,
+        didPresent: @escaping @MainActor ([MessageItem]) -> Void = { _ in }
     ) {
         self.account = account
         self.groupIdHex = groupIdHex
@@ -681,6 +707,7 @@ final class ConversationSnapshotPresenter {
         self.loadAvatarAssets = loadAvatarAssets
         self.avatarBytesByReference = avatarBytesByReference
         self.blockedAccountIDs = blockedAccountIDs
+        self.didPresent = didPresent
     }
 
     func invalidate() {
@@ -733,5 +760,8 @@ final class ConversationSnapshotPresenter {
             marksLatestRowRead: false,
             shouldCommit: isCurrent
         )
+        // A window that was superseded while it was prepared was never shown.
+        guard isCurrent() else { return }
+        didPresent(workspace.transcript.messages)
     }
 }

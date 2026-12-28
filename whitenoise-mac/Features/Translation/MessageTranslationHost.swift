@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import Translation
 
@@ -10,13 +11,24 @@ import Translation
 /// the configuration when the target language changes, which cancels a drain in flight.
 struct MessageTranslationHost: View {
     let translation: MessageTranslationViewModel
+    /// Told of the languages a translation has to download first. Nil in previews.
+    var downloads: TranslationDownloadsViewModel?
 
     var body: some View {
         Color.clear
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
-            .translationTask(translation.configuration) { [translation] session in
-                await translation.drain(using: SessionMessageTranslator(session: session))
+            .translationTask(translation.configuration) { [translation, downloads] session in
+                let translator = SessionMessageTranslator(session: session)
+                if let downloads {
+                    await translation.drain(using: downloads.reporting(translator))
+                } else {
+                    await translation.drain(using: translator)
+                }
+            }
+            // A language may have been downloaded in System Settings meanwhile.
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                translation.retryMissingLanguages()
             }
     }
 }

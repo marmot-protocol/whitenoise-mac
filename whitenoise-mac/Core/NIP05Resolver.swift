@@ -49,28 +49,7 @@ struct NIP05Resolver: NIP05Resolving {
         var request = URLRequest(url: url)
         request.setValue("WhiteNoiseMac/1.0", forHTTPHeaderField: "User-Agent")
 
-        let (bytes, response) = try await session.bytes(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw NIP05ResolutionError.invalidResponse
-        }
-        guard (200..<300).contains(http.statusCode) else {
-            throw NIP05ResolutionError.requestFailed(statusCode: http.statusCode)
-        }
-        // Cheap pre-check only — the advertised length can be omitted or spoofed, so the
-        // streaming cap below is the enforcement that actually bounds the allocation.
-        guard http.expectedContentLength <= Int64(Self.maxResponseBytes) else {
-            throw NIP05ResolutionError.responseTooLarge
-        }
-
-        // Byte-granular iteration is fine here, the cap bounds it to a trivial step count.
-        var data = Data()
-        data.reserveCapacity(min(Int(max(http.expectedContentLength, 0)), Self.maxResponseBytes))
-        for try await byte in bytes {
-            data.append(byte)
-            guard data.count <= Self.maxResponseBytes else {
-                throw NIP05ResolutionError.responseTooLarge
-            }
-        }
+        let data = try await fetchBoundedBody(for: request)
 
         let decoded = try JSONDecoder().decode(NIP05WellKnownResponse.self, from: data)
         guard let accountReference = decoded.names[parsed.name]?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -81,6 +60,23 @@ struct NIP05Resolver: NIP05Resolving {
         return accountReference
     }
 
+    /// Streams the response in whole `URLSessionDataDelegate` chunks rather than byte-by-byte
+    /// `AsyncBytes` iteration, enforcing both the advertised Content-Length pre-check and the
+    /// hard byte cap without per-byte async suspensions while preserving the session's redirect
+    /// delegate (`NIP05RedirectPolicy`).
+    private func fetchBoundedBody(for request: URLRequest) async throws -> Data {
+        let delegate = NIP05BoundedDataDelegate(maxBytes: Self.maxResponseBytes)
+        let task = session.dataTask(with: request)
+        task.delegate = delegate
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                delegate.start(task: task, continuation: continuation)
+            }
+        } onCancel: {
+            delegate.cancel(task: task)
+        }
+    }
+
     private static func makeSessionConfiguration() -> URLSessionConfiguration {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
@@ -88,6 +84,125 @@ struct NIP05Resolver: NIP05Resolving {
         configuration.timeoutIntervalForRequest = 10
         configuration.timeoutIntervalForResource = 15
         return configuration
+    }
+}
+
+private nonisolated final class NIP05BoundedDataDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let maxBytes: Int
+    private let lock = NSLock()
+    private var data = Data()
+    private var continuation: CheckedContinuation<Data, Error>?
+    private var failure: Error?
+    private var started = false
+    private var cancelled = false
+
+    init(maxBytes: Int) {
+        self.maxBytes = maxBytes
+    }
+
+    func start(task: URLSessionDataTask, continuation: CheckedContinuation<Data, Error>) {
+        let shouldStart = lock.withLock { () -> Bool in
+            if cancelled {
+                return false
+            }
+            self.continuation = continuation
+            self.started = true
+            return true
+        }
+        if shouldStart {
+            task.resume()
+        } else {
+            continuation.resume(throwing: CancellationError())
+        }
+    }
+
+    func cancel(task: URLSessionDataTask) {
+        let shouldCancel = lock.withLock { () -> Bool in
+            cancelled = true
+            return started
+        }
+        if shouldCancel {
+            task.cancel()
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        guard let http = response as? HTTPURLResponse else {
+            recordFailure(NIP05ResolutionError.invalidResponse)
+            completionHandler(.cancel)
+            return
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            recordFailure(NIP05ResolutionError.requestFailed(statusCode: http.statusCode))
+            completionHandler(.cancel)
+            return
+        }
+        // Cheap pre-check only — the advertised length can be omitted or spoofed, so the
+        // streaming cap below is the enforcement that actually bounds the allocation.
+        guard http.expectedContentLength <= Int64(maxBytes) else {
+            recordFailure(NIP05ResolutionError.responseTooLarge)
+            completionHandler(.cancel)
+            return
+        }
+        let expected = Int(max(http.expectedContentLength, 0))
+        lock.withLock {
+            data.reserveCapacity(min(expected, maxBytes))
+        }
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive chunk: Data) {
+        let exceeded = lock.withLock { () -> Bool in
+            if failure != nil {
+                return false
+            }
+            if data.count + chunk.count > maxBytes {
+                failure = NIP05ResolutionError.responseTooLarge
+                data.removeAll(keepingCapacity: false)
+                return true
+            }
+            data.append(chunk)
+            return false
+        }
+        if exceeded {
+            dataTask.cancel()
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let outcome = lock.withLock { () -> (CheckedContinuation<Data, Error>?, Error?, Data, Bool) in
+            let cont = continuation
+            continuation = nil
+            let err = failure
+            let body = data
+            data.removeAll(keepingCapacity: false)
+            return (cont, err, body, cancelled)
+        }
+        guard let continuation = outcome.0 else { return }
+        if let failure = outcome.1 {
+            continuation.resume(throwing: failure)
+        } else if let error {
+            if outcome.3, (error as? URLError)?.code == .cancelled {
+                continuation.resume(throwing: CancellationError())
+            } else {
+                continuation.resume(throwing: error)
+            }
+        } else {
+            continuation.resume(returning: outcome.2)
+        }
+    }
+
+    private func recordFailure(_ error: Error) {
+        lock.withLock {
+            if failure == nil {
+                failure = error
+            }
+        }
     }
 }
 

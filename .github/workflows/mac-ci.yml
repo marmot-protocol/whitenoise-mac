@@ -108,20 +108,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: scripts/ci/check-marmotkit-channel.sh
 
-      # Only the steps below here resolve SwiftPM, so the cache is restored late.
-      - name: Cache MarmotKit binary artifact
-        if: ${{ !cancelled() }}
-        uses: ./.github/actions/marmotkit-cache
-
-      - name: Show Xcode environment
-        if: ${{ !cancelled() }}
-        run: |
-          sw_vers
-          xcodebuild -version
-          xcodebuild -showsdks
-          xcodebuild -list -project "$PROJECT"
-          xcodebuild -showTestPlans -project "$PROJECT" -scheme "$SCHEME"
-
       - name: macOS project sanity checks
         if: ${{ !cancelled() }}
         run: scripts/ci/macos-sanity-checks.sh
@@ -163,10 +149,13 @@ jobs:
         uses: ./.github/actions/marmotkit-cache
 
       - name: Show Xcode environment
+        id: xcode
         if: ${{ !cancelled() }}
         run: |
           sw_vers
           xcodebuild -version
+          version="$(xcodebuild -version | awk 'NR==1 {print $2}')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           xcodebuild -showsdks
           xcodebuild -list -project "$PROJECT"
           xcodebuild -showTestPlans -project "$PROJECT" -scheme "$SCHEME"
@@ -175,12 +164,24 @@ jobs:
         if: ${{ !cancelled() }}
         run: scripts/ci/macos-sanity-checks.sh
 
+      # Content-addressed compiler cache hashes inputs rather than file mtimes,
+      # so fresh CI checkouts replay cached objects across commits. Only develop
+      # and master save the cache; pull requests read it without evicting it.
+      - name: Restore compilation cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/CompilationCache
+          key: cas-${{ runner.os }}-${{ runner.arch }}-xcode${{ steps.xcode.outputs.version }}-${{ github.sha }}
+          restore-keys: |
+            cas-${{ runner.os }}-${{ runner.arch }}-xcode${{ steps.xcode.outputs.version }}-
+
       # Heavy steps below use the default `success()` condition so a static
       # check failure fails fast without spending runner time compiling.
       - name: Unit tests
         run: |
           set -o pipefail
           rm -rf TestResults.xcresult
+          mkdir -p "$GITHUB_WORKSPACE/build/CompilationCache"
           xcodebuild test \
             -project "$PROJECT" \
             -scheme "$SCHEME" \
@@ -188,6 +189,19 @@ jobs:
             -destination "$DESTINATION" \
             -resultBundlePath TestResults.xcresult \
             -enableCodeCoverage NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="$GITHUB_WORKSPACE/build/CompilationCache" \
+            COMPILATION_CACHE_KEEP_CAS_DIRECTORY=YES \
+            COMPILATION_CACHE_LIMIT_SIZE=2000000000 \
+            SWIFT_ENABLE_COMPILE_CACHE=YES \
+            CLANG_ENABLE_COMPILE_CACHE=YES \
+            SWIFT_ENABLE_EXPLICIT_MODULES=YES \
+            CLANG_ENABLE_EXPLICIT_MODULES=YES \
+            SWIFT_ENABLE_PREFIX_MAPPING=YES \
+            SWIFT_ENABLE_PROJECT_PREFIX_MAPPING=YES \
+            CLANG_ENABLE_PREFIX_MAPPING=YES \
+            CLANG_ENABLE_PROJECT_PREFIX_MAPPING=YES \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Upload unit test results
@@ -212,6 +226,7 @@ jobs:
       - name: Release build smoke (arm64)
         run: |
           set -o pipefail
+          mkdir -p "$GITHUB_WORKSPACE/build/CompilationCache"
           xcodebuild build \
             -project "$PROJECT" \
             -scheme "$SCHEME" \
@@ -219,6 +234,22 @@ jobs:
             -destination "$DESTINATION" \
             ARCHS=arm64 \
             ONLY_ACTIVE_ARCH=NO \
+            DEBUG_INFORMATION_FORMAT=dwarf \
+            ENABLE_CODE_COVERAGE=NO \
+            CLANG_COVERAGE_MAPPING=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="$GITHUB_WORKSPACE/build/CompilationCache" \
+            COMPILATION_CACHE_KEEP_CAS_DIRECTORY=YES \
+            COMPILATION_CACHE_LIMIT_SIZE=2000000000 \
+            SWIFT_ENABLE_COMPILE_CACHE=YES \
+            CLANG_ENABLE_COMPILE_CACHE=YES \
+            SWIFT_ENABLE_EXPLICIT_MODULES=YES \
+            CLANG_ENABLE_EXPLICIT_MODULES=YES \
+            SWIFT_ENABLE_PREFIX_MAPPING=YES \
+            SWIFT_ENABLE_PROJECT_PREFIX_MAPPING=YES \
+            CLANG_ENABLE_PREFIX_MAPPING=YES \
+            CLANG_ENABLE_PROJECT_PREFIX_MAPPING=YES \
             CODE_SIGNING_ALLOWED=NO
 
       # The DMG that ships is the Direct target, whose updater code no other step
@@ -228,6 +259,7 @@ jobs:
         if: ${{ github.event_name == 'schedule' || github.base_ref == 'master' }}
         run: |
           set -o pipefail
+          mkdir -p "$GITHUB_WORKSPACE/build/CompilationCache"
           xcodebuild build \
             -project "$PROJECT" \
             -scheme "$DIRECT_SCHEME" \
@@ -235,7 +267,30 @@ jobs:
             -destination "$DESTINATION" \
             ARCHS=arm64 \
             ONLY_ACTIVE_ARCH=NO \
+            DEBUG_INFORMATION_FORMAT=dwarf \
+            ENABLE_CODE_COVERAGE=NO \
+            CLANG_COVERAGE_MAPPING=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="$GITHUB_WORKSPACE/build/CompilationCache" \
+            COMPILATION_CACHE_KEEP_CAS_DIRECTORY=YES \
+            COMPILATION_CACHE_LIMIT_SIZE=2000000000 \
+            SWIFT_ENABLE_COMPILE_CACHE=YES \
+            CLANG_ENABLE_COMPILE_CACHE=YES \
+            SWIFT_ENABLE_EXPLICIT_MODULES=YES \
+            CLANG_ENABLE_EXPLICIT_MODULES=YES \
+            SWIFT_ENABLE_PREFIX_MAPPING=YES \
+            SWIFT_ENABLE_PROJECT_PREFIX_MAPPING=YES \
+            CLANG_ENABLE_PREFIX_MAPPING=YES \
+            CLANG_ENABLE_PROJECT_PREFIX_MAPPING=YES \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Save compilation cache
+        if: always() && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop')
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/CompilationCache
+          key: cas-${{ runner.os }}-${{ runner.arch }}-xcode${{ steps.xcode.outputs.version }}-${{ github.sha }}
 
   # Single required status for branch protection on both develop and master.
   pr-checks:

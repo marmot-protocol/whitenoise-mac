@@ -103,7 +103,7 @@
             "Older Sidebar Results",
             [
                 DebugScreen("loading more", "Earlier messages are still loading.", find("market", messages: .older))
-                    .shows { $0.messageMatches?.isLoadingMore == true && $0.heldChatReads.first?.didReach == true },
+                    .shows { $0.messageMatches?.hasMoreResults == true && $0.heldChatReads.first?.didReach == true },
                 DebugScreen(
                     "try again", "The first attempt to read older matches failed.", find("market", messages: .retry)
                 )

@@ -2750,6 +2750,7 @@ struct NotificationIdentifierMatchingTests {
 
         let matched = MacLocalNotificationCenter.notificationIdentifiers(
             matchingAccountIdHexes: ["ABCDEF1234567890", "2222", "  "],
+            groupIdHexes: nil,
             in: delivered
         )
 
@@ -2764,6 +2765,7 @@ struct NotificationIdentifierMatchingTests {
 
         let matched = MacLocalNotificationCenter.notificationIdentifiers(
             matchingAccountIdHexes: ["abcdef"],
+            groupIdHexes: nil,
             in: delivered,
             includingIdentifiers: ["already-delivered", "just-posted", "", "just-posted"]
         )

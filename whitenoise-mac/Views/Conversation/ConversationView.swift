@@ -255,6 +255,7 @@ struct ConversationView: View {
         let agentActions = model.agents.actions(
             memberCount: model.snapshot?.header.memberCount,
             isDirect: chat.isDirect,
+            directPeerAccountIdHex: chat.directPeerAccountIdHex,
             localAccountIdHex: model.account.accountIdHex,
             uninterruptibleAgents: agentTranscript.uninterruptibleAgents,
             navigateToMessage: { targetMessageId in
@@ -294,7 +295,8 @@ struct ConversationView: View {
             isSelectionMode: workspace.isTimelineSelectionMode,
             localeIdentifier: locale.identifier,
             referenceDay: Calendar.current.ordinality(of: .day, in: .era, for: timestampReferenceDate) ?? 0,
-            isDirect: chat.isDirect
+            isDirect: chat.isDirect,
+            directPeerAccountIdHex: chat.directPeerAccountIdHex
         )
         let searchMatchMessageId = model.search.isActive ? model.search.currentMatchMessageId : nil
         let searchHighlight = model.search.isActive ? MessageSearchHighlight(query: model.search.query) : nil
@@ -812,9 +814,12 @@ struct ConversationView: View {
             }
         }
         // The conversation's one translation session, here rather than on the reused rows.
-        .background { MessageTranslationHost(translation: model.translation) }
+        .background { MessageTranslationHost(translation: model.translation, downloads: model.translationDownloads) }
         // The composer's, for drafts, into the language chosen for them.
-        .background { ComposerTranslationHost(translation: model.composerTranslation) }
+        .background {
+            ComposerTranslationHost(
+                translation: model.composerTranslation, downloads: model.translationDownloads)
+        }
         .conversationToolbar(
             messenger: messengerContext,
             chat: chatWithHeaderAvatar,

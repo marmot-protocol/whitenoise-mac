@@ -905,29 +905,24 @@ struct AccountAttachmentLibraryTests {
         try #require(settledInitial)
 
         // Verify rendered category picker, chat filter, and empty Files toggle via real UI clicks.
-        let initialDrawing = try #require(
+        try #require(
             await host.settleDrawing { rep in
                 DrawnText.contains(L10n.string("Media"), in: rep)
                     && DrawnText.contains(L10n.string("Files"), in: rep)
                     && DrawnText.contains(L10n.string("All Chats"), in: rep)
-            }
+            } != nil
         )
-        if let filesPoint = DrawnText.center(of: L10n.string("Files"), in: initialDrawing) {
-            host.click(at: filesPoint)
-            let filesDrawing = try #require(
-                await host.settleDrawing { rep in
-                    DrawnText.contains(L10n.string("No files"), in: rep)
-                }
-            )
-            #expect(DrawnText.contains(L10n.string("No files"), in: filesDrawing))
-            if let mediaPoint = DrawnText.center(of: L10n.string("Media"), in: filesDrawing) {
-                host.click(at: mediaPoint)
-                let mediaReturned = await host.settleDrawing { rep in
-                    !DrawnText.contains(L10n.string("No files"), in: rep)
-                }
-                #expect(mediaReturned != nil)
-            }
+        // Vision can group "Media Files" into one line whose center hits the wrong segment.
+        try #require(await host.clickLabel(L10n.string("Files")))
+        let filesDrawing = await host.settleDrawing { rep in
+            DrawnText.contains(L10n.string("No files"), in: rep)
         }
+        try #require(filesDrawing != nil)
+        try #require(await host.clickLabel(L10n.string("Media")))
+        let mediaReturned = await host.settleDrawing { rep in
+            !DrawnText.contains(L10n.string("No files"), in: rep)
+        }
+        try #require(mediaReturned != nil)
         let content = try #require(host.window.contentView)
 
         // Verify Return triggers viewer opening on the current visual item.
@@ -1440,13 +1435,8 @@ struct AccountAttachmentLibraryTests {
         )
         try #require(await waitUntil { controller.state == .listening })
 
-        let libraryWindow = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 320),
-            styleMask: [.titled, .closable],
-            backing: .buffered,
-            defer: false
-        )
-        libraryWindow.isReleasedWhenClosed = false
+        // The coordinator brings its registered window forward even with an empty show closure.
+        let libraryWindow = OffscreenTestWindow(size: CGSize(width: 480, height: 320), styleMask: [.titled, .closable])
         let otherWindow = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 480, height: 320),
             styleMask: [.titled, .closable],

@@ -7,6 +7,11 @@ struct AppLaunchConfiguration {
     /// root and keychain items and connect to relays for the whole run.
     let isUnitTestHost: Bool
 
+    /// Keep the development unit-test host in the background. Interactive fixtures need their windows.
+    var isBackgroundTestHost: Bool {
+        isUnitTestHost && !isUIFixture && AppFlavor.current == .development
+    }
+
     /// A DEBUG launch on an in-memory fixture runtime (`-uiFixture`), which the shell keeps off
     /// the network and away from system prompts.
     var isUIFixture: Bool {

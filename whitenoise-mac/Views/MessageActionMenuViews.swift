@@ -194,10 +194,7 @@ struct MessageRowAction: Identifiable {
         now: Date = .now,
         dismiss: @escaping () -> Void = {}
     ) -> MessageRowAction? {
-        guard message.presentation == .chat, message.canCopyText, !message.isOutgoing, !message.isDeleted,
-            !message.isUndeliveredSend(at: now), message.pollDeliveryIndicator != .failed,
-            translation.isAvailable,
-            let text = MessageTranslationText.translatable(message)
+        guard translation.isAvailable, let request = MessageTranslationRequest(message, now: now)
         else { return nil }
         let messageId = message.id
         switch translation.phase(for: messageId) {
@@ -218,11 +215,6 @@ struct MessageRowAction: Identifiable {
                 dismiss()
             }
         case .failed, nil:
-            let request = MessageTranslationRequest(
-                messageId: messageId,
-                text: text,
-                sourceDigest: MessageTranslationSource.digest(of: message.body)
-            )
             return MessageRowAction(
                 kind: .translate, title: L10n.string("Translate"), systemImage: "globe", role: nil
             ) {
