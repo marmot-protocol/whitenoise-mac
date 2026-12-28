@@ -6,6 +6,8 @@ struct AgentRowActions {
     var canAnswerSecret: Bool
     /// A direct chat, where the agent hears every message; in a group it hears one that mentions it.
     var isDirectChat: Bool
+    /// The person or agent a direct chat is with; an item from anyone else in it names its sender.
+    var directPeerAccountIdHex: String?
     /// The signed-in user's account id, used only for display-only rights/owner hints (`D-182`).
     var localAccountIdHex: String = ""
     /// The agents (lowercased account ids) that take no interrupts (`D-196`).
@@ -21,6 +23,17 @@ struct AgentRowActions {
 
     func canInterrupt(_ agentAccountIdHex: String) -> Bool {
         !uninterruptibleAgents.contains(agentAccountIdHex.lowercased())
+    }
+
+    /// Whether an item's row names who sent it: always in a group, and in a direct chat only when
+    /// the chat's title does not already (`ChatLineSenderPrefix`).
+    func namesSender(of message: MessageItem) -> Bool {
+        ChatLineSenderPrefix.resolve(
+            isDirect: isDirectChat,
+            directPeerAccountIdHex: directPeerAccountIdHex,
+            senderAccountIdHex: message.senderAccountIdHex,
+            isOutgoing: message.isOutgoing
+        ) == .name
     }
 
     static var inert: AgentRowActions {
@@ -46,7 +59,7 @@ struct AgentItemRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
-                if !actions.isDirectChat || item.firstEventMissing, !isNested, !message.senderName.isEmpty {
+                if actions.namesSender(of: message) || item.firstEventMissing, !isNested, !message.senderName.isEmpty {
                     Text(verbatim: message.senderName)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(WNColor.backgroundContentSecondary)

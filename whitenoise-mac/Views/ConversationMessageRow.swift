@@ -250,6 +250,8 @@ struct ConversationMessageRow: View {
     /// open chat). Required so callers cannot silently fail open on agent secret answers or
     /// misclassify group moderation and sender chrome.
     let isDirect: Bool
+    /// The person a direct chat is with; a message from anyone else in it names its sender.
+    let directPeerAccountIdHex: String?
     /// Whether this account can vote here; mirrors whether the composer is usable.
     var canVoteInPolls = false
     /// Whether in-chat Find is currently open.
@@ -360,6 +362,7 @@ struct ConversationMessageRow: View {
                 customEmojiImages: conversationModel.customEmojiImages,
                 conversationModel: conversationModel,
                 isDirect: isDirect,
+                directPeerAccountIdHex: directPeerAccountIdHex,
                 isSearchActive: isSearchActive,
                 isReadOnly: !canVoteInPolls,
                 showsDebugMetadata: showsDebugMetadata,
@@ -433,13 +436,18 @@ struct ConversationMessageRow: View {
 extension ConversationMessageRow {
     /// A poll or unsupported-event card names its sender only at the start of a run, like a bubble.
     fileprivate var showsSenderName: Bool {
-        cluster.startsCluster && MessageBubble.showsSenderIdentity(for: message, isDirect: isDirect)
+        cluster.startsCluster && showsSenderIdentity
     }
 
-    /// An incoming group poll's avatar gutter, matching a bubble's: every row of a run keeps it,
+    private var showsSenderIdentity: Bool {
+        MessageBubble.showsSenderIdentity(
+            for: message, isDirect: isDirect, directPeerAccountIdHex: directPeerAccountIdHex)
+    }
+
+    /// An incoming poll's avatar gutter, matching a bubble's: every row of a run keeps it,
     /// only the run's last row shows the avatar.
     fileprivate var pollSenderAvatar: PollSenderAvatar? {
-        guard MessageBubble.showsSenderIdentity(for: message, isDirect: isDirect) else { return nil }
+        guard showsSenderIdentity else { return nil }
         var showContact: (() -> Void)?
         if !workspace.isTimelineSelectionMode {
             showContact = { [workspace, message] in

@@ -1868,11 +1868,17 @@ struct ChatRowContent: View {
             return Self.attributedPreview(for: chat)
         }
         let prefix: Text
-        if chat.isDirect && searchResult.isOutgoing {
+        switch ChatLineSenderPrefix.resolve(
+            isDirect: chat.isDirect,
+            directPeerAccountIdHex: chat.directPeerAccountIdHex,
+            senderAccountIdHex: searchResult.senderId,
+            isOutgoing: searchResult.isOutgoing
+        ) {
+        case .you:
             prefix = Text(verbatim: String(format: L10n.string("You: %@", locale: locale), ""))
-        } else if chat.isDirect {
+        case .none:
             prefix = Text(verbatim: "")
-        } else {
+        case .name:
             prefix = Text(verbatim: "\(searchResult.senderName): ").font(.callout.weight(.semibold))
         }
         return prefix + SearchMatchHighlightStyle.sidebarText(searchResult.snippet.trimmedToWords())
@@ -1889,8 +1895,14 @@ struct ChatRowContent: View {
         guard let parts = chat.previewAttributionParts else {
             return glyph + Text(chat.preview)
         }
-        // A direct chat's title already names the one person who can have written it.
-        if chat.isDirect {
+        // An attributed line is never your own (see above), so this is `.none` or `.name`.
+        let prefix = ChatLineSenderPrefix.resolve(
+            isDirect: chat.isDirect,
+            directPeerAccountIdHex: chat.directPeerAccountIdHex,
+            senderAccountIdHex: chat.previewAttribution?.senderAccountIdHex,
+            isOutgoing: false
+        )
+        if prefix == .none {
             return glyph + Text(parts.body)
         }
         return Text(verbatim: parts.senderName).font(.callout.weight(.semibold))

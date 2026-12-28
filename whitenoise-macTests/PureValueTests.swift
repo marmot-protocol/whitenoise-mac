@@ -46,26 +46,37 @@ struct PureValueTests {
     }
 
     @MainActor
-    @Test func senderIdentityShowsOnlyOnIncomingGroupMessages() throws {
-        // A DM has one possible sender, so naming them above every bubble is noise; a group needs
-        // the name (and avatar) to tell members apart. Own messages never carry either.
-        let messages = performanceMessageItems(count: 2)
-        let outgoing = messages[0]
-        let incoming = messages[1]
-        try #require(outgoing.isOutgoing && !incoming.isOutgoing)
+    @Test func senderIdentityShowsWhereTheTitleDoesNotNameTheSender() {
+        func shows(from sender: String, isOutgoing: Bool = false, isDirect: Bool, peer: String? = nil) -> Bool {
+            let message = MessageItem(
+                id: "m", senderAccountIdHex: sender, senderName: "Name", body: "Hi", sentAt: .now,
+                isOutgoing: isOutgoing)
+            return MessageBubble.showsSenderIdentity(
+                for: message, isDirect: isDirect, directPeerAccountIdHex: peer)
+        }
+        #expect(shows(from: "alice", isDirect: false))
+        #expect(!shows(from: "me", isOutgoing: true, isDirect: false))
+        #expect(!shows(from: "alice", isDirect: true, peer: "alice"))
+        #expect(!shows(from: "me", isOutgoing: true, isDirect: true, peer: "alice"))
+        // An unnamed group down to two members is a direct chat, with the third's messages still in it.
+        #expect(shows(from: "bob", isDirect: true, peer: "alice"))
+    }
 
-        let group = chatListOrderingTestItem(id: "group", title: "Group", date: nil)
-        let direct = ChatItem(
-            id: "dm", title: "Alice", subtitle: "", preview: "", updatedAt: nil, avatarSeed: "alice",
-            pictureURL: nil, unreadCount: 0, isDirect: true, pendingConfirmation: false,
-            selfMembership: .member
-        )
-
-        #expect(MessageBubble.showsSenderIdentity(for: incoming, in: group))
-        #expect(!MessageBubble.showsSenderIdentity(for: outgoing, in: group))
-        #expect(!MessageBubble.showsSenderIdentity(for: incoming, in: direct))
-        #expect(!MessageBubble.showsSenderIdentity(for: outgoing, in: direct))
-        #expect(!MessageBubble.showsSenderIdentity(for: incoming, in: nil))
+    @MainActor
+    @Test func anAgentRowNamesItsSenderWhereTheTitleDoesNot() {
+        func names(_ sender: String, isOutgoing: Bool = false, isDirect: Bool) -> Bool {
+            var actions = AgentRowActions.inert
+            actions.isDirectChat = isDirect
+            actions.directPeerAccountIdHex = isDirect ? "agent" : nil
+            return actions.namesSender(
+                of: MessageItem(
+                    id: "m", senderAccountIdHex: sender, senderName: "Name", body: "Hi", sentAt: .now,
+                    isOutgoing: isOutgoing))
+        }
+        #expect(!names("agent", isDirect: true))
+        #expect(names("former-agent", isDirect: true))
+        #expect(!names("me", isOutgoing: true, isDirect: true))
+        #expect(names("agent", isDirect: false))
     }
 
     @MainActor
