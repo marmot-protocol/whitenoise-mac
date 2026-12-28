@@ -29,8 +29,8 @@ import SwiftUI
 /// identity is made — the button that minted one outright, in the time it took to press it, is
 /// what left every new account sitting under a hex id with no profile. The pane behind it is the
 /// prototype's `SignUpView` and Flutter's `SignupScreen`, and neither creates anything either
-/// until its own button is pressed. This one therefore has no in-flight label: nothing is in
-/// flight.
+/// until its own button is pressed. On a first launch either button does work before its pane:
+/// it saves the proxy choice and opens the runtime (`WelcomeExit`), and shows a spinner meanwhile.
 ///
 /// The copy is the prototype's, two words each. `Log in with Key` and `Create New Identity` were
 /// more precise and were also the two longest strings on the pane — and neither precision was
@@ -44,6 +44,8 @@ struct OnboardingWelcomeView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
     @State private var proxySheet: ProxySettingsModel?
+    /// The button whose tap is saving the proxy choice and opening the runtime.
+    @State private var opening: WelcomeExit.Destination?
 
     /// Present only when this pane is not the end of the line — see
     /// `WorkspaceState.canLeaveAccountOnboarding`. Reached from Settings → Add Account there is an
@@ -65,6 +67,19 @@ struct OnboardingWelcomeView: View {
         !workspace.isAuthenticating && !workspace.isOffline && !workspace.launchRoute.settings.restartPending
     }
 
+    private func leave(for destination: WelcomeExit.Destination) {
+        guard opening == nil else { return }
+        guard WelcomeExit.opensRuntime(in: workspace) else {
+            WelcomeExit.enter(destination, in: workspace)
+            return
+        }
+        opening = destination
+        Task {
+            await WelcomeExit.leave(for: destination, in: workspace)
+            opening = nil
+        }
+    }
+
     /// Before any profile exists the proxy is set here, so the first connection already uses it.
     /// Hidden for Add Profile: the app behind it already connects, and Settings → Proxy is there.
     private var showsProxyEntry: Bool {
@@ -77,7 +92,7 @@ struct OnboardingWelcomeView: View {
             OnboardingProxyButton(kind: workspace.launchRoute.settings.savedKind) {
                 proxySheet = ProxySettingsModel.forWorkspace(workspace)
             }
-            .disabled(workspace.isAuthenticating || !ProxySettingsModel.canEdit(in: workspace))
+            .disabled(workspace.isAuthenticating || opening != nil || !ProxySettingsModel.canEdit(in: workspace))
         )
     }
 
@@ -90,7 +105,7 @@ struct OnboardingWelcomeView: View {
     var body: some View {
         OnboardingScaffold(
             exit: exit,
-            isExitEnabled: !workspace.isAuthenticating,
+            isExitEnabled: !workspace.isAuthenticating && opening == nil,
             trailing: proxyEntry,
             maximumHeroToContentSpacing: OnboardingLayout.titledHeroToContentSpacing
         ) {
@@ -116,22 +131,24 @@ struct OnboardingWelcomeView: View {
         } actions: {
             OnboardingActionButton(
                 title: L10n.string("Sign In"),
-                tier: .secondary
+                tier: .secondary,
+                isLoading: opening == .signIn
             ) {
-                workspace.showLogin()
+                leave(for: .signIn)
             }
-            .disabled(!canStart)
+            .disabled(!canStart || opening == .signUp)
             .accessibilityIdentifier("onboarding.log-in")
 
             OnboardingActionButton(
                 title: L10n.string("Sign Up"),
-                tier: .primary
+                tier: .primary,
+                isLoading: opening == .signUp
             ) {
-                workspace.showSignUp()
+                leave(for: .signUp)
             }
             // Return answers the pane's primary (S08).
             .keyboardShortcut(.defaultAction)
-            .disabled(!canStart)
+            .disabled(!canStart || opening == .signIn)
             .accessibilityIdentifier("onboarding.create-identity")
         }
         .sheet(item: $proxySheet, onDismiss: refreshProxyEntry) { model in

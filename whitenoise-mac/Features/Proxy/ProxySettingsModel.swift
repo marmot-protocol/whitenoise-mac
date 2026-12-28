@@ -205,7 +205,7 @@ final class ProxySettingsModel: Identifiable {
 
 extension ProxySettingsModel {
     /// The model for one presentation of the proxy screen. Before the first runtime opens the
-    /// choice stays in memory until sign-in saves it, so changing it there needs no restart.
+    /// choice stays in memory until Sign In or Sign Up saves it, so changing it there needs no restart.
     static func forWorkspace(_ workspace: WorkspaceState) -> ProxySettingsModel {
         let route = workspace.launchRoute
         return ProxySettingsModel(store: route.settings, keepsDraftUntilWelcomeExit: route.deferredUntilSignIn) {

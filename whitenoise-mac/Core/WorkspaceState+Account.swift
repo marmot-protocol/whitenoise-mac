@@ -1057,7 +1057,7 @@ extension WorkspaceState {
 
     private func transitionToPostDeletionOnboarding(storageRootPath: String) {
         client = nil
-        // The deletion removed the saved policy with the root; sign-in saves the route this
+        // The deletion removed the saved policy with the root; leaving Welcome saves the route this
         // process uses again.
         launchRoute.settings.forgetSavesAfterErasure()
         observabilityRuntimeGeneration &+= 1

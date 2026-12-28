@@ -13,7 +13,7 @@ import Observation
 ///
 /// Opening a Marmot runtime fixes MarmotKit's network policy for the whole process. On an empty
 /// root launch shows onboarding without one (`RuntimeLaunchGate`), the proxy choice made there
-/// stays a draft, and sign-in saves it once before the runtime opens. When the saved setting
+/// stays a draft, and leaving Welcome for Sign In or Sign Up saves it once before the runtime opens. When the saved setting
 /// stops startup, the failure screen replaces it through MDK's calls on the root.
 @MainActor
 @Observable
@@ -22,7 +22,7 @@ final class LaunchRoute {
     let settings: NetworkSettingsStore
     @ObservationIgnored let launchGate: RuntimeLaunchGate
     /// Launch on an empty root, or a completed "Delete All Local Data", shows onboarding without
-    /// a runtime. It opens when the user signs in or signs up.
+    /// a runtime. It opens when the user leaves Welcome for Sign In or Sign Up (`WelcomeExit`).
     var deferredUntilSignIn = false
     /// Connectivity monitoring was asked for before a runtime chose the route.
     @ObservationIgnored var monitoringWaitsForRuntime = false
