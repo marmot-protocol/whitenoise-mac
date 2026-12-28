@@ -1574,12 +1574,16 @@ struct ChatListTests: WorkspaceTestSupport {
     }
 
     @Test func globalMessageSearchTextNormalizesOrderedTokensAndBoundsSnippets() {
+        func matches(_ text: String, tokens: [String]) -> Bool {
+            GlobalMessageSearchText.matches(
+                searchableText: GlobalMessageSearchText.searchableText(text), tokens: tokens)
+        }
         let tokens = GlobalMessageSearchText.tokens(in: "  CAFÉ…shipped!  ")
 
-        #expect(GlobalMessageSearchText.matches("The Café package shipped today", tokens: tokens))
-        #expect(!GlobalMessageSearchText.matches("Shipped from the café", tokens: tokens))
+        #expect(matches("The Café package shipped today", tokens: tokens))
+        #expect(!matches("Shipped from the café", tokens: tokens))
         #expect(
-            GlobalMessageSearchText.matches(
+            matches(
                 "The Café package shipped today",
                 tokens: GlobalMessageSearchText.tokens(in: "cafe\u{0301} shipped")
             )
@@ -1588,7 +1592,7 @@ struct ChatListTests: WorkspaceTestSupport {
 
         let snippet = GlobalMessageSearchText.snippet(
             from: String(repeating: "prefix ", count: 80) + "Café shipped\nwith tracking",
-            tokens: tokens
+            literal: "café"
         )
         #expect(snippet.leading.hasPrefix("…"))
         #expect(snippet.match == "Café")
@@ -1598,7 +1602,7 @@ struct ChatListTests: WorkspaceTestSupport {
         let longToken = String(repeating: "x", count: 500)
         let longSnippet = GlobalMessageSearchText.snippet(
             from: "before \(longToken) after",
-            tokens: [longToken]
+            literal: longToken
         )
         #expect(longSnippet.match.count == 96)
         #expect(longSnippet.trailing.hasPrefix("…"))

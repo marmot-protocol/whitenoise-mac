@@ -418,12 +418,6 @@ extension WorkspaceState {
     /// drive an unauthorized retraction — the engine is the final authority, this is the local guard.
     /// Returns the message to show when the deletion failed, or `nil`.
     @discardableResult
-    func deleteForEveryone(_ message: MessageItem) async -> String? {
-        guard let target = messageDeletionTarget(for: message) else { return nil }
-        return await deleteForEveryone(target)
-    }
-
-    @discardableResult
     func deleteForEveryone(_ target: MessageDeletionTarget) async -> String? {
         let message = target.message
         guard let client, messageDeletionCapability(target).canDeleteForEveryone else { return nil }
@@ -449,12 +443,7 @@ extension WorkspaceState {
         }
     }
 
-    /// Delete From This Device: hide the message locally and persist the hidden id. Publishes nothing.
-    func deleteForMe(_ message: MessageItem) {
-        guard let target = messageDeletionTarget(for: message) else { return }
-        deleteForMe([target])
-    }
-
+    /// Delete From This Device: hide the messages locally and persist the hidden ids. Publishes nothing.
     /// One write of the hidden set and one transcript projection per chat, however many targets.
     func deleteForMe(_ targets: some Collection<MessageDeletionTarget>) {
         let allowed = targets.filter { messageDeletionCapability($0).canDeleteForMe }

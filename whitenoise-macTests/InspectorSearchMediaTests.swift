@@ -996,12 +996,12 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         )
     }
 
-    @Test func globalMessageSearchSnippetFallsBackToBoundedPrefixWhenNoTokenMatches() {
-        let shortSnippet = GlobalMessageSearchText.snippet(from: "Short note", tokens: ["missing"])
+    @Test func globalMessageSearchSnippetFallsBackToBoundedPrefixWhenNothingMatches() {
+        let shortSnippet = GlobalMessageSearchText.snippet(from: "Short note", literal: "missing")
         #expect(shortSnippet == GlobalMessageSearchSnippet(leading: "Short note", match: "", trailing: ""))
 
         let longText = String(repeating: "a", count: 200)
-        let longSnippet = GlobalMessageSearchText.snippet(from: longText, tokens: ["missing"])
+        let longSnippet = GlobalMessageSearchText.snippet(from: longText, literal: "missing")
         #expect(longSnippet.match.isEmpty)
         #expect(longSnippet.trailing.isEmpty)
         #expect(longSnippet.leading == String(repeating: "a", count: 160) + "…")

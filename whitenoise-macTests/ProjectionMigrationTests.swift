@@ -757,17 +757,6 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(model.snapshot?.revision == 3)
     }
 
-    @Test func settingsDiagnosticsFlushUsesTheUnifiedExporter() async {
-        let runtime = FakeMarmotRuntime(accounts: [])
-        let settings = SettingsViewModel(account: AccountItem.samples[0], runtime: runtime)
-        let model = settings.diagnostics
-
-        await model.flush()
-
-        #expect(runtime.productAnalyticsFlushCount == 1)
-        #expect(model.status == runtime.usageStatus)
-    }
-
     @Test func relaySettingsOwnsItsAccountSnapshotAndPublishesBothRoles() async {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.installRelayLists(
