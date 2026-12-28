@@ -23,6 +23,11 @@ nonisolated enum UserFacingError {
         if let policyFailure = NetworkPolicyFailure(startupError: error) {
             return ProxySettingsPresentation.startupMessage(policyFailure, locale: AppLanguage.currentLocale)
         }
+        if let refusal = error as? HostNetworkRoute.RouteError {
+            return refusal == .unavailableWithThisProxy
+                ? L10n.string("This isn’t available while White Noise uses a proxy with a login.")
+                : L10n.string("This isn’t available until White Noise connects.")
+        }
         if let error = error as? MarmotKitError {
             return message(for: error, fallback: fallback)
         }

@@ -34204,6 +34204,71 @@
         }
       }
     },
+    "Checking for updates would connect without the proxy. To check here, set Proxy to Off and reopen White Noise.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Suche nach Updates würde sich ohne den Proxy verbinden. Um hier zu suchen, stelle den Proxy auf „Aus“ und öffne White Noise erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar actualizaciones se conectaría sin el proxy. Para buscarlas aquí, desactiva el proxy y vuelve a abrir White Noise."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Päivitysten tarkistus muodostaisi yhteyden ilman välityspalvelinta. Jos haluat tarkistaa ne täällä, poista välityspalvelin käytöstä ja avaa White Noise uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La recherche de mises à jour se connecterait sans le proxy. Pour la lancer ici, désactivez le proxy et rouvrez White Noise."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La ricerca di aggiornamenti si connetterebbe senza il proxy. Per cercarli qui, disattiva il proxy e riapri White Noise."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A verificação de atualizações se conectaria sem o proxy. Para verificar aqui, desative o proxy e abra o White Noise novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка обновлений подключилась бы в обход прокси. Чтобы проверить их здесь, выключите прокси и снова откройте White Noise."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncellemeleri denetlemek proxy olmadan bağlanır. Burada denetlemek için proxy’yi kapatın ve White Noise’u yeniden açın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查更新会绕过代理进行连接。如需在此检查，请将代理设为关闭，然后重新打开 White Noise。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢查更新會繞過代理進行連線。如需在此檢查，請將代理設為關閉，然後重新開啟 White Noise。"
+          }
+        }
+      }
+    },
     "Checking shared groups…": {
       "extractionState": "manual",
       "localizations": {
@@ -154184,6 +154249,136 @@
         }
       }
     },
+    "This isn’t available until White Noise connects.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist erst verfügbar, wenn White Noise verbunden ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto no estará disponible hasta que White Noise se conecte."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä on käytettävissä vasta, kun White Noise on muodostanut yhteyden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ceci ne sera disponible qu’une fois White Noise connecté."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non sarà disponibile finché White Noise non si connette."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isso só fica disponível quando o White Noise se conectar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это станет доступно, когда White Noise подключится."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu, White Noise bağlanana kadar kullanılamaz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 连接后才能使用此功能。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 連線後才能使用此功能。"
+          }
+        }
+      }
+    },
+    "This isn’t available while White Noise uses a proxy with a login.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist nicht verfügbar, solange White Noise einen Proxy mit Zugangsdaten verwendet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto no está disponible mientras White Noise use un proxy con credenciales."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä ei ole käytettävissä, kun White Noise käyttää välityspalvelinta, jossa on kirjautumistiedot."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ceci n’est pas disponible tant que White Noise utilise un proxy avec identifiants."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è disponibile finché White Noise usa un proxy con credenziali."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isso não está disponível enquanto o White Noise usa um proxy com credenciais."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это недоступно, пока White Noise использует прокси с учётными данными."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise kimlik bilgileri olan bir proxy kullandığı sürece bu kullanılamaz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 使用带登录凭据的代理时，此功能不可用。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 使用帶登入憑證的代理時，此功能無法使用。"
+          }
+        }
+      }
+    },
     "This leave is no longer blocked.": {
       "extractionState": "manual",
       "localizations": {
@@ -163456,6 +163651,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "有可用的更新"
+          }
+        }
+      }
+    },
+    "Updates Aren’t Checked with a Proxy": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit einem Proxy wird nicht nach Updates gesucht"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se buscan actualizaciones con un proxy"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Päivityksiä ei tarkisteta välityspalvelimen kanssa"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas de recherche de mises à jour avec un proxy"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con un proxy non si cercano aggiornamenti"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizações não são verificadas com um proxy"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "С прокси обновления не проверяются"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proxy ile güncellemeler denetlenmez"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用代理时不检查更新"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用代理時不檢查更新"
           }
         }
       }

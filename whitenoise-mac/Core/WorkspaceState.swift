@@ -945,7 +945,7 @@ final class WorkspaceState {
         // probe opens no socket until `startConnectivityMonitoring()` asks — so the production
         // implementations are safe as defaults even in tests that never go near the network.
         networkInterfaceMonitor: any NetworkInterfaceMonitoring = NWPathInterfaceMonitor(),
-        relayHostProbe: any RelayHostReachabilityProbing = TCPRelayHostProbe(),
+        relayHostProbe: any RelayHostReachabilityProbing = RoutedRelayHostProbe(base: TCPRelayHostProbe()),
         connectivityPolicy: ConnectivityPolicy = .standard
     ) {
         self.accountRoster = AccountRoster(accounts: accounts)

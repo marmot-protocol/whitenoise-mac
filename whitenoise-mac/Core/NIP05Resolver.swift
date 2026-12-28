@@ -25,15 +25,11 @@ struct NIP05Resolver: NIP05Resolving {
     /// A well-known identity document is a small name map, anything past this is hostile.
     private static let maxResponseBytes = 256 * 1024
 
-    private let session: URLSession
+    /// Injected by tests. `nil` builds a session per lookup on the route MDK uses
+    /// (`HostNetworkRoute`), so under a proxy the lookup goes through it or is refused.
+    private let session: URLSession?
 
-    init(
-        session: URLSession = URLSession(
-            configuration: Self.makeSessionConfiguration(),
-            delegate: NIP05RedirectPolicy(),
-            delegateQueue: nil
-        )
-    ) {
+    init(session: URLSession? = nil) {
         self.session = session
     }
 
@@ -65,6 +61,8 @@ struct NIP05Resolver: NIP05Resolving {
     /// hard byte cap without per-byte async suspensions while preserving the session's redirect
     /// delegate (`NIP05RedirectPolicy`).
     private func fetchBoundedBody(for request: URLRequest) async throws -> Data {
+        let session = try session ?? Self.routedSession(for: request)
+        defer { if self.session == nil { session.finishTasksAndInvalidate() } }
         let delegate = NIP05BoundedDataDelegate(maxBytes: Self.maxResponseBytes)
         let task = session.dataTask(with: request)
         task.delegate = delegate
@@ -77,13 +75,18 @@ struct NIP05Resolver: NIP05Resolving {
         }
     }
 
-    private static func makeSessionConfiguration() -> URLSessionConfiguration {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.urlCache = nil
-        configuration.timeoutIntervalForRequest = 10
-        configuration.timeoutIntervalForResource = 15
-        return configuration
+    private static func routedSession(for request: URLRequest) throws -> URLSession {
+        guard let url = request.url else { throw NIP05ResolutionError.invalidURL }
+        return try HostNetworkRoute.session(
+            for: url,
+            configure: { configuration in
+                configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+                configuration.urlCache = nil
+                configuration.timeoutIntervalForRequest = 10
+                configuration.timeoutIntervalForResource = 15
+            },
+            delegate: NIP05RedirectPolicy()
+        )
     }
 }
 
@@ -236,7 +239,9 @@ final class NIP05RedirectPolicy: NSObject, URLSessionTaskDelegate {
             task.cancel()
             return
         }
-        guard let url = request.url, RemoteImageURLPolicy.isAllowed(url) else {
+        guard let url = request.url, RemoteImageURLPolicy.isAllowed(url),
+            !Self.isOnionWithoutTor(url, decision: HostNetworkRoute.current())
+        else {
             completionHandler(nil)
             task.cancel()
             return
@@ -246,6 +251,13 @@ final class NIP05RedirectPolicy: NSObject, URLSessionTaskDelegate {
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         lock.withLock { redirectHopCountsByTask[task.taskIdentifier] = nil }
+    }
+
+    /// A redirect to an onion host, outside Tor, would ask this network's DNS for it.
+    nonisolated static func isOnionWithoutTor(_ url: URL, decision: HostNetworkRoute.Decision) -> Bool {
+        guard let host = url.host, HostNetworkRoute.isOnionName(host) else { return false }
+        if case .proxy(let proxy) = decision, proxy.resolvesNames { return false }
+        return true
     }
 }
 

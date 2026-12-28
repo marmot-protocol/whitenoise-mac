@@ -326,9 +326,13 @@ struct whitenoise_macApp: App {
                 )
             }
         }
-        // Sparkle waits for the runtime: before it opens, no route is chosen.
+        // Sparkle waits for the runtime: before it opens, no route is chosen. Under a proxy it
+        // stays off, since it connects directly.
         .onChange(of: workspace.client != nil, initial: true) { _, hasRuntime in
-            if hasRuntime { softwareUpdater.startIfAllowed() }
+            if hasRuntime {
+                softwareUpdater.startIfAllowed(
+                    keepsDirectConnectionsOff: HostNetworkRoute.keepsDirectConnectionsOff())
+            }
         }
         .onChange(of: workspace.accounts.filter(\.unlinked).map(\.accountIdHex), initial: true) {
             session.deviceUnlinks.remind(about: workspace.accounts)
