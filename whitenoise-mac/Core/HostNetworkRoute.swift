@@ -142,7 +142,7 @@ nonisolated enum HostNetworkRoute {
     }()
 }
 
-extension HostNetworkRoute.Proxy {
+nonisolated extension HostNetworkRoute.Proxy {
     /// A SOCKS5 hop that never falls back to a direct connection. With a hostname target the
     /// proxy resolves the name.
     nonisolated var configuration: ProxyConfiguration {
@@ -157,7 +157,7 @@ extension HostNetworkRoute.Proxy {
     }
 }
 
-extension HostNetworkRoute {
+nonisolated extension HostNetworkRoute {
     /// Routes a URLSession the same way; throws instead of letting a refused request go out
     /// directly.
     static func apply(_ decision: Decision, to configuration: URLSessionConfiguration) throws {
@@ -184,7 +184,7 @@ extension HostNetworkRoute {
     }
 }
 
-extension NWParameters {
+nonisolated extension NWParameters {
     /// Sends this connection through `proxy` as a SOCKS5 tunnel to the connection's endpoint.
     /// No failover to direct.
     nonisolated func setSOCKSProxy(_ proxy: HostNetworkRoute.Proxy) {

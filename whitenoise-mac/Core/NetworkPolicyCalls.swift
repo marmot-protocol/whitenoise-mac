@@ -129,7 +129,7 @@ nonisolated enum NetworkPolicyFailure: Error, Equatable {
 
 /// What startup and sign-in say about the proxy setting. In Core because `UserFacingError` and
 /// `LaunchRoute` speak it; the proxy screen's own wording stays in `ProxySettingsPresentation`.
-extension NetworkPolicyFailure {
+nonisolated extension NetworkPolicyFailure {
     /// Why startup stopped at the saved proxy setting.
     func startupMessage(locale: Locale) -> String {
         switch self {

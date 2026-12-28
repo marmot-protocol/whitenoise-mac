@@ -102,25 +102,34 @@ final class ProxySettingsModel: Identifiable {
     }
 
     func load() async {
+        let shown = draft
         live = await store.live()
         if keepsDraftUntilWelcomeExit {
             // Nothing is saved before the Welcome exit; an in-app erase
             // removed anything saved earlier.
-            setLoaded(store.welcomeDraft ?? NetworkChoice(status: live), state: .loaded, storedLogin: false)
+            setLoaded(
+                store.welcomeDraft ?? NetworkChoice(status: live), state: .loaded, storedLogin: false,
+                replacing: shown)
             return
         }
         switch await store.saved(on: target()) {
         case .success(let saved):
-            setLoaded(NetworkChoice(status: saved ?? live), state: .loaded, storedLogin: saved?.authenticated ?? false)
+            setLoaded(
+                NetworkChoice(status: saved ?? live), state: .loaded, storedLogin: saved?.authenticated ?? false,
+                replacing: shown)
         case .failure(.busy):
-            setLoaded(NetworkChoice(status: live), state: .busy, storedLogin: false)
+            setLoaded(NetworkChoice(status: live), state: .busy, storedLogin: false, replacing: shown)
         case .failure:
-            setLoaded(NetworkChoice(status: live), state: .savedUnreadable, storedLogin: false)
+            setLoaded(NetworkChoice(status: live), state: .savedUnreadable, storedLogin: false, replacing: shown)
         }
     }
 
-    private func setLoaded(_ choice: NetworkChoice, state: LoadState, storedLogin: Bool) {
-        draft = choice
+    /// `shown` is the draft when the reads began. An edit made while they ran (the reread after a
+    /// save leaves the form editable) stays, measured against what was loaded.
+    private func setLoaded(
+        _ choice: NetworkChoice, state: LoadState, storedLogin: Bool, replacing shown: NetworkChoice
+    ) {
+        if draft == shown { draft = choice }
         original = choice
         hasStoredLogin = storedLogin
         loadState = state

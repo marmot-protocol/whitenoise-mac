@@ -44,6 +44,35 @@ struct ProxySettingsModelTests {
         #expect(!model.routeInUseDiffers)
     }
 
+    @Test func anEditMadeWhileTheScreenRereadsIsKept() async {
+        let held = HeldCall()
+        let reads = Mutex(0)
+        var calls = NetworkPolicyCalls.unanswered
+        calls.savedOnRoot = { [torStatus] _ in
+            let read = reads.withLock { count in
+                count += 1
+                return count
+            }
+            // The reread Settings starts after a save.
+            if read == 2 { await held.wait() }
+            return torStatus
+        }
+        let model = ProxySettingsModel(
+            store: .test(calls: calls), keepsDraftUntilWelcomeExit: false, target: { .root(path: "/unused") })
+        await model.load()
+
+        let reread = Task { await model.load() }
+        while !held.started { await Task.yield() }
+        model.setEndpoint("192.168.1.21:9050")
+        held.release()
+        await reread.value
+
+        #expect(model.draft.endpoint == "192.168.1.21:9050")
+        #expect(model.original.endpoint == "192.168.1.20:9050")
+        #expect(model.hasChanges)
+        #expect(model.loadState == .loaded)
+    }
+
     @Test func startsFromTheSavedChoice() async {
         let model = model(ScriptedPolicyCalls([], saved: .success(torStatus)))
 
