@@ -134,7 +134,7 @@ struct RemoteSignerSettingsSection: View {
             OnboardingCard {
                 RemoteSignerFlowPane(
                     model: model.reconnectModel,
-                    titleKey: "Reconnect Signer",
+                    titleKey: "Profile Keys",
                     showsWelcomeHero: false,
                     isExternalBusy: model.isBusy,
                     runtimeProvider: { model.runtime },

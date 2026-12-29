@@ -52,6 +52,20 @@ import Testing
         )
     }
 
+    @Test func editingARefusedBunkerLinkClearsThePreviousError() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.nip46SessionFactory = { _ in throw Nip46ErrorFfi.Invalid }
+        let scrubber = RemoteSignerClipboardScrubber(pasteboard: FakePasteboard(string: nil))
+        let model = RemoteSignerSignInModel(clipboardScrubber: scrubber)
+        model.bunkerLink = Self.validBunkerURI
+        await model.preparePermissionReview { runtime }
+        try #require(model.entryError != nil)
+
+        model.bunkerLink = Self.validBunkerURI + "-replacement"
+        #expect(model.entryError == nil)
+        #expect(model.draft.isSubmittable)
+    }
+
     // MARK: - Permission grouping
 
     @Test func permissionGroupsClassifyAllMdkV2GrantsAndUnknownGrants() {
@@ -385,7 +399,7 @@ import Testing
             if case .failed = model.step { break }
             try? await Task.sleep(nanoseconds: 5_000_000)
         }
-        #expect(model.step == .failed(RemoteSignerErrorCopy.message(for: Nip46ErrorFfi.Rejected)))
+        #expect(model.step == .failed(RemoteSignerErrorCopy.message(for: Nip46ErrorFfi.Rejected, context: .signIn)))
         #expect(workspace.activeAccount?.accountIdHex == existingLocal.accountIdHex)
 
         // 2. AccountUnlinked during adoption.

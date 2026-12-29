@@ -62,7 +62,7 @@ struct OnboardingRemoteSignerReconnectView: View {
     var body: some View {
         RemoteSignerFlowPane(
             model: model,
-            titleKey: "Reconnect Signer",
+            titleKey: AccountSetupGuide.headingKey(step),
             showsWelcomeHero: false,
             isExternalBusy: coordinator.isBusy,
             runtimeProvider: { coordinator.runtime },
@@ -87,6 +87,7 @@ struct OnboardingRemoteSignerReconnectView: View {
 /// Shared onboarding-card scaffold for both fresh NIP-46 sign-in and account-setup reconnect.
 struct RemoteSignerFlowPane: View {
     @Environment(\.locale) private var locale
+    @Environment(\.openURL) private var openURL
     @Bindable var model: RemoteSignerSignInModel
     let titleKey: String
     let showsWelcomeHero: Bool
@@ -114,13 +115,15 @@ struct RemoteSignerFlowPane: View {
         switch model.draft {
         case .privateKeyInstead:
             L10n.string(
-                "That’s a private key, not a bunker link. Go back to Sign In to use a private key.",
+                showsWelcomeHero
+                    ? "That’s a private key, not a bunker link. Go back to Sign In to use a private key."
+                    : "That’s a private key. Paste a bunker link from your signer app.",
                 locale: locale
             )
         case .invalid:
             L10n.string("That bunker link isn’t valid. Check it and try again.", locale: locale)
         case .empty, .valid:
-            model.entryError
+            isPreparingSession ? nil : model.entryError
         }
     }
 
@@ -128,10 +131,11 @@ struct RemoteSignerFlowPane: View {
         OnboardingScaffold(
             exit: .back { handleBack() },
             isExitEnabled: canStepBack,
-            title: L10n.string(paneTitleKey, locale: locale),
-            maximumHeroToContentSpacing: OnboardingLayout.titledHeroToContentSpacing
+            title: L10n.string(titleKey, locale: locale),
+            maximumHeroToContentSpacing: OnboardingLayout.accountSetupHeroToContentSpacing
         ) {
             hero
+                .frame(width: OnboardingLayout.contentWidth)
         } content: {
             content
         } actions: {
@@ -143,11 +147,8 @@ struct RemoteSignerFlowPane: View {
         }
     }
 
-    private var paneTitleKey: String {
-        switch model.step {
-        case .reviewPermissions: "Allow This Signer"
-        case .enterLink, .connecting, .adopting, .failed: titleKey
-        }
+    private var pendingApproval: RemoteSignerAuthChallenge? {
+        model.hasAcknowledgedAuth ? nil : model.authChallenge
     }
 
     @ViewBuilder
@@ -164,7 +165,7 @@ struct RemoteSignerFlowPane: View {
                     markWidth: OnboardingLayout.accountSetupMarkWidth,
                     title: L10n.string("Reconnect Remote Signer", locale: locale),
                     titleFont: OnboardingLayout.paneHeadingFont,
-                    subtitle: L10n.string("Paste a new bunker link from your signer to continue setup.", locale: locale)
+                    subtitle: L10n.string("Paste a new bunker link from your signer app.", locale: locale)
                 )
             }
         case .reviewPermissions:
@@ -177,20 +178,36 @@ struct RemoteSignerFlowPane: View {
                     locale: locale
                 )
             )
-        case .connecting, .adopting:
+        case .connecting:
+            if let challenge = pendingApproval {
+                OnboardingMarkHero(
+                    markWidth: OnboardingLayout.accountSetupMarkWidth,
+                    title: L10n.string("Signer Approval Required", locale: locale),
+                    titleFont: OnboardingLayout.paneHeadingFont,
+                    subtitle: String(
+                        format: L10n.string(
+                            "Approve the request on %@, then return here and click “I’ve Finished”.",
+                            locale: locale
+                        ),
+                        locale: locale,
+                        challenge.displayHost
+                    )
+                )
+            } else if model.hasAcknowledgedAuth {
+                OnboardingMarkHero(markWidth: OnboardingLayout.accountSetupMarkWidth)
+            } else {
+                OnboardingMarkHero(
+                    markWidth: OnboardingLayout.accountSetupMarkWidth,
+                    title: L10n.string("Connecting to Signer…", locale: locale),
+                    titleFont: OnboardingLayout.paneHeadingFont,
+                    subtitle: L10n.string("Approve the connection request in your signer app.", locale: locale)
+                )
+            }
+        case .adopting:
             OnboardingMarkHero(
                 markWidth: OnboardingLayout.accountSetupMarkWidth,
-                title: L10n.string(
-                    model.step == .adopting ? "Setting Up Profile…" : "Connecting to Signer…",
-                    locale: locale
-                ),
-                titleFont: OnboardingLayout.paneHeadingFont,
-                subtitle: L10n.string(
-                    model.step == .adopting
-                        ? "Signer connected. Finishing sign-in on this Mac."
-                        : "Approve the connection request in your signer app.",
-                    locale: locale
-                )
+                title: L10n.string("Signer Connected", locale: locale),
+                titleFont: OnboardingLayout.paneHeadingFont
             )
         case .failed:
             OnboardingMarkHero(
@@ -234,47 +251,45 @@ struct RemoteSignerFlowPane: View {
             }
 
         case .reviewPermissions(let permissions):
-            RemoteSignerPermissionsReviewSection(permissions: permissions)
+            RemoteSignerPermissionsReviewSection(isPairing: true, permissions: permissions)
 
-        case .connecting, .adopting:
-            VStack(spacing: 16) {
-                if let challenge = model.authChallenge {
-                    RemoteSignerAuthChallengeCard(
-                        challenge: challenge,
-                        hasAcknowledged: model.hasAcknowledgedAuth,
-                        onAcknowledge: { model.acknowledgeAuthChallenge() },
-                        onCancel: nil
-                    )
-                } else {
-                    HStack(spacing: 12) {
-                        ProgressView()
-                            .controlSize(.small)
-                        Text(
-                            L10n.string(
-                                model.step == .adopting
-                                    ? "Preparing your profile…"
-                                    : "Waiting for your signer to respond…",
-                                locale: locale
-                            )
+        case .connecting:
+            if pendingApproval == nil {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(
+                        L10n.string(
+                            model.hasAcknowledgedAuth
+                                ? "Waiting for your signer to confirm…"
+                                : "Waiting for your signer to respond…",
+                            locale: locale
                         )
-                        .font(.subheadline)
-                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .background(WNColor.fillSecondary, in: .rect(cornerRadius: 10, style: .continuous))
+                    )
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
+        case .adopting:
+            EmptyView()
+
         case .failed(let message):
-            AccountSetupCallout(
-                titleKey: "Connection Failed",
-                symbol: "exclamationmark.circle",
-                isError: true
-            ) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Image(systemName: "exclamationmark.circle")
+                    .font(.title3)
+                    .foregroundStyle(WNCalloutIntent.error.accent)
+                    .accessibilityHidden(true)
                 Text(message)
+                    .foregroundStyle(WNColor.textPrimary.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                WNCalloutIntent.error.background,
+                in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
+            )
+            .accessibilityElement(children: .combine)
         }
     }
 
@@ -303,6 +318,18 @@ struct RemoteSignerFlowPane: View {
             .accessibilityIdentifier("onboarding.bunker-approve")
 
         case .connecting:
+            if let challenge = pendingApproval {
+                OnboardingActionButton(title: L10n.string("Open Approval Page", locale: locale)) {
+                    openURL(challenge.url)
+                }
+                .accessibilityIdentifier("remote-signer.open-auth-url")
+
+                OnboardingActionButton(title: L10n.string("I’ve Finished", locale: locale), tier: .secondary) {
+                    model.acknowledgeAuthChallenge()
+                }
+                .accessibilityIdentifier("remote-signer.complete-auth")
+            }
+
             OnboardingActionButton(
                 title: L10n.string("Cancel", locale: locale),
                 tier: .secondary
@@ -314,7 +341,7 @@ struct RemoteSignerFlowPane: View {
 
         case .adopting:
             OnboardingActionButton(
-                title: L10n.string("Setting Up Profile…", locale: locale),
+                title: L10n.string(showsWelcomeHero ? "Setting Up Profile…" : "Finishing…", locale: locale),
                 tier: .primary,
                 isLoading: true
             ) {}
@@ -322,7 +349,7 @@ struct RemoteSignerFlowPane: View {
 
         case .failed:
             OnboardingActionButton(
-                title: L10n.string("Try Again", locale: locale),
+                title: L10n.string("Enter Bunker Link", locale: locale),
                 tier: .primary
             ) {
                 model.startOver()
@@ -351,6 +378,7 @@ struct RemoteSignerFlowPane: View {
 /// Monochrome summary of MDK's requested NIP-46 capabilities with a native `DisclosureGroup` (G04)
 /// listing every exact grant identifier and the permission set version.
 struct RemoteSignerPermissionsReviewSection: View {
+    var isPairing = false
     @Environment(\.locale) private var locale
     @Environment(\.wnNoteFill) private var noteFill
     let permissions: Nip46PermissionsFfi
@@ -368,33 +396,65 @@ struct RemoteSignerPermissionsReviewSection: View {
                         Text(L10n.string(group.kind.titleKey, locale: locale))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Color(nsColor: .labelColor))
-                        Text(L10n.string(group.kind.detailKey, locale: locale))
+                        Text(detail(for: group))
                             .font(.caption)
                             .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                if isPairing { disclosure() }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, isPairing ? 16 : 14)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(noteFill, in: .rect(cornerRadius: 10, style: .continuous))
+            .background(
+                noteFill,
+                in: .rect(cornerRadius: isPairing ? WNInputMetrics.multilineCornerRadius : 10, style: .continuous)
+            )
 
-            DisclosureGroup(
-                L10n.string("Show all permissions", locale: locale),
-                isExpanded: $showsDetails
-            ) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(
-                        String(
-                            format: L10n.string("Permission set %lld", locale: locale),
-                            locale: locale,
-                            Int64(permissions.version)
-                        )
+            if !isPairing { disclosure() }
+        }
+    }
+
+    private func detail(for group: RemoteSignerPermissionGroup) -> String {
+        let summary = L10n.string(group.kind.detailKey, locale: locale)
+        guard isPairing, group.kind == .messagesAndGroups else { return summary }
+        let operations: String
+        switch (group.grants.contains("nip44_encrypt"), group.grants.contains("nip44_decrypt")) {
+        case (true, true):
+            operations = L10n.string("Encrypt and decrypt data at White Noise’s request.", locale: locale)
+        case (true, false): operations = L10n.string("Encrypt data at White Noise’s request.", locale: locale)
+        case (false, true): operations = L10n.string("Decrypt data at White Noise’s request.", locale: locale)
+        case (false, false): return summary
+        }
+        return group.grants.contains { $0.hasPrefix("sign_event:") } ? summary + "\n" + operations : operations
+    }
+
+    private func disclosure() -> some View {
+        DisclosureGroup(
+            L10n.string(isPairing ? "All permissions" : "Show all permissions", locale: locale),
+            isExpanded: $showsDetails
+        ) {
+            VStack(alignment: .leading, spacing: isPairing ? 8 : 6) {
+                Text(
+                    String(
+                        format: L10n.string("Permission set %lld", locale: locale),
+                        locale: locale,
+                        Int64(permissions.version)
                     )
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                )
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
 
+                if isPairing {
+                    ForEach(permissions.grants.indices, id: \.self) { index in
+                        Text(verbatim: permissions.grants[index])
+                            .font(.caption)
+                            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
+                } else {
                     ForEach(permissions.grants, id: \.self) { grant in
                         Text(verbatim: grant)
                             .font(.caption)
@@ -402,17 +462,18 @@ struct RemoteSignerPermissionsReviewSection: View {
                             .textSelection(.enabled)
                     }
                 }
-                .padding(.top, 6)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(.subheadline)
-            .foregroundStyle(Color(nsColor: .labelColor))
-            .accessibilityIdentifier("onboarding.bunker-permissions-details")
+            .padding(.top, isPairing ? 8 : 6)
+            .padding(.leading, isPairing ? 12 : 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .font(.subheadline)
+        .foregroundStyle(Color(nsColor: .labelColor))
+        .accessibilityIdentifier("onboarding.bunker-permissions-details")
     }
 }
 
-/// Interactive `https://` `auth_url` challenge card shared across pairing, Account Setup, and Settings.
+/// Interactive `https://` `auth_url` challenge card shared by Account Setup and Settings.
 struct RemoteSignerAuthChallengeCard: View {
     @Environment(\.locale) private var locale
     @Environment(\.openURL) private var openURL
@@ -512,7 +573,7 @@ struct RemoteSignerAuthChallengeCard: View {
             "nip44_decrypt",
         ]
     )
-    RemoteSignerPermissionsReviewSection(permissions: permissions)
+    RemoteSignerPermissionsReviewSection(isPairing: true, permissions: permissions)
         .frame(width: OnboardingLayout.contentWidth)
         .padding(24)
 }

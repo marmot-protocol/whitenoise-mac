@@ -24,7 +24,12 @@ final class RemoteSignerSignInModel {
         case failed(String)
     }
 
-    var bunkerLink = ""
+    var bunkerLink = "" {
+        didSet {
+            // Typing and ⌘V replace the rejected value without going through the Paste button.
+            if bunkerLink != oldValue, entryError != nil { entryError = nil }
+        }
+    }
     private(set) var step: Step = .enterLink
     private(set) var authChallenge: RemoteSignerAuthChallenge?
     private(set) var hasAcknowledgedAuth = false
@@ -114,7 +119,7 @@ final class RemoteSignerSignInModel {
             configJSON = try Nip46SessionConfig(bunkerURI: uri).encodedJSON()
         } catch {
             guard !Task.isCancelled, attemptGeneration == generation else { return }
-            entryError = RemoteSignerErrorCopy.message(for: error)
+            entryError = RemoteSignerErrorCopy.message(for: error, locale: AppLanguage.currentLocale)
             return
         }
 
@@ -141,13 +146,14 @@ final class RemoteSignerSignInModel {
             step = .reviewPermissions(permissions)
         } catch {
             guard !Task.isCancelled, attemptGeneration == generation else { return }
-            entryError = RemoteSignerErrorCopy.message(for: error)
+            entryError = RemoteSignerErrorCopy.message(for: error, locale: AppLanguage.currentLocale)
         }
     }
 
     /// Approves the exact reviewed permission snapshot, pairs via bounded `connect()`,
     /// and invokes `adopt` once verified.
     func approveAndConnect(
+        errorContext: RemoteSignerErrorCopy.Context = .signIn,
         adopt: @escaping @MainActor (any Nip46SessionHandle) async -> AdoptionOutcome,
         onAccountUnlinked: (@MainActor (AccountItem) -> Void)? = nil,
         onCompleted: (@MainActor () -> Void)? = nil
@@ -201,10 +207,8 @@ final class RemoteSignerSignInModel {
                     onCompleted?()
                 case .accountUnlinked(let account):
                     self.cancelActiveSessionOnly()
-                    self.step = .failed(
-                        RemoteSignerErrorCopy.message(
-                            for: MarmotKitError.AccountUnlinked(accountRef: account.accountRef))
-                    )
+                    let error = MarmotKitError.AccountUnlinked(accountRef: account.accountRef)
+                    self.step = .failed(RemoteSignerErrorCopy.message(for: error, context: errorContext))
                     onAccountUnlinked?(account)
                 case .failed(let message):
                     self.cancelActiveSessionOnly()
@@ -223,7 +227,7 @@ final class RemoteSignerSignInModel {
                 self.hasAcknowledgedAuth = false
                 self.cancelActiveSessionOnly()
                 self.activeTask = nil
-                self.step = .failed(RemoteSignerErrorCopy.message(for: error))
+                self.step = .failed(RemoteSignerErrorCopy.message(for: error, context: errorContext))
             }
         }
     }
@@ -327,6 +331,7 @@ final class RemoteSignerSignInModel {
         onCompleted: @escaping @MainActor () -> Void
     ) {
         approveAndConnect(
+            errorContext: .reconnect,
             adopt: { session in
                 do {
                     do {
@@ -337,7 +342,7 @@ final class RemoteSignerSignInModel {
                     }
                     return .completed
                 } catch {
-                    return .failed(RemoteSignerErrorCopy.message(for: error))
+                    return .failed(RemoteSignerErrorCopy.message(for: error, context: .reconnect))
                 }
             },
             onCompleted: onCompleted
