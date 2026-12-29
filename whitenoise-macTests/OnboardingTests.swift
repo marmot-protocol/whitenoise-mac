@@ -153,7 +153,7 @@ import Testing
             OnboardingScaffold {
                 EmptyView()
             } content: {
-                ProfilePrivacyNote(isExpanded: true)
+                ProfilePrivacyNote()
                     .frame(minHeight: size.height)
             } actions: {
                 OnboardingActionButton(title: "Create Profile") {}
@@ -664,7 +664,7 @@ import Testing
 
     /// `Learn more` opens the card and the chevron closes it: the closed card offers only the link,
     /// the open card only the chevron, and the chevron says what it does in the reader's language.
-    @Test func thePrivacyCardOpensFromLearnMoreAndClosesFromTheChevron() {
+    @Test func theSettingsPrivacyCardOpensFromLearnMoreAndClosesFromTheChevron() {
         var disclosure = ProfilePrivacyDisclosure()
         #expect(!disclosure.isExpanded)
         #expect(disclosure.showsLearnMore)
@@ -685,56 +685,64 @@ import Testing
         }
     }
 
-    /// The open card's chevron sits in its top-right corner: on the summary's first line the card's
-    /// last column of ink is the chevron's, inside the 14pt trailing padding. Closed, nothing is
-    /// drawn there — the summary is all the first line holds.
-    @Test func thePrivacyChevronIsTheOpenCardsTrailingControl() throws {
-        let width = OnboardingLayout.contentWidth
-        func lastInk(expanded: Bool) throws -> (first: CGFloat, last: CGFloat) {
-            let card = try Self.rasterize(appearance: .aqua) {
-                ProfilePrivacyNote(isExpanded: expanded).frame(width: width)
-            }
-            let row = Int(18 * Self.renderScale)
-            let ground = try #require(card.colorAt(x: Int(7 * Self.renderScale), y: row)?.usingColorSpace(.sRGB))
-            var inked: [Int] = []
-            for x in Int(10 * Self.renderScale)..<Int((width - 10) * Self.renderScale) {
-                let pixel = try #require(card.colorAt(x: x, y: row)?.usingColorSpace(.sRGB))
-                if Self.channelDistance(pixel, ground) > 0.15 { inked.append(x) }
-            }
-            let first = try #require(inked.first, "nothing is drawn on the card's first line")
-            let last = try #require(inked.last)
-            return (CGFloat(first) / Self.renderScale, CGFloat(last) / Self.renderScale)
+    @Test func onboardingDisclosesPublicFieldsAndPhotoRetentionWithoutOpeningDetails() throws {
+        let card = try Self.rasterize(appearance: .aqua) {
+            ProfilePrivacyNote()
+                .environment(\.locale, Locale(identifier: "en"))
+                .frame(width: OnboardingLayout.contentWidth)
         }
-
-        let open = try lastInk(expanded: true)
-        // The eye starts at the 14pt padding.
-        #expect(
-            open.first >= 14 && open.first < 18,
-            "the first glyph starts at \(open.first)pt — the eye is not leading")
-        // The summary ends at least 8pt before the 12pt chevron column, which ends at the padding:
-        // only the chevron can ink the last 12pt.
-        #expect(
-            open.last > width - 14 - 12 && open.last <= width - 14,
-            "the last glyph ends at \(open.last)pt of \(width)pt — the chevron is not trailing")
-
-        let closed = try lastInk(expanded: false)
-        #expect(closed.last <= width - 14 - 12, "the closed card draws something at \(closed.last)pt")
+        for phrase in ["name, photo, and About", "public", "other apps", "nickname", "stay online", "remove them"] {
+            #expect(DrawnText.contains(phrase, in: card), "Missing privacy information: \(phrase)")
+        }
+        #expect(!DrawnText.contains("Learn more", in: card))
     }
 
-    @Test func theProfilePrivacyNoteExpandsInPlace() throws {
-        let collapsed = try #require(
-            ImageRenderer(content: ProfilePrivacyNote().frame(width: OnboardingLayout.contentWidth))
-                .nsImage?.size.height)
-        let expanded = try #require(
-            ImageRenderer(
-                content: ProfilePrivacyNote(isExpanded: true).frame(width: OnboardingLayout.contentWidth)
-            ).nsImage?.size.height)
+    @Test func theSettingsPrivacyNoteStillExpandsInPlace() throws {
+        func height(expanded: Bool) throws -> CGFloat {
+            let note = ProfilePrivacyNoteContent(
+                disclosure: .constant(ProfilePrivacyDisclosure(isExpanded: expanded)), showsContainer: false)
+            let renderer = ImageRenderer(content: note.frame(width: OnboardingLayout.contentWidth))
+            return try #require(renderer.nsImage?.size.height)
+        }
+        let collapsed = try height(expanded: false)
+        let expanded = try height(expanded: true)
         #expect(expanded > collapsed + 30, "expanded \(expanded)pt vs collapsed \(collapsed)pt")
 
         let spanish = Locale(identifier: "es")
-        for key in [ProfilePrivacyNote.summaryKey, "Learn more"] + ProfilePrivacyNote.detailKeys {
+        for key in [ProfilePrivacyNote.onboardingKey, ProfilePrivacyNote.summaryKey, "Learn more"]
+            + ProfilePrivacyNote.detailKeys
+        {
             #expect(L10n.string(key, locale: spanish) != key, "\(key) is not translated")
         }
+    }
+
+    @Test func signUpOnlyConfirmsAnExistingProfileAndHidesThePreviousFailureDuringRetry() async throws {
+        let workspace = Self.signUpWorkspace()
+        workspace.signUpDraft.displayName = "Alice"
+        workspace.lastError = "Check your connection and try again."
+        let hosted = HostedViewWindow(
+            OnboardingSignUpView()
+                .environment(\.locale, Locale(identifier: "en"))
+                .environment(workspace),
+            size: CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
+        )
+        defer { hosted.close() }
+
+        let failure = await hosted.settleDrawing { DrawnText.contains("Check your connection", in: $0) }
+        let beforeCreation = try #require(failure)
+        #expect(!DrawnText.contains("Profile Created", in: beforeCreation))
+
+        workspace.signUpCreatedAccountRef = "created-profile"
+        let unfinished = await hosted.settleDrawing { DrawnText.contains("Profile Created", in: $0) }
+        let afterCreation = try #require(unfinished)
+        #expect(DrawnText.contains("Check your connection", in: afterCreation))
+
+        workspace.authenticationActivity = .signUp
+        let retry = await hosted.settleDrawing {
+            DrawnText.contains("stay online", in: $0) && !DrawnText.contains("Profile Created", in: $0)
+        }
+        let working = try #require(retry)
+        #expect(!DrawnText.contains("Check your connection", in: working))
     }
 
     /// The card is gray, and stays gray: a standing sentence about privacy must not be the most

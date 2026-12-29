@@ -7,33 +7,10 @@
 
 import SwiftUI
 
-/// `whitenoise-ios`'s `WNProfilePrivacyNote`: an eye, two short lines, and a `Learn more` link, in a
-/// gray, borderless card at the top of the form, where the old public-profile notice stood.
-///
-/// Sign Up and the account-setup profile step draw the card directly above the Name field.
-/// In Settings → Profile the grouped form's own card holds the note, a
-/// group of its own under the Name / Nostr address / About group, before Save and Cancel. On iOS
-/// `Learn more` opens `WNProfilePrivacyDetailsView` as a sheet; a sheet over a pane this small
-/// would cover the form it is explaining, so here the card opens in place and shows the details'
-/// two paragraphs under the summary. The strings are iOS's, translations included, except that
-/// they name the About field by its label here rather than calling it a bio.
-///
-/// `Learn more` opens it; once open, the link gives way to a chevron in the top-right corner that
-/// closes it again. Each card state has exactly one control. See `ProfilePrivacyDisclosure`.
-///
-/// Opening the card makes the form taller, so every screen that draws it has to scroll once it
-/// outgrows its window — Sign Up through the onboarding card's scroll, the setup step through
-/// `AccountSetupStepLayout`, Settings through its grouped form. Opening it leaves the scroll
-/// position where it is.
+/// Sign Up and Setup show the full privacy notice under About, before any profile is published.
 struct ProfilePrivacyNote: View {
-    @State private var disclosure: ProfilePrivacyDisclosure
-
-    init(isExpanded: Bool = false) {
-        _disclosure = State(initialValue: ProfilePrivacyDisclosure(isExpanded: isExpanded))
-    }
-
     var body: some View {
-        ProfilePrivacyNoteContent(disclosure: $disclosure, showsContainer: true)
+        ProfilePrivacyNoteContent(disclosure: .constant(ProfilePrivacyDisclosure()), showsContainer: true)
     }
 }
 
@@ -52,46 +29,12 @@ struct ProfilePrivacyNoteContent: View {
                     .foregroundStyle(WNColor.backgroundContentPrimary)
                     .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(L10n.string(ProfilePrivacyNote.summaryKey, locale: locale))
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    if disclosure.isExpanded {
-                        ForEach(Array(ProfilePrivacyNote.detailKeys.enumerated()), id: \.element) { index, key in
-                            Text(L10n.string(key, locale: locale))
-                                // iOS's details view draws the first paragraph primary and the
-                                // second secondary.
-                                .foregroundStyle(
-                                    index == 0 ? WNColor.backgroundContentPrimary : WNColor.backgroundContentSecondary
-                                )
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .transition(.opacity)
-                    }
-
-                    if disclosure.showsLearnMore {
-                        Button {
-                            withAnimation(.easeOut(duration: 0.2)) { disclosure.expand() }
-                        } label: {
-                            Text(L10n.string("Learn more", locale: locale))
-                                .underline()
-                                .foregroundStyle(WNColor.backgroundContentPrimary)
-                        }
-                        .buttonStyle(.plain)
-                        .pointerStyle(.link)
-                        .accessibilityIdentifier("profile.privacy-learn-more")
-                    }
-                }
-                .font(.callout)
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                if disclosure.showsChevron {
-                    ProfilePrivacyChevron {
-                        withAnimation(.easeOut(duration: 0.2)) { disclosure.collapse() }
-                    }
-                    .transition(.opacity)
-                }
+                Text(L10n.string(ProfilePrivacyNote.onboardingKey, locale: locale))
+                    .font(.callout)
+                    .foregroundStyle(WNColor.backgroundContentSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("profile.privacy-summary")
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
@@ -99,8 +42,7 @@ struct ProfilePrivacyNoteContent: View {
             .background(noteFill, in: .rect(cornerRadius: 10, style: .continuous))
         } else {
             // Settings: the content of a form card of its own, under the fields' group. The eye
-            // sits in its own column, and the summary is one paragraph that spans the card's
-            // width and wraps, instead of breaking where the onboarding card does.
+            // sits in its own column, and the summary wraps to the available width.
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "eye")
                     .font(.subheadline.weight(.medium))
@@ -151,9 +93,10 @@ struct ProfilePrivacyNoteContent: View {
 }
 
 extension ProfilePrivacyNote {
-    /// The summary as one paragraph: the onboarding card breaks it into two lines, the Settings
-    /// card lets it wrap. A break after a full-width stop (Chinese) closes up; any other becomes a
-    /// space.
+    static let onboardingKey =
+        "Your name, photo, and About are public, even in other apps on this network. You can use a nickname. Photos may stay online after you remove them."
+
+    /// Let the Settings summary wrap naturally. A break after a full-width stop needs no space.
     static func singleParagraph(_ text: String) -> String {
         text.replacingOccurrences(of: "。\n", with: "。")
             .replacingOccurrences(of: "\n", with: " ")
@@ -190,14 +133,15 @@ struct ProfilePrivacyChevron: View {
     }
 }
 
-#Preview("Collapsed") {
+#Preview("Onboarding") {
     ProfilePrivacyNote()
         .frame(width: OnboardingLayout.contentWidth)
         .padding()
 }
 
-#Preview("Expanded") {
-    ProfilePrivacyNote(isExpanded: true)
+#Preview("Settings") {
+    @Previewable @State var disclosure = ProfilePrivacyDisclosure(isExpanded: true)
+    ProfilePrivacyNoteContent(disclosure: $disclosure, showsContainer: false)
         .frame(width: OnboardingLayout.contentWidth)
         .padding()
 }

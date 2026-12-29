@@ -335,9 +335,6 @@ struct AccountSetupProfileForm: View {
     var isEnabled = true
     /// Mirrors whether About has keyboard focus, for the screen's Return default.
     var isAboutFocused: Binding<Bool> = .constant(false)
-    /// Whether the privacy card starts open. Always closed on screen; previews and the layout
-    /// tests open it to check the screen still scrolls to Save.
-    var isPrivacyNoteInitiallyExpanded = false
     @FocusState private var aboutHasFocus: Bool
 
     var body: some View {
@@ -366,7 +363,7 @@ struct AccountSetupProfileForm: View {
             }
             .tint(WNColor.textPrimary)
 
-            ProfilePrivacyNote(isExpanded: isPrivacyNoteInitiallyExpanded)
+            ProfilePrivacyNote()
         }
         .onChange(of: aboutHasFocus) { _, focused in isAboutFocused.wrappedValue = focused }
     }

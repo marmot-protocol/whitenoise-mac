@@ -207,42 +207,13 @@ import Testing
                     ),
                     "\(language) at \(height)pt: no scroll view"
                 )
+                #expect(geometry.visibleTop <= 0.5, "\(language) at \(height)pt: the column did not open at its top")
                 #expect(geometry.documentHeight >= column - 1, "\(language) at \(height)pt: \(geometry)")
                 // The end is in view either way: scrolled to, or already above the bottom edge.
                 #expect(
                     geometry.maximumVisibleBottom >= geometry.documentHeight - 1,
                     "\(language) at \(height)pt: the end of the column is out of reach — \(geometry)")
             }
-        }
-    }
-
-    /// With the privacy card open the column is taller than the smallest window in every language
-    /// but Chinese. The screen still opens at its top, and scrolling reaches
-    /// Save and Not Now.
-    @Test func anOpenedPrivacyCardKeepsSaveAndNotNowReachable() throws {
-        let model = OnboardingCoordinator.preview(steps: [
-            F.step(.profile, .needsInput, actions: [.editProfile, .continueWithout])
-        ])
-        for language in Bundle.main.localizations where language != "Base" {
-            let screen = AccountSetupStepLayout {
-                AccountSetupProfileAvatar(avatar: nil, displayName: "", choosePhoto: {}, removePhoto: {})
-            } content: {
-                AccountSetupProfileForm(
-                    displayName: .constant(""), about: .constant(""), isPrivacyNoteInitiallyExpanded: true
-                )
-            } actions: {
-                AccountSetupStepButton(titleKey: "Save", model: model, active: .constant(nil)) {}
-                AccountSetupStepButton(titleKey: "Not Now", tier: .plain, model: model, active: .constant(nil)) {}
-            }
-            .controlSize(.extraLarge)
-            .wnButtonShape(.capsule)
-            .environment(\.locale, Locale(identifier: language))
-
-            let geometry = try #require(
-                F.scrollGeometry(screen, size: Self.windowSize), "\(language): no scroll view")
-            // The screen opens at the top of its column, and scrolling reaches its end.
-            #expect(geometry.visibleTop <= 0.5, "\(language): the column did not open at its top — \(geometry)")
-            #expect(geometry.maximumVisibleBottom >= geometry.documentHeight - 1, "\(language): \(geometry)")
         }
     }
 
