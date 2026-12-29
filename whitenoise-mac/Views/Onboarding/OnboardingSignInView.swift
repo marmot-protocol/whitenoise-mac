@@ -111,12 +111,15 @@ struct OnboardingSignInView: View {
             .disabled(!isLoggingIn && (!canSubmit || workspace.isAuthenticating))
             .accessibilityIdentifier("onboarding.submit-key")
 
-            // Opening a fresh signer form would discard the link already in this field.
-            if !isBunkerLink {
-                OnboardingActionButton(
-                    title: L10n.string("Use a Remote Signer"),
-                    tier: .secondary
-                ) {
+            let signerTitle = L10n.string("Use a Remote Signer")
+            if isBunkerLink {
+                // Keep Paste and Clear under the pointer without offering a route that discards the link.
+                OnboardingActionButton(title: signerTitle, tier: .secondary, action: {})
+                    .disabled(true)
+                    .hidden()
+                    .accessibilityHidden(true)
+            } else {
+                OnboardingActionButton(title: signerTitle, tier: .secondary) {
                     workspace.showRemoteSigner()
                 }
                 .disabled(workspace.isAuthenticating || workspace.isOffline)
