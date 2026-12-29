@@ -82,13 +82,14 @@ extension EnvironmentValues {
 /// The header's ✕ or ‹: a clear glass circle, the secondary control Xcode's welcome card closes
 /// with, rather than an ink disc. Bordered before macOS 26.
 private struct OnboardingCardHeaderButton: View {
+    @Environment(\.isEnabled) private var isEnabled
     let exit: OnboardingExitControl
 
     var body: some View {
         let button = Button(action: exit.action) {
             Image(systemName: exit.symbol)
                 .font(.title3)
-                .foregroundStyle(WNColor.textPrimary)
+                .foregroundStyle(isEnabled ? WNColor.textPrimary : WNColor.fillContentDisabled)
                 .frame(width: 22, height: 22)
         }
         .buttonBorderShape(.circle)

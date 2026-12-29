@@ -149,12 +149,8 @@ struct AccountSetupStepTitle: View {
 }
 
 enum AccountSetupStepLayoutMetrics {
-    /// Between the hero and the column under it — Sign Up's gap, since the profile screen's hero
-    /// is Sign Up's avatar.
-    static let heroToContentSpacing: CGFloat = 20
     /// Between "Step N of M" and the heading it belongs to: close, so the two read as one label.
     static let progressToHeroSpacing: CGFloat = 4
-    static let sectionSpacing: CGFloat = 16
     /// The smallest window (`ContentView`'s minimum), which every step screen's `#Preview` draws in.
     static let previewSize = CGSize(width: 940, height: 620)
 }
@@ -203,10 +199,10 @@ struct AccountSetupStepColumn<Hero: View, Content: View, Actions: View>: View {
             }
 
             hero
-                .padding(.bottom, AccountSetupStepLayoutMetrics.heroToContentSpacing)
+                .padding(.bottom, OnboardingLayout.groupSpacing)
 
             VStack(spacing: OnboardingLayout.contentToActionsSpacing) {
-                VStack(alignment: .leading, spacing: AccountSetupStepLayoutMetrics.sectionSpacing) {
+                VStack(alignment: .leading, spacing: OnboardingLayout.itemSpacing) {
                     content
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -271,7 +267,7 @@ struct AccountSetupCallout<Lines: View>: View {
                     lines
                 }
                 .font(.subheadline)
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .foregroundStyle(isError ? WNColor.textPrimary.opacity(0.85) : Color(nsColor: .secondaryLabelColor))
             }
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -281,7 +277,7 @@ struct AccountSetupCallout<Lines: View>: View {
         // A note box on the card takes the card's note fill (M-108); an error keeps its own.
         .background(
             isError ? WNCalloutIntent.error.background : noteFill,
-            in: .rect(cornerRadius: 10, style: .continuous)
+            in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
         )
         .accessibilityElement(children: .combine)
     }
@@ -311,7 +307,6 @@ struct AccountSetupFindingLines: View {
                 if let endpoint = problem.endpoint {
                     Text(String(endpoint.prefix(200)))
                         .font(.caption)
-                        .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)

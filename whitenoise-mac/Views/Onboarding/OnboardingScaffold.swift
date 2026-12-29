@@ -49,6 +49,7 @@ struct OnboardingScaffold<Hero: View, Content: View, Actions: View>: View {
             OnboardingCardScroll {
                 VStack(spacing: 0) {
                     hero
+                        .frame(width: OnboardingLayout.contentWidth)
                         .padding(.top, OnboardingLayout.cardHeaderToHeroSpacing)
 
                     VStack(spacing: OnboardingLayout.contentToActionsSpacing) {

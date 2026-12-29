@@ -96,7 +96,7 @@ struct ProfilePrivacyNoteContent: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             // Fill only: a stroked box above two stroked fields reads as one more field.
-            .background(noteFill, in: .rect(cornerRadius: 10, style: .continuous))
+            .background(noteFill, in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous))
         } else {
             // Settings: the content of a form card of its own, under the fields' group. The eye
             // sits in its own column, and the summary is one paragraph that spans the card's
