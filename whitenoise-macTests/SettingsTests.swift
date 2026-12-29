@@ -715,6 +715,7 @@ struct SettingsTests: WorkspaceTestSupport {
                 .privacySecurity,
                 .storage,
                 .relays,
+                .proxy,
                 .agents,
                 .preferences,
                 .support,

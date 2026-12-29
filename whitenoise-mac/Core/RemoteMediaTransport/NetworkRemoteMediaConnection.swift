@@ -14,6 +14,10 @@ nonisolated struct NetworkRemoteMediaConnectionFactory: RemoteMediaConnectionFac
         NetworkRemoteMediaConnection(endpoint: endpoint)
     }
 
+    func makeProxiedConnection(to endpoint: RemoteMediaProxiedEndpoint) -> any RemoteMediaConnection {
+        NetworkRemoteMediaConnection(proxied: endpoint)
+    }
+
     /// TLS over TCP with the system's default trust evaluation, which is never replaced or
     /// relaxed here: no verify block, no pinning override, no minimum below TLS 1.2.
     ///
@@ -22,8 +26,9 @@ nonisolated struct NetworkRemoteMediaConnectionFactory: RemoteMediaConnectionFac
     /// endpoint we dial. For a literal origin no name is set, so the certificate must carry the
     /// literal address as an IP SAN, exactly as before.
     ///
-    /// System proxies are honored, as they were under `URLSession`: the proxy is handed the
-    /// already-admitted numeric endpoint, so it has no name to resolve again.
+    /// Direct, system proxies are honored, as they were under `URLSession`: the proxy is handed
+    /// the already-admitted numeric endpoint, so it has no name to resolve again. Under White
+    /// Noise's own proxy, that proxy replaces them (`setSOCKSProxy`).
     static func parameters(tlsServerName: String?) -> NWParameters {
         let tls = NWProtocolTLS.Options()
         let security = tls.securityProtocolOptions
@@ -66,11 +71,29 @@ nonisolated final class NetworkRemoteMediaConnection: RemoteMediaConnection, @un
         if let host = NetworkRemoteMediaConnectionFactory.host(for: endpoint.address),
             let port = NWEndpoint.Port(rawValue: endpoint.port)
         {
-            connection = NWConnection(
-                host: host,
-                port: port,
-                using: NetworkRemoteMediaConnectionFactory.parameters(tlsServerName: endpoint.tlsServerName)
-            )
+            let parameters = NetworkRemoteMediaConnectionFactory.parameters(tlsServerName: endpoint.tlsServerName)
+            if let proxy = endpoint.proxy {
+                parameters.setSOCKSProxy(proxy)
+            }
+            connection = NWConnection(host: host, port: port, using: parameters)
+        } else {
+            connection = nil
+        }
+    }
+
+    /// Through Tor to the origin as written: Tor resolves a name, so no DNS query leaves this
+    /// Mac. The `.hostPort` host is the admitted origin text (a validated DNS name) or the
+    /// typed literal, never anything else. No failover to direct.
+    init(proxied endpoint: RemoteMediaProxiedEndpoint) {
+        let host: NWEndpoint.Host?
+        switch endpoint.origin {
+        case .name(let name): host = NWEndpoint.Host(name)
+        case .address(let address): host = NetworkRemoteMediaConnectionFactory.host(for: address)
+        }
+        if let host, let port = NWEndpoint.Port(rawValue: endpoint.port) {
+            let parameters = NetworkRemoteMediaConnectionFactory.parameters(tlsServerName: endpoint.tlsServerName)
+            parameters.setSOCKSProxy(endpoint.proxy)
+            connection = NWConnection(host: host, port: port, using: parameters)
         } else {
             connection = nil
         }

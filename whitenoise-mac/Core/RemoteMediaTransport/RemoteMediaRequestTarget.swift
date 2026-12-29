@@ -27,6 +27,8 @@ nonisolated enum RemoteMediaTransportError: Error, Equatable, Sendable {
     case idleTimeout
     case deadlineExceeded
     case cancelled
+    /// The proxy route refuses the app's own requests (`HostNetworkRoute.RouteError`).
+    case routeRefused
     // HTTP.
     case httpStatus(Int)
     case tooManyRedirects
@@ -56,6 +58,7 @@ nonisolated enum RemoteMediaTransportError: Error, Equatable, Sendable {
         case .idleTimeout: "idleTimeout"
         case .deadlineExceeded: "deadlineExceeded"
         case .cancelled: "cancelled"
+        case .routeRefused: "routeRefused"
         case .httpStatus(let code): "httpStatus(\(code))"
         case .tooManyRedirects: "tooManyRedirects"
         case .invalidRedirect: "invalidRedirect"
@@ -204,6 +207,18 @@ nonisolated struct RemoteMediaEndpoint: Equatable, Sendable {
     /// The original origin name TLS must authenticate (and send as SNI). `nil` for an IP-literal
     /// origin, whose certificate is verified against the literal address itself (an IP SAN).
     let tlsServerName: String?
+    /// A SOCKS5 proxy that doesn't resolve names, handed this checked numeric address.
+    var proxy: HostNetworkRoute.Proxy? = nil
+}
+
+/// The one dial target for a request hop under Tor: the origin itself, name or literal, for
+/// Tor to resolve and connect. Nothing is looked up on this Mac.
+nonisolated struct RemoteMediaProxiedEndpoint: Equatable, Sendable {
+    let origin: RemoteMediaRequestTarget.Origin
+    let port: UInt16
+    /// As for `RemoteMediaEndpoint`: TLS still authenticates the original name end to end.
+    let tlsServerName: String?
+    let proxy: HostNetworkRoute.Proxy
 }
 
 /// What a single request hop needs, derived from an already-admitted URL: the origin to dial,

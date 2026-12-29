@@ -84,7 +84,9 @@
                 conversationWindowVisibilityProvider: { true },
                 mediaDiskCache: mediaDiskCache,
                 preferences: preferences,
-                clientFactory: { runtime }
+                clientFactory: { runtime },
+                // The fixture's runtime is in memory and routes nothing.
+                runtimeLaunchGate: RuntimeLaunchGate { true }
             )
             // Named before bootstrap so the fixture opens straight into its single account.
             state.activeAccountId = AccountItem(summary: account).id

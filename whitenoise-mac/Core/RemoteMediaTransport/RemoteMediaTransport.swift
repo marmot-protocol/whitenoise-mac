@@ -143,6 +143,8 @@ nonisolated protocol RemoteMediaConnection: AnyObject, Sendable {
 
 nonisolated protocol RemoteMediaConnectionFactory: Sendable {
     func makeConnection(to endpoint: RemoteMediaEndpoint) -> any RemoteMediaConnection
+    /// One connection through Tor, which resolves and dials the origin.
+    func makeProxiedConnection(to endpoint: RemoteMediaProxiedEndpoint) -> any RemoteMediaConnection
 }
 
 // MARK: - Concurrency slots
@@ -341,7 +343,8 @@ nonisolated struct RemoteMediaTransport: Sendable {
         connectionFactory: NetworkRemoteMediaConnectionFactory(),
         clock: SystemRemoteMediaClock(),
         dnsSlots: .processWide,
-        fetchSlots: .processWide
+        fetchSlots: .processWide,
+        route: { HostNetworkRoute.current() }
     )
 
     private let resolver: any RemoteMediaResolving
@@ -349,26 +352,31 @@ nonisolated struct RemoteMediaTransport: Sendable {
     private let clock: any RemoteMediaClock
     private let dnsSlots: RemoteMediaDNSSlots
     private let fetchSlots: RemoteMediaFetchSlots
+    private let route: @Sendable () -> HostNetworkRoute.Decision
 
-    /// Production uses `.live`; tests substitute the resolver, the socket layer, and time.
-    /// Admission, answer validation, framing and every bound still run unchanged.
+    /// Production uses `.live`; tests substitute the resolver, the socket layer, time, and the
+    /// route. Admission, answer validation, framing and every bound still run unchanged.
     init(
         resolver: any RemoteMediaResolving,
         connectionFactory: any RemoteMediaConnectionFactory,
         clock: any RemoteMediaClock,
         dnsSlots: RemoteMediaDNSSlots,
-        fetchSlots: RemoteMediaFetchSlots
+        fetchSlots: RemoteMediaFetchSlots,
+        route: @escaping @Sendable () -> HostNetworkRoute.Decision
     ) {
         self.resolver = resolver
         self.connectionFactory = connectionFactory
         self.clock = clock
         self.dnsSlots = dnsSlots
         self.fetchSlots = fetchSlots
+        self.route = route
     }
 
     /// Fetches `url`, following at most `maximumRedirects` redirects. Every hop — including a
-    /// same-host one — is re-admitted by `RemoteImageURLPolicy`, re-resolved, and re-admitted
-    /// by answer set.
+    /// same-host one — is re-admitted by `RemoteImageURLPolicy`. Direct or through a proxy
+    /// that doesn't resolve names, each hop is re-resolved and re-admitted by answer set, then
+    /// dialed by checked address. Under Tor, Tor resolves it and nothing is looked up here.
+    /// A refused route fails the fetch; nothing falls back to direct.
     @concurrent
     func fetch(_ url: URL, accept: String = "*/*") async throws -> RemoteMediaFetchResult {
         // Shared by every address and every hop. It runs only while a fetch slot is held: a fetch
@@ -384,10 +392,23 @@ nonisolated struct RemoteMediaTransport: Sendable {
             let response = try await withFetchSlot(for: target.origin) {
                 let deadline = clock.now().advanced(by: budget)
                 defer { budget = clock.now().duration(to: deadline) }
-                let addresses = try await admittedAddresses(for: target, deadline: deadline)
                 let request = RemoteMediaHTTPRequest.bytes(for: target, accept: accept)
+                let proxy: HostNetworkRoute.Proxy?
+                do {
+                    proxy = try HostNetworkRoute.proxy(for: route())
+                } catch {
+                    throw RemoteMediaTransportError.routeRefused
+                }
+                if let proxy, proxy.resolvesNames {
+                    return try await proxiedExchange(
+                        request: request, target: target, proxy: proxy, deadline: deadline)
+                }
+                if case .name(let name) = target.origin, HostNetworkRoute.isOnionName(name) {
+                    throw RemoteMediaTransportError.disallowedURL
+                }
+                let addresses = try await admittedAddresses(for: target, deadline: deadline)
                 return try await exchange(
-                    request: request, addresses: addresses, target: target, deadline: deadline)
+                    request: request, addresses: addresses, target: target, proxy: proxy, deadline: deadline)
             }
             let status = response.head.statusCode
             switch status {
@@ -503,6 +524,7 @@ nonisolated struct RemoteMediaTransport: Sendable {
         request: Data,
         addresses: [RemoteMediaAddress],
         target: RemoteMediaRequestTarget,
+        proxy: HostNetworkRoute.Proxy?,
         deadline: ContinuousClock.Instant
     ) async throws -> Exchange {
         var lastError = RemoteMediaTransportError.connectionFailed
@@ -512,7 +534,8 @@ nonisolated struct RemoteMediaTransport: Sendable {
             let endpoint = RemoteMediaEndpoint(
                 address: address,
                 port: target.port,
-                tlsServerName: target.tlsServerName
+                tlsServerName: target.tlsServerName,
+                proxy: proxy
             )
             let connection = connectionFactory.makeConnection(to: endpoint)
             do {
@@ -523,6 +546,30 @@ nonisolated struct RemoteMediaTransport: Sendable {
             }
         }
         throw lastError
+    }
+
+    /// One attempt through Tor. There is no address list to fall through: Tor owns
+    /// resolution, and a failure before the response is its answer for this origin.
+    private func proxiedExchange(
+        request: Data,
+        target: RemoteMediaRequestTarget,
+        proxy: HostNetworkRoute.Proxy,
+        deadline: ContinuousClock.Instant
+    ) async throws -> Exchange {
+        if Task.isCancelled { throw RemoteMediaTransportError.cancelled }
+        let connection = connectionFactory.makeProxiedConnection(
+            to: RemoteMediaProxiedEndpoint(
+                origin: target.origin,
+                port: target.port,
+                tlsServerName: target.tlsServerName,
+                proxy: proxy
+            ))
+        defer { connection.cancel() }
+        do {
+            return try await exchange(on: connection, request: request, deadline: deadline)
+        } catch let failure as RetryableAttemptFailure {
+            throw failure.underlying
+        }
     }
 
     private func exchange(

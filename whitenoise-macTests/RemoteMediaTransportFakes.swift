@@ -156,7 +156,17 @@ struct RemoteMediaConnectionScript: Sendable {
 }
 
 final class FakeRemoteMediaConnection: RemoteMediaConnection, @unchecked Sendable {
-    let endpoint: RemoteMediaEndpoint
+    enum Dial: Equatable {
+        case address(RemoteMediaEndpoint)
+        case proxied(RemoteMediaProxiedEndpoint)
+    }
+
+    let dial: Dial
+    /// The numeric endpoint of a direct or address-proxied dial.
+    var endpoint: RemoteMediaEndpoint {
+        guard case .address(let endpoint) = dial else { preconditionFailure("dialed through Tor") }
+        return endpoint
+    }
     private let signal: RemoteMediaFakeSignal
     private let lock = NSLock()
     private let script: RemoteMediaConnectionScript
@@ -169,8 +179,8 @@ final class FakeRemoteMediaConnection: RemoteMediaConnection, @unchecked Sendabl
     private var cancels = 0
     private var receives = 0
 
-    init(endpoint: RemoteMediaEndpoint, script: RemoteMediaConnectionScript, signal: RemoteMediaFakeSignal) {
-        self.endpoint = endpoint
+    init(dial: Dial, script: RemoteMediaConnectionScript, signal: RemoteMediaFakeSignal) {
+        self.dial = dial
         self.script = script
         self.queued = script.chunks
         self.end = script.end
@@ -315,6 +325,9 @@ final class FakeRemoteMediaNetwork: RemoteMediaResolving, RemoteMediaConnectionF
     private var resolves: [String] = []
     private var held: [(host: String, completion: @Sendable (RemoteMediaResolverAnswer) -> Void)] = []
     private var responder: Responder = { _, _ in .serving(FakeHTTP.response(body: Data("ok".utf8))) }
+    private var proxiedResponder: @Sendable (RemoteMediaProxiedEndpoint) -> RemoteMediaConnectionScript = { _ in
+        .serving(FakeHTTP.response(body: Data("ok".utf8)))
+    }
     private var made: [FakeRemoteMediaConnection] = []
 
     /// Answer for any host without an explicit `setDNS`.
@@ -380,11 +393,28 @@ final class FakeRemoteMediaNetwork: RemoteMediaResolving, RemoteMediaConnectionF
     func makeConnection(to endpoint: RemoteMediaEndpoint) -> any RemoteMediaConnection {
         lock.lock()
         let script = responder(endpoint, made.count)
-        let connection = FakeRemoteMediaConnection(endpoint: endpoint, script: script, signal: signal)
+        let connection = FakeRemoteMediaConnection(dial: .address(endpoint), script: script, signal: signal)
         made.append(connection)
         lock.unlock()
         signal.bump()
         return connection
+    }
+
+    func makeProxiedConnection(to endpoint: RemoteMediaProxiedEndpoint) -> any RemoteMediaConnection {
+        lock.lock()
+        let script = proxiedResponder(endpoint)
+        let connection = FakeRemoteMediaConnection(dial: .proxied(endpoint), script: script, signal: signal)
+        made.append(connection)
+        lock.unlock()
+        signal.bump()
+        return connection
+    }
+
+    func respondThroughTor(_ responder: @escaping @Sendable (RemoteMediaProxiedEndpoint) -> RemoteMediaConnectionScript)
+    {
+        lock.lock()
+        proxiedResponder = responder
+        lock.unlock()
     }
 }
 
@@ -399,7 +429,8 @@ struct RemoteMediaFakeHarness {
 
     init(
         dnsSlotLimit: Int = RemoteMediaDNSSlots.maximumConcurrentResolutions,
-        fetchSlotLimitPerHost: Int = RemoteMediaFetchSlots.maximumConcurrentFetchesPerHost
+        fetchSlotLimitPerHost: Int = RemoteMediaFetchSlots.maximumConcurrentFetchesPerHost,
+        route: @escaping @Sendable () -> HostNetworkRoute.Decision = { .direct }
     ) {
         let signal = RemoteMediaFakeSignal()
         let clock = VirtualRemoteMediaClock(signal: signal)
@@ -418,7 +449,8 @@ struct RemoteMediaFakeHarness {
             connectionFactory: network,
             clock: clock,
             dnsSlots: slots,
-            fetchSlots: fetchSlots
+            fetchSlots: fetchSlots,
+            route: route
         )
     }
 

@@ -17,6 +17,13 @@ extension WorkspaceState {
     /// never open a socket just because it was constructed.
     func startConnectivityMonitoring() {
         guard connectivityMonitorTask == nil else { return }
+        // The probe opens sockets to the relays; before the user has chosen a route there
+        // must be none. It starts with the runtime instead.
+        guard client != nil || !launchRoute.deferredUntilSignIn else {
+            launchRoute.monitoringWaitsForRuntime = true
+            return
+        }
+        launchRoute.monitoringWaitsForRuntime = false
 
         let states = connectivityWatcher.offlineStates(
             probing: RelayHostEndpoint.endpoints(from: MarmotClient.seedRelays)

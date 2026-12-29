@@ -152,6 +152,10 @@ final class WorkspaceState {
     @ObservationIgnored let connectivityWatcher: ConnectivityWatcher
     @ObservationIgnored var connectivityMonitorTask: Task<Void, Never>?
 
+    /// Whether this launch has chosen its network route yet, and the proxy setting it saves
+    /// before the first runtime opens. Its state lives there, not here.
+    let launchRoute: LaunchRoute
+
     /// Profile reference from a marmot:// deep link that arrived before the workspace
     /// reached `.ready` (cold start or signed out). Never read by a view body; flushed
     /// by `flushPendingDeepLinkIfReady()` from `activateReadyState()`.
@@ -924,11 +928,13 @@ final class WorkspaceState {
         quickReactionStore: (any QuickReactionStoring)? = nil,
         mediaDownloadDestinationStore: (any MediaDownloadDestinationStoring)? = nil,
         clientFactory: @escaping @MainActor () throws -> any MarmotRuntime = { try MarmotClient() },
+        runtimeLaunchGate: RuntimeLaunchGate = .production,
+        networkSettings: NetworkSettingsStore? = nil,
         // Constructing either of these is inert — the monitor starts no path observation and the
         // probe opens no socket until `startConnectivityMonitoring()` asks — so the production
         // implementations are safe as defaults even in tests that never go near the network.
         networkInterfaceMonitor: any NetworkInterfaceMonitoring = NWPathInterfaceMonitor(),
-        relayHostProbe: any RelayHostReachabilityProbing = TCPRelayHostProbe(),
+        relayHostProbe: any RelayHostReachabilityProbing = RoutedRelayHostProbe(base: TCPRelayHostProbe()),
         connectivityPolicy: ConnectivityPolicy = .standard
     ) {
         self.accountRoster = AccountRoster(accounts: accounts)
@@ -966,6 +972,10 @@ final class WorkspaceState {
             mediaDownloadDestinationStore
             ?? UserDefaultsMediaDownloadDestinationStore(defaults: resolvedPreferences.defaults)
         self.clientFactory = clientFactory
+        self.launchRoute = LaunchRoute(
+            settings: networkSettings ?? NetworkSettingsStore(calls: .processDefault),
+            launchGate: runtimeLaunchGate
+        )
         self.connectivityWatcher = ConnectivityWatcher(
             interfaceMonitor: networkInterfaceMonitor,
             probe: relayHostProbe,

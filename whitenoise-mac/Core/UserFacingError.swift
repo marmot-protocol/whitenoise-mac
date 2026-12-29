@@ -17,6 +17,17 @@ nonisolated enum UserFacingError {
     }
 
     static func message(for error: Error, fallback: String?) -> String {
+        if NetworkPolicyFailure.startupNeedsRestart(error) {
+            return L10n.string("Close and reopen White Noise to use the saved setting.")
+        }
+        if let policyFailure = NetworkPolicyFailure(startupError: error) {
+            return policyFailure.startupMessage(locale: AppLanguage.currentLocale)
+        }
+        if let refusal = error as? HostNetworkRoute.RouteError {
+            return refusal == .unavailableWithThisProxy
+                ? L10n.string("This isn’t available while White Noise uses a proxy with a login.")
+                : L10n.string("This isn’t available until White Noise connects.")
+        }
         if let error = error as? MarmotKitError {
             return message(for: error, fallback: fallback)
         }

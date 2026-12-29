@@ -29,8 +29,8 @@ import SwiftUI
 /// identity is made — the button that minted one outright, in the time it took to press it, is
 /// what left every new account sitting under a hex id with no profile. The pane behind it is the
 /// prototype's `SignUpView` and Flutter's `SignupScreen`, and neither creates anything either
-/// until its own button is pressed. This one therefore has no in-flight label: nothing is in
-/// flight.
+/// until its own button is pressed. On a first launch either button does work before its pane:
+/// it saves the proxy choice and opens the runtime (`WelcomeExit`), and shows a spinner meanwhile.
 ///
 /// The copy is the prototype's, two words each. `Log in with Key` and `Create New Identity` were
 /// more precise and were also the two longest strings on the pane — and neither precision was
@@ -42,6 +42,10 @@ import SwiftUI
 /// there rather than being invented here.
 struct OnboardingWelcomeView: View {
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(\.locale) private var locale
+    @State private var proxySheet: ProxySettingsModel?
+    /// The button whose tap is saving the proxy choice and opening the runtime.
+    @State private var opening: WelcomeExit.Destination?
 
     /// Present only when this pane is not the end of the line — see
     /// `WorkspaceState.canLeaveAccountOnboarding`. Reached from Settings → Add Account there is an
@@ -58,14 +62,51 @@ struct OnboardingWelcomeView: View {
     }
 
     /// Both ways in need the network, so offline neither opens a pane that could only fail.
+    /// Neither opens while only a restart can apply the saved proxy setting.
     private var canStart: Bool {
-        !workspace.isAuthenticating && !workspace.isOffline
+        !workspace.isAuthenticating && !workspace.isOffline && !workspace.launchRoute.settings.restartPending
+    }
+
+    private func leave(for destination: WelcomeExit.Destination) {
+        guard opening == nil else { return }
+        guard WelcomeExit.opensRuntime(in: workspace) else {
+            WelcomeExit.enter(destination, in: workspace)
+            return
+        }
+        opening = destination
+        Task {
+            await WelcomeExit.leave(for: destination, in: workspace)
+            opening = nil
+        }
+    }
+
+    /// Before any profile exists the proxy is set here, so the first connection already uses it.
+    /// Hidden for Add Profile: the app behind it already connects, and Settings → Proxy is there.
+    private var showsProxyEntry: Bool {
+        !workspace.canLeaveAccountOnboarding
+    }
+
+    private var proxyEntry: AnyView? {
+        guard showsProxyEntry else { return nil }
+        return AnyView(
+            OnboardingProxyButton(kind: workspace.launchRoute.settings.savedKind) {
+                proxySheet = ProxySettingsModel.forWorkspace(workspace)
+            }
+            .disabled(workspace.isAuthenticating || opening != nil || !ProxySettingsModel.canEdit(in: workspace))
+        )
+    }
+
+    private func refreshProxyEntry() {
+        guard showsProxyEntry, ProxySettingsModel.canEdit(in: workspace) else { return }
+        let target = ProxySettingsModel.target(in: workspace)
+        Task { await workspace.launchRoute.settings.refreshSavedKind(on: target) }
     }
 
     var body: some View {
         OnboardingScaffold(
             exit: exit,
-            isExitEnabled: !workspace.isAuthenticating,
+            isExitEnabled: !workspace.isAuthenticating && opening == nil,
+            trailing: proxyEntry,
             maximumHeroToContentSpacing: OnboardingLayout.titledHeroToContentSpacing
         ) {
             // The mark, the app's name and one line on what it is, centred with the actions as one
@@ -77,29 +118,86 @@ struct OnboardingWelcomeView: View {
         } content: {
             // Only while there is something to say: an empty reserved line was a gap between the
             // hero and the actions on a pane that is almost never in error.
-            if workspace.lastError != nil {
+            if workspace.launchRoute.settings.restartPending {
+                OnboardingMessageLine(
+                    message: nil,
+                    hint: L10n.string("Close and reopen White Noise to use the new proxy setting.", locale: locale),
+                    minimumHeight: 0
+                )
+                .accessibilityIdentifier("welcome.proxy-restart")
+            } else if workspace.lastError != nil {
                 OnboardingMessageLine(message: workspace.lastError, minimumHeight: 0)
             }
         } actions: {
             OnboardingActionButton(
                 title: L10n.string("Sign In"),
-                tier: .secondary
+                tier: .secondary,
+                isLoading: opening == .signIn
             ) {
-                workspace.showLogin()
+                leave(for: .signIn)
             }
-            .disabled(!canStart)
+            .disabled(!canStart || opening == .signUp)
             .accessibilityIdentifier("onboarding.log-in")
 
             OnboardingActionButton(
                 title: L10n.string("Sign Up"),
-                tier: .primary
+                tier: .primary,
+                isLoading: opening == .signUp
             ) {
-                workspace.showSignUp()
+                leave(for: .signUp)
             }
             // Return answers the pane's primary (S08).
             .keyboardShortcut(.defaultAction)
-            .disabled(!canStart)
+            .disabled(!canStart || opening == .signIn)
             .accessibilityIdentifier("onboarding.create-identity")
+        }
+        .sheet(item: $proxySheet, onDismiss: refreshProxyEntry) { model in
+            ProxySettingsSheet(model: model) { _ in
+                if workspace.launchRoute.settings.restartPending {
+                    AccessibilityNotification.Announcement(
+                        L10n.string("Close and reopen White Noise to use the new proxy setting.", locale: locale)
+                    ).post()
+                }
+            }
+        }
+        .task { refreshProxyEntry() }
+        .onChange(of: ProxySettingsModel.canEdit(in: workspace)) { _, canEdit in
+            if canEdit { refreshProxyEntry() }
+        }
+    }
+}
+
+/// Welcome's Proxy entry: a quiet capsule at the trailing end of the header row, across from the
+/// ✕, so it reads as part of the card rather than a third way in. It names the saved route.
+struct OnboardingProxyButton: View {
+    @Environment(\.locale) private var locale
+    let kind: NetworkChoice.Kind?
+    let open: () -> Void
+
+    private var title: String {
+        switch kind {
+        case .tor: L10n.string("Proxy: Tor", locale: locale)
+        case .socks5: L10n.string("Proxy: SOCKS5", locale: locale)
+        case .direct, nil: L10n.string("Proxy", locale: locale)
+        }
+    }
+
+    var body: some View {
+        let button = Button(action: open) {
+            Label(title, systemImage: "network.badge.shield.half.filled")
+                .labelStyle(.titleAndIcon)
+        }
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .help(L10n.string("Set up Tor or another proxy before White Noise connects", locale: locale))
+        .accessibilityLabel(L10n.string("Proxy", locale: locale))
+        .accessibilityValue(ProxySettingsPresentation.entryValue(kind, locale: locale))
+        .accessibilityIdentifier("welcome.proxy")
+
+        if #available(macOS 26.0, *) {
+            button.buttonStyle(.glass)
+        } else {
+            button.buttonStyle(.bordered)
         }
     }
 }
@@ -109,5 +207,14 @@ struct OnboardingWelcomeView: View {
         OnboardingWelcomeView()
     }
     .environment(WorkspaceState.preview())
+    .padding(40)
+}
+
+#Preview("Proxy entry") {
+    HStack {
+        OnboardingProxyButton(kind: .direct) {}
+        OnboardingProxyButton(kind: .tor) {}
+        OnboardingProxyButton(kind: .socks5) {}
+    }
     .padding(40)
 }

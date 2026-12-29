@@ -178,6 +178,9 @@ assert_plist_equals "$INFO_PLIST" "CFBundlePackageType" "APPL"
 assert_plist_equals "$INFO_PLIST" "LSApplicationCategoryType" "public.app-category.social-networking"
 assert_plist_equals "$INFO_PLIST" "LSMinimumSystemVersion" "\$(MACOSX_DEPLOYMENT_TARGET)"
 assert_plist_nonempty "$INFO_PLIST" "NSMicrophoneUsageDescription"
+# A proxy on the local network (Tor on another computer) needs Local Network access.
+assert_plist_nonempty "$INFO_PLIST" "NSLocalNetworkUsageDescription"
+assert_plist_nonempty "$DIRECT_INFO_PLIST" "NSLocalNetworkUsageDescription"
 assert_plist_nonempty "$INFO_PLIST" "WhiteNoiseTelemetryOTLPEndpoint"
 
 assert_entitlement_true "com.apple.security.app-sandbox"

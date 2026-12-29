@@ -632,6 +632,16 @@ gated. The test monolith has been split by domain, `Session/AccountScope.swift` 
 are in place, and the remaining `WorkspaceState` state (including global `lastError` and legacy
 reset helpers) is being retired one slice at a time.
 
+**Nothing connects before the user can choose a route.** Opening a Marmot runtime fixes
+MarmotKit's network policy for the whole process. On an empty root (`RuntimeLaunchGate`: a first
+launch, or after "Delete All Local Data") `bootstrap()` shows onboarding without a runtime, and
+`clientForAuthentication()` opens it when the user signs in or signs up. Until then nothing may
+build a runtime, run the relay probe (`startConnectivityMonitoring()` waits) or start Sparkle
+(`SoftwareUpdateController.startIfAllowed()` runs once a runtime exists). That per-launch state,
+and the proxy setting saved before the first runtime opens, lives on `LaunchRoute`, not on
+`WorkspaceState`. The app's own requests follow `HostNetworkRoute`; anything that can't follow a
+proxy (Sparkle, the relay probe) stays off under one.
+
 **The layer direction is `App → Session → Features → Core`, and nothing below reaches up.** `App` is
 the shell that composes everything (`whitenoise_macApp`, `ContentView`). `Session` owns per-launch
 and per-account lifetime. `Features` are self-contained panes that own their own state. `Core` is

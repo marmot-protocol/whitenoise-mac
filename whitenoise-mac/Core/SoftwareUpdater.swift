@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 import Observation
@@ -17,13 +18,21 @@ import SwiftUI
 final class SoftwareUpdateController {
     let isSupported: Bool
     private(set) var canCheckForUpdates: Bool
+    /// Sparkle stays off for this launch: a proxy is in force, and Sparkle connects to the
+    /// update server directly. "Check for Updates…" explains instead of checking.
+    private(set) var isOffUnderProxy = false
 
     private let checkAction: @MainActor () -> Void
+    private let explainUpdatesOff: @MainActor (Locale) -> Void
     private var cancellables: Set<AnyCancellable> = []
 
     #if DIRECT_DISTRIBUTION && canImport(Sparkle)
         private let updaterController: SPUStandardUpdaterController?
     #endif
+    /// Whether this launch may run Sparkle at all (not a test host, a fixture or a build
+    /// without a signing key).
+    private let mayStart: Bool
+    private var started = false
 
     /// Production initializer used by the app shell.
     ///
@@ -36,31 +45,28 @@ final class SoftwareUpdateController {
         #if DIRECT_DISTRIBUTION && canImport(Sparkle)
             self.isSupported = true
             let hasPublicKey = Self.hasConfiguredPublicKey(in: bundle)
-            let shouldStart = shouldStartUpdater && hasPublicKey
+            self.mayStart = shouldStartUpdater && hasPublicKey
+            // Started later (`startIfAllowed()`): Sparkle connects to the update server, and
+            // nothing may connect before the user has chosen a route.
             let controller = SPUStandardUpdaterController(
-                startingUpdater: shouldStart,
+                startingUpdater: false,
                 updaterDelegate: nil,
                 userDriverDelegate: nil
             )
             self.updaterController = controller
-            self.canCheckForUpdates = shouldStart ? controller.updater.canCheckForUpdates : false
+            self.canCheckForUpdates = false
             self.checkAction = { [weak controller] in
                 controller?.checkForUpdates(nil)
             }
-            if shouldStart {
-                controller.updater.publisher(for: \.canCheckForUpdates)
-                    .receive(on: RunLoop.main)
-                    .sink { [weak self] canCheck in
-                        self?.canCheckForUpdates = canCheck
-                    }
-                    .store(in: &cancellables)
-            }
+            self.explainUpdatesOff = Self.presentUpdatesOffAlert
         #else
             _ = shouldStartUpdater
             _ = bundle
+            self.mayStart = false
             self.isSupported = false
             self.canCheckForUpdates = false
             self.checkAction = {}
+            self.explainUpdatesOff = { _ in }
         #endif
     }
 
@@ -68,19 +74,67 @@ final class SoftwareUpdateController {
     init(
         isSupported: Bool,
         canCheckForUpdates: Bool,
-        onCheckForUpdates: @escaping @MainActor () -> Void = {}
+        mayStart: Bool = false,
+        onCheckForUpdates: @escaping @MainActor () -> Void = {},
+        onExplainUpdatesOff: @escaping @MainActor (Locale) -> Void = { _ in }
     ) {
         self.isSupported = isSupported
         self.canCheckForUpdates = canCheckForUpdates
         self.checkAction = onCheckForUpdates
+        self.explainUpdatesOff = onExplainUpdatesOff
+        self.mayStart = mayStart
         #if DIRECT_DISTRIBUTION && canImport(Sparkle)
             self.updaterController = nil
         #endif
     }
 
-    func checkForUpdates() {
-        guard isSupported, canCheckForUpdates else { return }
+    /// Starts Sparkle once the app may connect: after the Marmot runtime opened, so the route
+    /// is chosen, and only when that route is direct. Does nothing on later calls or where
+    /// Sparkle never runs. A proxy saved later applies at the next launch, as it does for MDK.
+    func startIfAllowed(keepsDirectConnectionsOff: Bool) {
+        guard mayStart, !started else { return }
+        started = true
+        guard !keepsDirectConnectionsOff else {
+            isOffUnderProxy = true
+            return
+        }
+        #if DIRECT_DISTRIBUTION && canImport(Sparkle)
+            guard let controller = updaterController else { return }
+            controller.startUpdater()
+            canCheckForUpdates = controller.updater.canCheckForUpdates
+            controller.updater.publisher(for: \.canCheckForUpdates)
+                .receive(on: RunLoop.main)
+                .sink { [weak self] canCheck in
+                    self?.canCheckForUpdates = canCheck
+                }
+                .store(in: &cancellables)
+        #endif
+    }
+
+    /// Whether the menu item can be chosen: to check, or to hear why there's no check.
+    var canChooseCheckForUpdates: Bool {
+        isSupported && (canCheckForUpdates || isOffUnderProxy)
+    }
+
+    func checkForUpdates(locale: Locale) {
+        guard isSupported else { return }
+        if isOffUnderProxy {
+            explainUpdatesOff(locale)
+            return
+        }
+        guard canCheckForUpdates else { return }
         checkAction()
+    }
+
+    private static func presentUpdatesOffAlert(locale: Locale) {
+        let alert = NSAlert()
+        alert.messageText = L10n.string("Updates Aren’t Checked with a Proxy", locale: locale)
+        alert.informativeText = L10n.string(
+            "Checking for updates would connect without the proxy. To check here, set Proxy to Off and reopen White Noise.",
+            locale: locale
+        )
+        alert.addButton(withTitle: L10n.string("OK", locale: locale))
+        alert.runModal()
     }
 
     static func hasConfiguredPublicKey(in bundle: Bundle) -> Bool {
@@ -99,8 +153,8 @@ struct CheckForUpdatesCommandButton: View {
 
     var body: some View {
         Button(L10n.string("Check for Updates…", locale: locale)) {
-            updater.checkForUpdates()
+            updater.checkForUpdates(locale: locale)
         }
-        .disabled(!updater.canCheckForUpdates)
+        .disabled(!updater.canChooseCheckForUpdates)
     }
 }

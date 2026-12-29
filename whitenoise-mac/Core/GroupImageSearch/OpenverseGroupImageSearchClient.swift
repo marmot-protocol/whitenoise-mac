@@ -27,7 +27,10 @@ struct OpenverseGroupImageSearchClient: GroupImageSearchClient, Sendable {
         var request = URLRequest(url: url)
         request.setValue("WhiteNoiseMac/1.0", forHTTPHeaderField: "User-Agent")
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        // On the route MDK uses: through the proxy, or refused, never direct under one.
+        let session = try HostNetworkRoute.session(for: url)
+        defer { session.finishTasksAndInvalidate() }
+        let (data, response) = try await session.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw GroupImageSearchError.invalidResponse
         }

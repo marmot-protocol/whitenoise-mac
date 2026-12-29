@@ -27,23 +27,18 @@ extension WorkspaceState {
         try? await FFIExecutor.run {
             MediaScratch.purge()
         }
+        // Decided before any runtime exists: constructing one fixes the network policy for this
+        // process, and an empty root has neither accounts nor a saved choice.
+        if client == nil, !launchRoute.launchGate.rootHoldsData() {
+            launchRoute.deferredUntilSignIn = true
+            authenticationMode = .landing
+            phase = .onboarding
+            return
+        }
         do {
             let runtime = try clientFactory()
             performanceRuntime = runtime
-            client = runtime
-            storageRootPath = runtime.storageRootPath
-            if hiddenMessageStore == nil {
-                hiddenMessageStore = HiddenMessageFileStore(storageRootPath: storageRootPath)
-            }
-            if pinnedChatStore == nil {
-                pinnedChatStore = PinnedChatFileStore(storageRootPath: storageRootPath)
-            }
-            if contactNicknameStore == nil {
-                contactNicknameStore = ContactNicknameFileStore(storageRootPath: storageRootPath)
-            }
-            if directPeerMemoryStore == nil {
-                directPeerMemoryStore = DirectPeerMemoryFileStore(storageRootPath: storageRootPath)
-            }
+            adoptRuntime(runtime)
             loadHiddenMessages()
             loadContactNicknames()
             loadRememberedDirectPeers()
@@ -87,9 +82,26 @@ extension WorkspaceState {
                 durationMs: Self.elapsedMilliseconds(since: splashStartedAt),
                 outcome: .failure
             )
+            launchRoute.recordStartupFailure(error)
             phase = .failed(UserFacingError.message(for: error))
             lastError = UserFacingError.message(for: error)
         }
+    }
+
+    /// Whether the failure screen can run startup again: only before a runtime opened. A failure
+    /// after that (loading accounts, going online) leaves one this process can't open twice.
+    var canRetryBootstrap: Bool {
+        guard case .failed = phase else { return false }
+        return client == nil
+    }
+
+    /// Runs startup again from the failure screen, after the proxy setting was replaced.
+    func retryBootstrap() async {
+        guard canRetryBootstrap else { return }
+        launchRoute.clearStartupFailure()
+        lastError = nil
+        phase = .bootstrapping
+        await bootstrap()
     }
 
     func selectAccount(_ account: AccountItem) {
@@ -1017,7 +1029,7 @@ extension WorkspaceState {
                 await mediaDiskCache.purgeAll(removeEncryptionKey: true)
                 await LinkPreviewLoader.shared.purgeAll(removeEncryptionKey: true)
                 transitionToPostDeletionOnboarding(storageRootPath: client.storageRootPath)
-                if let recreationError = await recreateClientForOnboarding() {
+                if let recreationError = await reopenRuntimeAfterDeletion() {
                     setBackgroundStatus(recreationError.localizedDescription)
                 }
                 lastError = errorMessage
@@ -1031,7 +1043,7 @@ extension WorkspaceState {
         await mediaDiskCache.purgeAll(removeEncryptionKey: true)
         await LinkPreviewLoader.shared.purgeAll(removeEncryptionKey: true)
         transitionToPostDeletionOnboarding(storageRootPath: client.storageRootPath)
-        if let recreationError = await recreateClientForOnboarding() {
+        if let recreationError = await reopenRuntimeAfterDeletion() {
             lastError = recreationError.localizedDescription
         }
     }
@@ -1045,18 +1057,46 @@ extension WorkspaceState {
 
     private func transitionToPostDeletionOnboarding(storageRootPath: String) {
         client = nil
+        // The deletion removed the saved policy with the root; leaving Welcome saves the route this
+        // process uses again.
+        launchRoute.settings.forgetSavesAfterErasure()
         observabilityRuntimeGeneration &+= 1
         observabilityRuntimeConfiguration = nil
         resetToNewInstallState(storageRootPath: storageRootPath)
         localNotificationCenter.removeAllNotifications()
     }
 
+    /// Installs a newly opened runtime and the host stores that live under its root.
+    private func adoptRuntime(_ runtime: any MarmotRuntime) {
+        client = runtime
+        launchRoute.deferredUntilSignIn = false
+        storageRootPath = runtime.storageRootPath
+        if hiddenMessageStore == nil {
+            hiddenMessageStore = HiddenMessageFileStore(storageRootPath: storageRootPath)
+        }
+        if pinnedChatStore == nil {
+            pinnedChatStore = PinnedChatFileStore(storageRootPath: storageRootPath)
+        }
+        if contactNicknameStore == nil {
+            contactNicknameStore = ContactNicknameFileStore(storageRootPath: storageRootPath)
+        }
+        if directPeerMemoryStore == nil {
+            directPeerMemoryStore = DirectPeerMemoryFileStore(storageRootPath: storageRootPath)
+        }
+        // The runtime chose the route. Monitoring asked for earlier starts now; monitoring that
+        // already ran answered without the relay probe, so it looks again on this route.
+        if launchRoute.monitoringWaitsForRuntime || connectivityMonitorTask != nil {
+            connectivityMonitorTask?.cancel()
+            connectivityMonitorTask = nil
+            startConnectivityMonitoring()
+        }
+    }
+
     private func recreateClientForOnboarding() async -> Error? {
         guard client == nil else { return nil }
         do {
             let runtime = try clientFactory()
-            client = runtime
-            storageRootPath = runtime.storageRootPath
+            adoptRuntime(runtime)
             await configureObservabilityRuntimeBestEffort()
             return nil
         } catch {
@@ -1065,11 +1105,28 @@ extension WorkspaceState {
         }
     }
 
+    /// After "Delete All Local Data" the root is empty again, so the runtime waits for sign-in
+    /// as on a first launch; a root that still holds data reopens at once, as before.
+    private func reopenRuntimeAfterDeletion() async -> Error? {
+        guard launchRoute.launchGate.rootHoldsData() else {
+            launchRoute.deferredUntilSignIn = true
+            return nil
+        }
+        return await recreateClientForOnboarding()
+    }
+
     /// The runtime an authentication path runs against, recreating it if onboarding tore it down.
     ///
     /// Not `private`: `completeSignUp()` lives in `WorkspaceState+SignUp.swift` and is the same
     /// kind of caller as `login()` right here.
     func clientForAuthentication() async -> (any MarmotRuntime)? {
+        // Account setup never runs on a route other than the saved one.
+        if let blocked = await launchRoute.commitBeforeSignIn(
+            on: launchRoute.target(client: client, phase: phase), locale: preferredLocale)
+        {
+            lastError = blocked
+            return nil
+        }
         if let client { return client }
         if let error = await recreateClientForOnboarding() {
             lastError = UserFacingError.message(for: error)

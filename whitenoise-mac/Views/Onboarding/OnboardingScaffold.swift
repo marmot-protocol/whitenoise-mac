@@ -29,6 +29,8 @@ struct OnboardingScaffold<Hero: View, Content: View, Actions: View>: View {
     /// The pane's title, centred in the header row beside the way out ("Sign In"). Welcome has
     /// none: its hero is its title.
     var title: String?
+    /// A control at the trailing end of the header row: Welcome's Proxy entry.
+    var trailing: AnyView?
     /// Between the hero and the column under it.
     var maximumHeroToContentSpacing: CGFloat = OnboardingLayout.titledHeroToContentSpacing
     /// What the pane is arranged around. Defaults to the mark.
@@ -41,7 +43,7 @@ struct OnboardingScaffold<Hero: View, Content: View, Actions: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingCardHeader(exit: exit, isExitEnabled: isExitEnabled, title: title)
+            OnboardingCardHeader(exit: exit, isExitEnabled: isExitEnabled, title: title, trailing: trailing)
                 .padding(.horizontal, OnboardingLayout.cardEdgeInset)
 
             // Scrolls only once the pane is taller than the card (the sign-up pane with its privacy

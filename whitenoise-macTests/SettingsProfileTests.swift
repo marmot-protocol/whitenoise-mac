@@ -43,7 +43,7 @@ import Testing
     @Test func settingsSidebarOrdersCategoriesFiltersDevicesAndGuardsDeleteDuringMutation() {
         let expectedOrder: [SettingsPage] = [
             .profile, .identityKeys, .devices, .notifications, .appearance, .privacySecurity,
-            .storage, .relays, .agents, .preferences, .support, .donate, .developerMode,
+            .storage, .relays, .proxy, .agents, .preferences, .support, .donate, .developerMode,
         ]
         #expect(SettingsPage.sidebarPages == expectedOrder)
 

@@ -117,6 +117,37 @@ struct NetworkReachabilityTests {
     }
 
     @MainActor
+    @Test func monitoringStartedBeforeTheRouteLooksAgainOnceTheRuntimeOpens() async {
+        // Launch asks for monitoring before `bootstrap()` opens the runtime. Until then no route
+        // is chosen and the probe answers without contacting relays; once the runtime opens it
+        // has to look again, or unreachable relays would go unreported until the network moved.
+        let probe = RecordingRelayProbe(answers: [false])
+        let routeChosen = OSAllocatedUnfairLock(initialState: false)
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let state = WorkspaceState(
+            clientFactory: {
+                routeChosen.withLock { $0 = true }
+                return runtime
+            },
+            runtimeLaunchGate: RuntimeLaunchGate { true },
+            networkInterfaceMonitor: ScriptedInterfaceMonitor(availability: [true]),
+            relayHostProbe: RoutedRelayHostProbe(base: probe, probesDirectly: { routeChosen.withLock { $0 } }),
+            connectivityPolicy: ScriptedSleeper(budget: 2).policy
+        )
+
+        state.startConnectivityMonitoring()
+        await state.connectivityMonitorTask?.value
+        #expect(!state.isOffline)
+        #expect(probe.recordedEndpoints.isEmpty)
+
+        await state.bootstrap()
+        await state.connectivityMonitorTask?.value
+
+        #expect(state.isOffline)
+        #expect(!probe.recordedEndpoints.isEmpty)
+    }
+
+    @MainActor
     @Test func aReachableRelayClearsTheNotice() async {
         // The banner has to come down on its own. A notice that needs a relaunch to clear is
         // worse than none, because it teaches the user to ignore it.
