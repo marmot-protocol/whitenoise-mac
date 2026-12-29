@@ -367,7 +367,8 @@
             let cell = makeView(withIdentifier: id, owner: self) as? DebugStateCell ?? DebugStateCell()
             cell.identifier = id
             cell.configure(
-                node, status: node.name.flatMap { browser?.rows[$0] }, counts: browser?.commentCounts(for: node) ?? [:])
+                node, status: node.name.flatMap { browser?.rows[$0] }, counts: browser?.commentCounts(for: node) ?? [:],
+                changed: browser?.verifiedChanges?.isDisjoint(with: node.shown) == false)
             return cell
         }
     }

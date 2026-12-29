@@ -63,6 +63,39 @@ struct DebugScreensVersionTests {
         #expect(!version(expected.path).matches(root))
     }
 
+    @Test func branchFilterUsesOnlyVerifiedStatesForTheMatchingBuild() throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appending(path: UUID().uuidString)
+        let id = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        let folder = root.appending(path: "Versions/\(id)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = folder.appending(path: "Debug Screens.app")
+        let build = DebugBuild(
+            id: id, branch: "layout", inputs: ["layout": "abc", "develop": "base"], builtAt: 0, app: app.path,
+            areas: ["Onboarding"], screens: [], shared: true)
+        let versions = DebugVersions(current: build, catalogRoot: root)
+        let browser = DebugBrowser()
+        let url = folder.appending(path: "changed.json")
+        func configure(_ contents: String) throws {
+            try contents.write(to: url, atomically: true, encoding: .utf8)
+            browser.configureChanges(from: versions)
+        }
+        try configure(#"{"inputs":{"layout":"abc","develop":"base"},"screens":["Sign In: wrong key"]}"#)
+        browser.changedOnly = true
+        #expect(browser.ordered == ["Sign In: wrong key"])
+        #expect(browser.verifiedChanges == ["Sign In: wrong key"])
+        for invalid in [
+            #"{"inputs":{"layout":"abc","develop":"old"},"screens":["Sign In: wrong key"]}"#,
+            #"{"inputs":{"layout":"abc","develop":"base"},"screens":["Sign In: wrong key","Unknown"]}"#,
+            #"{"inputs":{"layout":"abc","develop":"base"},"screens":[]}"#,
+            "{",
+        ] {
+            try configure(invalid)
+            #expect(browser.verifiedChanges == nil)
+            #expect(browser.ordered.contains("Sign In: empty"))
+        }
+    }
+
     @Test func branchFilterIncludesNamedStatesAndAffectedAreas() throws {
         let build = DebugBuild(
             id: "sample", branch: "layout", inputs: ["layout": "abc"], builtAt: 0, app: "",

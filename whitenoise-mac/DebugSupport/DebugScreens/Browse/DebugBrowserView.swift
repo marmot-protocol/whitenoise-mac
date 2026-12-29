@@ -91,8 +91,12 @@
                                 Text(verbatim: "Changed on This Branch")
                             }
                             .disabled(browser.changed == nil)
-                            Text(verbatim: "Estimated from files. Shared changes can be missed.")
-                                .font(.caption).foregroundStyle(.secondary)
+                            Text(
+                                verbatim: browser.verifiedChanges == nil
+                                    ? "Estimated from files. Shared changes can be missed."
+                                    : "Dots mark verified changes in this build."
+                            )
+                            .font(.caption).foregroundStyle(.secondary)
                         }
                         Picker(selection: $browser.comments) {
                             ForEach(DebugBrowser.Comments.allCases, id: \.self) { option in
@@ -118,8 +122,12 @@
                     }
                     if browser.changedOnly {
                         HStack {
-                            Text(verbatim: "Changed on this branch · Estimated from files")
-                                .font(.caption).foregroundStyle(.secondary)
+                            Text(
+                                verbatim: browser.verifiedChanges == nil
+                                    ? "Changed on this branch · Estimated from files"
+                                    : "Changed on this branch · Verified"
+                            )
+                            .font(.caption).foregroundStyle(.secondary)
                             Spacer()
                             Button {
                                 browser.changedOnly = false

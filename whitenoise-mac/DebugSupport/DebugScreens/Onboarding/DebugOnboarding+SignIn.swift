@@ -22,10 +22,16 @@
                 .council("onb-welcome"),
                 DebugScreen(
                     "chat link", "A chat link arrived before sign-in.",
-                    scenario(act: {
-                        $0.workspace.setBackgroundStatus(L10n.string("Sign in to start a chat from this link."))
+                    scenario(act: { app in
+                        guard let url = URL(string: MarmotProfileLink.qrPayload(npub: DebugFixtures.publicKey)) else {
+                            return
+                        }
+                        app.workspace.handleDeepLinkURL(url)
                     })
-                ).shows(in: .card) { $0.showsText("Sign in to start a chat from this link.") },
+                ).shows(in: .card) {
+                    $0.showsText("Sign in to start a chat from this link.")
+                        || $0.showsText("Sign in or sign up to start a chat from this link.")
+                },
                 DebugScreen(
                     "offline", "No network, so neither way in can start.",
                     scenario(isOffline: true)),
@@ -52,7 +58,9 @@
                             await app.workspace.signOutAccount(account)
                         }, act: { $0.workspace.isSigningOutAccount = true })
                 ).shows(in: .window) {
-                    $0.workspace.isAccountMutationInProgress && $0.shows("Add Profile") && !$0.canPress("Add Profile")
+                    guard $0.workspace.isAccountMutationInProgress else { return false }
+                    let title = $0.shows("Add Profile…") ? "Add Profile…" : "Add Profile"
+                    return $0.shows(title) && !$0.canPress(title)
                 },
                 DebugScreen(
                     "with an error", "The app’s data couldn’t be opened before signing in.",
@@ -267,8 +275,9 @@
                 signUpPane("filled in", "Name and description, no photo.") { fill($0) }
                     .council("onb-signup-filled"),
                 pressed(
-                    "privacy details", "Learn more explains who can see the profile.", on: draft,
-                    "profile.privacy-learn-more", showing: "profile.privacy-disclosure"),
+                    "privacy details", "Who can see the profile and what stays public.", on: draft,
+                    "profile.privacy-learn-more", showing: "profile.privacy-disclosure",
+                    inline: "profile.privacy-summary"),
                 pressed(
                     "discard profile", "Back asks before discarding an unfinished profile.", on: draft,
                     "onboarding.back", showing: "Discard", in: .cardWithAlert),

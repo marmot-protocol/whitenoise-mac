@@ -191,7 +191,18 @@ versions="$HOME/Library/Application Support/White Noise Debug Notes/bin/versions
 
 `build` fetches origin, checks develop and master before advancing either with fast-forward only, and stops if either has local edits or has diverged. Commit a task's edits before building it individually. All current work and the Debug Screens code use committed changes only and warn about pending edits. It combines pinned commits in a fresh private checkout with no remotes and a hook that rejects pushes. Builds run one at a time and never open an app. Conflicts stop the build and leave the previous version available. Each finished app has its own folder under `Versions`. The compiler log is in `~/Library/Caches/White Noise Debug Builds/build.log`. Choose Reload to see a new build.
 
-The changed-screens filter matches changed file paths against area names and feature keywords. It can include unchanged states in an area and miss effects of shared controls, copy, or files with unexpected names. To include specific states, run `/usr/bin/python3 "$versions" fixtures sign-in-spacing` and put a JSON array of full state names in `screens.json` in the returned folder. If this file is invalid, the branch and All current work report the error and their previous builds remain available.
+**Changed on This Branch** uses the verified state list when one is available. Dots mark
+changed states and groups containing them. They stay separate from comments and review status.
+To supply a verified list, use the build receipt from `versions.py build`. Beside the cached
+`Debug Screens.app`, save `changed.json` with the receipt's complete `inputs` object and a
+nonempty `screens` array of exact state names. Use only states confirmed for that build.
+Reopen the version to read the list. A rebuild gets its own directory.
+
+With no list, mismatched inputs or unknown names, the filter estimates changes from file paths.
+Estimates have no dots. To include extra states in the estimate, run
+`/usr/bin/python3 "$versions" fixtures sign-in-spacing` and put a JSON array of full state names
+in `screens.json` in the returned folder. If this file is invalid, the branch and All current work
+report the error and their previous builds remain available.
 
 For new states, put a Swift expression of type `[DebugPart]` in that folder's `Fixtures.swift`. Give each new state a unique name and a `.shows(in:when:)` check for the actual window and the visible result. A missing check can prevent a version from opening. Use only trusted local fixture code with made-up data. Matching area and section titles extend the existing lists. Rebuild the branch to include these states there and in subsequent All current work builds. Open the new version in Debug Screens before merging. A successful switch records which build opened. After the branch merges and origin is up to date, run `/usr/bin/python3 "$versions" promote sign-in-spacing FULL_TASK_SHA` and rebuild Current app. Promotion requires the exact fixtures built and opened with that commit. Future mixes use this frozen copy. When the states join the main catalog or a fixture needs repair, run `/usr/bin/python3 "$versions" retire sign-in-spacing` and rebuild. The original fixture files stay in place. Use a fresh task name for later changes.
 

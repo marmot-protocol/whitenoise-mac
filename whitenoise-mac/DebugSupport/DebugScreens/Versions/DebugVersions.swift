@@ -102,6 +102,20 @@
             return Set(areas.flatMap(\.sections).flatMap(\.screens).map(\.name) + current.screens)
         }
 
+        /// A review belongs to one cached version, even when a branch is rebuilt under the same name.
+        func verifiedChanges(in names: Set<String>) -> Set<String>? {
+            struct Review: Decodable {
+                let inputs: [String: String]
+                let screens: Set<String>
+            }
+            guard let current, current.branch != "develop", let catalogRoot, current.matches(catalogRoot),
+                let data = try? Data(contentsOf: catalogRoot.appending(path: "Versions/\(current.id)/changed.json")),
+                let review = try? JSONDecoder().decode(Review.self, from: data),
+                review.inputs == current.inputs, !review.screens.isEmpty, review.screens.isSubset(of: names)
+            else { return nil }
+            return review.screens
+        }
+
         @ObservationIgnored private var fixes = Set<String>()
 
         func refresh(fixes: Set<String>? = nil, initial: Bool = false) async {
@@ -278,6 +292,7 @@
                         Text(verbatim: versions.current.map { DebugBuild.title($0.branch) } ?? "Local build")
                             .lineLimit(1).truncationMode(.middle)
                     }
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                     .disabled(locked || versions.switching || versions.list == nil)
                     .help(versions.current?.branch ?? "Local build")
                     if let current = versions.current {

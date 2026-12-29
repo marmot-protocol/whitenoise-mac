@@ -74,7 +74,7 @@
             if let raw = handoff?.appearance, let choice = AppearancePreference(rawValue: raw) {
                 chosenAppearance = choice
             }
-            browser.changed = versions.changed
+            browser.configureChanges(from: versions)
             browser.onSelect = { [weak self] in self?.select($0) }
             board.refresh()
         }

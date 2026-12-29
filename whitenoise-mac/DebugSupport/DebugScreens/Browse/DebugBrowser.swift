@@ -90,6 +90,13 @@
         private(set) var areaCounts: [String: [Review: Int]] = [:]
         private(set) var reviewCounts: [Review: Int] = [:]
         var changedOnly = false { didSet { if changedOnly != oldValue { rebuild(filtering: true) } } }
+        private(set) var verifiedChanges: Set<String>?
+
+        func configureChanges(from versions: DebugVersions) {
+            verifiedChanges = versions.verifiedChanges(in: names)
+            changed = verifiedChanges ?? versions.changed
+        }
+
         var changed: Set<String>? {
             didSet {
                 if changed == nil && changedOnly {

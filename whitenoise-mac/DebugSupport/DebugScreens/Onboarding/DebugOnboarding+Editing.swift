@@ -13,12 +13,13 @@
         static func pressed(
             _ title: String, _ note: String, on base: DebugScenario, _ control: String,
             showing text: @autoclosure @escaping @MainActor () -> String,
-            in place: DebugPlace = .card
+            inline alternative: String? = nil, in place: DebugPlace = .card
         ) -> DebugScreen {
             var scene = base
             scene.act = { app in
                 await base.act(app)
-                await app.wait { app.canPress(control) }
+                await app.wait { alternative.map(app.shows) == true || app.canPress(control) }
+                if alternative.map(app.shows) == true { return }
                 // A step that is still settling can miss the first press.
                 for _ in 0..<5 where !Task.isCancelled && !app.showsText(text()) {
                     await app.press(control)
@@ -27,7 +28,9 @@
                     }
                 }
             }
-            return DebugScreen(title, note, scene).shows(in: place) { $0.showsText(text()) }
+            return DebugScreen(title, note, scene).shows(in: place) { app in
+                alternative.map(app.shows) == true || app.showsText(text())
+            }
         }
 
         static var checkingLink: DebugScreen {

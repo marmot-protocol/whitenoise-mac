@@ -58,6 +58,7 @@
 
     /// Reused by the outline. Only visible rows create views, even when every group matches.
     final class DebugStateCell: NSView {
+        private let changeDot = NSImageView()
         private let title = NSTextField(labelWithString: "")
         private let detail = NSTextField(labelWithString: "")
         private let sun = NSImageView()
@@ -67,7 +68,7 @@
 
         override init(frame frameRect: NSRect) {
             super.init(frame: frameRect)
-            let stack = NSStackView(views: [title, detail, sun, moon, count, symbol])
+            let stack = NSStackView(views: [title, changeDot, detail, sun, moon, count, symbol])
             stack.spacing = 4
             stack.alignment = .centerY
             stack.distribution = .fill
@@ -81,6 +82,11 @@
             detail.textColor = .secondaryLabelColor
             detail.lineBreakMode = .byTruncatingTail
             count.setContentCompressionResistancePriority(.required, for: .horizontal)
+            changeDot.image = NSImage(
+                systemSymbolName: "circle.fill", accessibilityDescription: "Changed on this branch")
+            changeDot.contentTintColor = .labelColor
+            changeDot.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 6, weight: .regular)
+            changeDot.setContentCompressionResistancePriority(.required, for: .horizontal)
             for image in [sun, moon, symbol] {
                 image.contentTintColor = .secondaryLabelColor
                 image.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: caption.pointSize, weight: .regular)
@@ -98,7 +104,7 @@
         required init?(coder: NSCoder) { nil }
 
         func configure(
-            _ node: DebugBrowserNode, status: DebugBrowserStatus?, counts: [DebugNoteTargetStatus: Int]
+            _ node: DebugBrowserNode, status: DebugBrowserStatus?, counts: [DebugNoteTargetStatus: Int], changed: Bool
         ) {
             title.stringValue = node.title
             title.font = .preferredFont(forTextStyle: .body)
@@ -116,6 +122,8 @@
             count.isHidden = counts.isEmpty
             if !counts.isEmpty { count.rootView = DebugCommentCounts(counts: counts) }
             var hints = [node.name ?? title.stringValue]
+            changeDot.isHidden = !changed
+            if changed { hints.append(node.name == nil ? "Contains changed states" : "Changed on this branch") }
             if let detail = value.detail { hints.append(detail) }
             if value.light { hints.append("Seen in Light") }
             if value.dark { hints.append("Seen in Dark") }
