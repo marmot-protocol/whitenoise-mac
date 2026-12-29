@@ -63,11 +63,17 @@ struct AccountSetupProfileStep: View {
                         avatar: avatar,
                         displayName: displayName,
                         isEnabled: isEnabled,
+                        photoError: photoError,
                         choosePhoto: {
+                            guard isEnabled else { return }
                             photoError = nil
                             isFileImporterPresented = true
                         },
-                        removePhoto: { avatar = nil }
+                        removePhoto: {
+                            guard isEnabled else { return }
+                            avatar = nil
+                            photoError = nil
+                        }
                     )
                 }
             } else {
@@ -104,7 +110,7 @@ struct AccountSetupProfileStep: View {
             }
 
             AccountSetupNoActionLines(step: .profile, snapshot: model.settledSnapshot)
-            AccountSetupErrorLine(message: photoError ?? model.error)
+            AccountSetupErrorLine(message: model.error)
         } actions: {
             if plan.canReconnectSigner, plan.primaryAction != .reconnectSigner {
                 AccountSetupStepButton(
@@ -259,9 +265,8 @@ struct AccountSetupProfileStep: View {
     }
 }
 
-/// The profile screen's hero under its heading, where Sign Up has its own: the draft avatar over
-/// the pill that changes it, with Remove beside it once there is a photo. See
-/// `OnboardingSignUpAvatar`.
+/// The draft avatar and its photo control. Setup keeps the crop locally until Save, so its only
+/// source is a file. Once a photo is staged, Change Photo offers replacement and removal.
 struct AccountSetupProfileAvatar: View {
     /// Between the screen's heading and this avatar.
     static let headingSpacing: CGFloat = 16
@@ -270,6 +275,7 @@ struct AccountSetupProfileAvatar: View {
     let avatar: SignUpProfileImage?
     let displayName: String
     var isEnabled = true
+    var photoError: String?
     let choosePhoto: () -> Void
     let removePhoto: () -> Void
 
@@ -278,26 +284,21 @@ struct AccountSetupProfileAvatar: View {
             ProfileDraftAvatarView(image: avatar, displayName: displayName, size: OnboardingLayout.signUpAvatarSize)
                 .accessibilityHidden(true)
 
-            // Straight to the file panel rather than Sign Up's source menu: this step holds the
-            // cropped photo itself until Save, and the web picker can only hand its pick to the
-            // sign-up draft or to the signed-in account. The ellipsis says a panel opens first.
-            HStack(spacing: 8) {
-                Button(action: choosePhoto) {
-                    OnboardingActionLabel(
-                        title: L10n.string(avatar == nil ? "Add Photo…" : "Change Photo…", locale: locale),
-                        isLoading: false, fillsWidth: false)
-                }
-                .accessibilityIdentifier("onboarding.account-setup.photo")
-                if avatar != nil {
-                    Button(action: removePhoto) {
+            Group {
+                if avatar == nil {
+                    Button(action: choosePhoto) {
                         OnboardingActionLabel(
-                            title: L10n.string("Remove Photo", locale: locale), isLoading: false, fillsWidth: false)
+                            title: L10n.string("Add Photo…", locale: locale), isLoading: false, fillsWidth: false)
+                    }
+                } else {
+                    ProfileImageSourcePullDown(chooseFile: choosePhoto, removePhoto: removePhoto) {
+                        Text(L10n.string("Change Photo", locale: locale))
                     }
                 }
             }
-            .onboardingActionTier(.secondary)
-            .controlSize(OnboardingLayout.signUpPhotoPillControlSize)
+            .accessibilityIdentifier("onboarding.account-setup.photo")
             .disabled(!isEnabled)
+            .onboardingPhotoControl(error: photoError)
         }
         .frame(maxWidth: .infinity)
     }

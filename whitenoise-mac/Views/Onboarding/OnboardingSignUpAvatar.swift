@@ -15,14 +15,13 @@ import SwiftUI
 /// **The affordance is a pill under the avatar, not a badge on it.** That is what
 /// `wn-ios-prototype`'s `SignUpView` draws: the face is inert, and a capsule beneath it reads
 /// `Add Photo` before a picture has been chosen and `Change Photo` after — the label carrying the
-/// state, which a camera glyph cannot. Drawn as the pane's own secondary tier; see the two
-/// modifiers on it.
+/// state, which a camera glyph cannot.
 ///
-/// Pressing it opens the system menu of the two sources, "Choose File…" and "Find Image on Web…",
-/// as Settings → Profile's Add Photo does — see `ProfileImageSourceMenu`, which owns both entries,
-/// the file import behind one of them, and the appearances the screens ask for.
+/// The same sources as Settings → Profile, with Remove Photo only for a staged picture.
 struct OnboardingSignUpAvatar: View {
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(\.locale) private var locale
+    @State private var photoError: String?
 
     private var isBusy: Bool {
         workspace.isAuthenticating || workspace.isUploadingProfileImage
@@ -37,26 +36,42 @@ struct OnboardingSignUpAvatar: View {
             SignUpAvatarView(size: OnboardingLayout.signUpAvatarSize)
 
             ProfileImageSourceMenu(
-                destination: .signUpDraft, isEnabled: !isBusy
+                destination: .signUpDraft,
+                isEnabled: !isBusy,
+                removePhoto: hasPhoto ? removePhoto : nil,
+                draftPhotoError: $photoError
             ) {
-                Text(L10n.string(hasPhoto ? "Change Photo" : "Add Photo"))
+                Text(L10n.string(hasPhoto ? "Change Photo" : "Add Photo", locale: locale))
             }
-            // The same tier the welcome pane's `Sign In` wears, handed over rather than named
-            // again here: this is a secondary action standing on a bare onboarding pane, which is
-            // what `OnboardingActionTier.secondary` is for. It is also what the prototype does —
-            // `WelcomeView`'s Sign In and `SignUpView`'s `Add Photo` are both
-            // `.buttonStyle(.glass)`, the same button at two sizes — where this pill used to be
-            // drawn by a second, ringed secondary style, so the flow offered two
-            // different-looking secondary buttons one pane apart.
-            .onboardingActionTier(.secondary)
-            // A full pill, as `whitenoise-ios` draws its photo button — see
-            // `OnboardingLayout.signUpPhotoPillControlSize`.
-            .controlSize(OnboardingLayout.signUpPhotoPillControlSize)
             .accessibilityIdentifier("onboarding.sign-up.photo")
+            .onboardingPhotoControl(error: photoError)
         }
         // The hero is centred by a frame rather than by the scaffold, which lays its children out
         // full-width: without this the avatar sits against the pane's leading edge.
         .frame(maxWidth: .infinity)
+    }
+
+    private func removePhoto() {
+        guard workspace.authenticationMode == .signUp, !isBusy else { return }
+        workspace.signUpDraft.image = nil
+        photoError = nil
+    }
+}
+
+extension View {
+    /// Both drafts keep import errors under the photo control, aligned with the field labels.
+    func onboardingPhotoControl(error: String?) -> some View {
+        VStack(spacing: OnboardingLayout.actionSpacing) {
+            self
+                .onboardingActionTier(.secondary)
+                .controlSize(OnboardingLayout.signUpPhotoPillControlSize)
+
+            if let error {
+                OnboardingMessageLine(message: error, minimumHeight: 0)
+                    .padding(.leading, WNInputMetrics.horizontalPadding)
+            }
+        }
+        .frame(maxWidth: OnboardingLayout.contentWidth)
     }
 }
 

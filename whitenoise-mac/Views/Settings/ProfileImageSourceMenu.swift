@@ -15,6 +15,8 @@ struct ProfileImageSourceMenu<Label: View>: View {
 
     let destination: WorkspaceState.ProfileImagePickerDestination
     var isEnabled = true
+    var removePhoto: (() -> Void)?
+    var draftPhotoError: Binding<String?>?
     @ViewBuilder var label: () -> Label
 
     @State private var isFileImporterPresented = false
@@ -22,7 +24,7 @@ struct ProfileImageSourceMenu<Label: View>: View {
     @State private var cropModel: AvatarCropViewModel?
 
     var body: some View {
-        ProfileImageSourcePullDown(chooseFile: chooseFile, findOnWeb: showWebPicker, label: label)
+        ProfileImageSourcePullDown(chooseFile: chooseFile, findOnWeb: findOnWeb, removePhoto: removePhoto, label: label)
             .disabled(!isEnabled)
             .fileImporter(
                 isPresented: $isFileImporterPresented,
@@ -39,7 +41,7 @@ struct ProfileImageSourceMenu<Label: View>: View {
                     case .activeAccount:
                         workspace.setSettingsError(message)
                     case .signUpDraft:
-                        workspace.reportUserActionError(message)
+                        draftPhotoError?.wrappedValue = message
                     }
                 }
             }
@@ -47,15 +49,25 @@ struct ProfileImageSourceMenu<Label: View>: View {
     }
 
     private func chooseFile() {
-        filePickerAccountId = destination == .activeAccount ? workspace.activeAccountId : nil
-        guard workspace.prepareProfileImageDestination(destination) else {
-            filePickerAccountId = nil
-            return
+        switch destination {
+        case .activeAccount:
+            filePickerAccountId = workspace.activeAccountId
+            guard workspace.prepareProfileImageDestination(destination) else {
+                filePickerAccountId = nil
+                return
+            }
+        case .signUpDraft:
+            // Preparing the destination clears the last submission error. Wait for the crop
+            // commit so cancelling the panel or failing to import a file keeps that error.
+            guard workspace.authenticationMode == .signUp, !workspace.isAuthenticating,
+                !workspace.isUploadingProfileImage
+            else { return }
+            draftPhotoError?.wrappedValue = nil
         }
         isFileImporterPresented = true
     }
 
-    /// Opens the picked file in the crop editor. The destination is claimed again at commit time,
+    /// Opens the picked file in the crop editor. The destination is claimed at commit time,
     /// because the web picker can point the shared machinery elsewhere while this sheet is open.
     /// It is not claimed at all while something else is saving there, so the editor can stay open
     /// over the wait instead of closing on a picture that was never saved.
@@ -80,34 +92,35 @@ struct ProfileImageSourceMenu<Label: View>: View {
         )
     }
 
-    private func showWebPicker() {
+    private func findOnWeb() {
         switch destination {
         case .activeAccount:
             workspace.showProfileImagePicker()
         case .signUpDraft:
+            draftPhotoError?.wrappedValue = nil
             workspace.showSignUpImagePicker()
         }
     }
 }
 
-/// The two sources as a native pull-down: a push button that opens the system's menu, with
-/// title-case items that end in an ellipsis because each opens a further window.
+/// The available sources in a native pull-down, with removal in its own group for draft photos.
 ///
 /// A `Button` rather than a SwiftUI `Menu`: inside a grouped form, macOS draws a menu button the
 /// way System Settings draws its pop-ups — the title as plain text beside a small chevron chip,
 /// with the bezel only while it is pressed — whatever button style it is handed. A push button
 /// keeps the neutral capsule at rest like the other Settings buttons, and the menu it opens is
 /// still AppKit's own, with its highlight and keyboard handling.
-private struct ProfileImageSourcePullDown<Label: View>: View {
+struct ProfileImageSourcePullDown<Label: View>: View {
     let chooseFile: () -> Void
-    let findOnWeb: () -> Void
+    var findOnWeb: (() -> Void)?
+    var removePhoto: (() -> Void)?
     @ViewBuilder var label: () -> Label
 
     @State private var anchor = ProfileImageSourceMenuAnchor()
 
     var body: some View {
         Button {
-            anchor.popUp(chooseFile: chooseFile, findOnWeb: findOnWeb)
+            anchor.popUp(chooseFile: chooseFile, findOnWeb: findOnWeb, removePhoto: removePhoto)
         } label: {
             ProfileImageSourcePullDownLabel(title: label)
         }
@@ -162,20 +175,18 @@ private final class ProfileImageSourceMenuAnchor {
     /// measures; at 4 the menu's top edge landed on the capsule's bottom edge.
     private static let gap: CGFloat = 8
 
-    func popUp(chooseFile: @escaping () -> Void, findOnWeb: @escaping () -> Void) {
+    func popUp(chooseFile: @escaping () -> Void, findOnWeb: (() -> Void)?, removePhoto: (() -> Void)?) {
         guard let view else { return }
-        let target = ProfileImageSourceMenuTarget(actions: [chooseFile, findOnWeb])
+        let target = ProfileImageSourceMenuTarget()
         let menu = NSMenu()
         menu.autoenablesItems = false
-        for (index, title) in [L10n.string("Choose File…"), L10n.string("Find Image on Web…")].enumerated() {
-            let item = NSMenuItem(
-                title: title,
-                action: #selector(ProfileImageSourceMenuTarget.choose(_:)),
-                keyEquivalent: ""
-            )
-            item.target = target
-            item.tag = index
-            menu.addItem(item)
+        target.addItem(L10n.string("Choose File…"), to: menu, action: chooseFile)
+        if let findOnWeb {
+            target.addItem(L10n.string("Find Image on Web…"), to: menu, action: findOnWeb)
+        }
+        if let removePhoto {
+            menu.addItem(.separator())
+            target.addItem(L10n.string("Remove Photo"), to: menu, action: removePhoto)
         }
         // Top-left of the menu, in the anchor view's own coordinates: below the button, at its
         // leading edge.
@@ -190,13 +201,17 @@ private final class ProfileImageSourceMenuAnchor {
     }
 }
 
-/// The menu items' target: runs the chosen source's action.
+/// Each item gets its action's index, independent of separators and optional sources.
 @MainActor
 private final class ProfileImageSourceMenuTarget: NSObject {
-    let actions: [() -> Void]
+    private var actions: [() -> Void] = []
 
-    init(actions: [() -> Void]) {
-        self.actions = actions
+    func addItem(_ title: String, to menu: NSMenu, action: @escaping () -> Void) {
+        let item = NSMenuItem(title: title, action: #selector(choose(_:)), keyEquivalent: "")
+        item.target = self
+        item.tag = actions.count
+        actions.append(action)
+        menu.addItem(item)
     }
 
     @objc func choose(_ item: NSMenuItem) {
