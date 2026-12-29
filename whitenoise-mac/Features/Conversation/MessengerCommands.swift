@@ -166,6 +166,8 @@ struct MessengerCommands: Commands {
     let locale: Locale
     let endingGroupIDs: Set<String>
     var isLocked: Bool = false
+    /// The account's Read Aloud, whichever chat it is reading from.
+    var readAloud: ReadAloudViewModel?
 
     private var canUseMessenger: Bool { !isLocked && messenger?.isAvailable == true }
     private var canOpenFind: Bool {
@@ -269,6 +271,9 @@ struct MessengerCommands: Commands {
                 Button(L10n.string("Mute", locale: locale)) {}.disabled(true)
                 Button(L10n.string("Archive", locale: locale)) {}.disabled(true)
                 Button(L10n.string("Show Chat Info", locale: locale)) {}.disabled(true)
+                // What is being read may be from a chat that is no longer open, or play on with only
+                // Settings in front: it stays in reach.
+                if !isLocked, let readAloud { ReadAloudMenuItems(model: readAloud, locale: locale) }
             }
         }
     }
@@ -388,6 +393,18 @@ struct ConversationMenuItems: View {
         .disabled(workspace.isTimelineSelectionMode)
 
         if let readAloud = conversation?.readAloud {
+            if !chat.pendingConfirmation {
+                Toggle(
+                    L10n.string("Auto-Read New Messages", locale: locale),
+                    isOn: Binding(
+                        get: { readAloud.isAutoReadOn(groupIdHex: chat.id) },
+                        set: { isOn in
+                            guard isCurrent() else { return }
+                            readAloud.setAutoRead(isOn, groupIdHex: chat.id)
+                        }
+                    )
+                )
+            }
             ReadAloudMenuItems(model: readAloud, locale: locale)
         }
 

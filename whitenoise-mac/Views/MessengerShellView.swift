@@ -416,6 +416,12 @@ private struct DetailPaneView: View {
                         deviceLinking: session.accountScope?.deviceLinking,
                         onOpenDevicesSettings: { settings.open(at: .devices) }
                     )
+                    // Reading goes on with no chat open, and must stay in reach to stop it.
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if let readAloud = session.accountScope?.readAloud {
+                            ReadAloudEmptyPaneFooter(model: readAloud)
+                        }
+                    }
                 }
             }
         }

@@ -125,9 +125,10 @@ struct whitenoise_macApp: App {
                     }
                 }
                 workspace?.cancelVoiceRecording()
+                // The account's, so it is reading whichever chat is open, or with none open.
+                session?.accountScope?.readAloud.appDidLock()
                 if let conversation = session?.accountScope?.selectedConversationModel {
                     conversation.dictation.cancel(restoringDraft: true)
-                    conversation.readAloud.end()
                     conversation.voicePlayback.stop()
                     conversation.playbackFocus.yieldAll()
                 }
@@ -334,6 +335,13 @@ struct whitenoise_macApp: App {
                 )
             }
         }
+        // Read Aloud goes on in a chat that is no longer open, so these reach it from here rather than
+        // through the open conversation. This only silences a chat being deleted: whether the delete went
+        // through is `ChatDeletion`'s to say.
+        .onChange(of: workspace.deletingChatId) { _, deleting in
+            if let deleting { session.accountScope?.readAloud.conversationIsUnavailable(groupIdHex: deleting) }
+        }
+        .onChange(of: withheldFromReading) { session.accountScope?.readAloud.recheckSources() }
         .onChange(of: workspace.accounts.filter(\.unlinked).map(\.accountIdHex), initial: true) {
             session.deviceUnlinks.remind(about: workspace.accounts)
         }
@@ -370,7 +378,8 @@ struct whitenoise_macApp: App {
             MessengerCommands(
                 locale: workspace.preferredLocale,
                 endingGroupIDs: session.accountScope?.endingGroupIds ?? [],
-                isLocked: appLock.isLocked
+                isLocked: appLock.isLocked,
+                readAloud: session.accountScope?.readAloud
             )
         }
     }
@@ -410,6 +419,16 @@ struct whitenoise_macApp: App {
 
     private var runtimeIdentity: ObjectIdentifier? {
         workspace.client.map { ObjectIdentifier($0 as AnyObject) }
+    }
+
+    /// What the app no longer shows of the chat being read: MarmotKit reports neither to its window.
+    private var withheldFromReading: WithheldFromReading? {
+        guard let scope = session.accountScope else { return nil }
+        return WithheldFromReading(
+            blocked: scope.blockedUsers.knownBlockedAccountIDs,
+            hidden: scope.readAloud.passage.map {
+                workspace.hiddenMessageIds(accountId: scope.account.id, groupIdHex: $0.groupIdHex)
+            })
     }
 
     private var applicationBadgeCount: Int? {
@@ -516,6 +535,16 @@ struct whitenoise_macApp: App {
             isRecordingVoiceMessage: { [weak workspace] in
                 guard let workspace else { return false }
                 return workspace.isRecordingVoiceMessage || workspace.isPreparingVoiceRecording
+            },
+            // Auto-Read starts by itself only in the chat the person has in front of them.
+            isConversationVisible: { [weak workspace, weak appLock] groupIdHex in
+                guard let workspace, workspace.activeAccountId == activatingAccountID, appLock?.isLocked != true
+                else { return false }
+                return workspace.selectedChat?.id == groupIdHex && workspace.selectedConversationIsVisible()
+            },
+            isMessageHidden: { [weak workspace] groupIdHex, messageId in
+                guard let workspace, let accountID = activatingAccountID else { return false }
+                return workspace.hiddenMessageIds(accountId: accountID, groupIdHex: groupIdHex).contains(messageId)
             }
         )
         guard let scope = session.accountScope else { return }
@@ -651,6 +680,11 @@ final class ConversationProjectionCoordinator {
         // idempotent/coalesced restore here also covers same-group account switches.
         await workspace.restoreComposerDraftIfNeeded(accountId: account.id, groupIdHex: chat.id)
     }
+}
+
+private struct WithheldFromReading: Equatable {
+    let blocked: Set<String>?
+    let hidden: Set<String>?
 }
 
 private struct ProfilesKey: Equatable {

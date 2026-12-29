@@ -727,6 +727,7 @@ extension WorkspaceState {
             preferences.forget(account)
             MessageTranslationSettingsFileStore.purge(
                 accountId: removedAccountId, storageRootPath: client.storageRootPath)
+            ReadAloudAutoReadFileStore.purge(accountId: removedAccountId, storageRootPath: client.storageRootPath)
             await mediaDiskCache.purgeAccount(removedAccountId)
             await LinkPreviewLoader.shared.purgeAccount(removedAccountIdHex)
             await localNotificationCenter.removeNotifications(

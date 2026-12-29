@@ -104,6 +104,58 @@ struct ChatDeletionTests: CachedMediaTestSupport {
         #expect(workspace.lastError == nil)
     }
 
+    // MARK: Auto-Read
+
+    /// Both profiles are in the chat and have Auto-Read on for it. Only the one that deleted it forgets.
+    @Test(arguments: [true, false])
+    func aDeleteFinishingInAnotherProfileForgetsOnlyItsOwnAutoReadChoice(succeeds: Bool) async throws {
+        let (workspace, runtime, _) = await launched()
+        let account = try #require(workspace.activeAccount)
+        let otherProfile = try #require(workspace.signedInAccounts.first { $0.id != account.id })
+        let store = try autoReadStore(on: runtime, for: [account, otherProfile])
+        let scope = AccountScope(account: account, runtime: runtime)
+        let otherScope = AccountScope(account: otherProfile, runtime: runtime)
+        if !succeeds { runtime.deleteGroupLocalFailingIds = ["group"] }
+        runtime.groupMutationGateEnabled = true
+
+        let delete = Task { await workspace.deleteGroupLocally(groupIdHex: "group") }
+        #expect(await waitFor { runtime.didReachGroupMutationGate })
+        workspace.selectAccount(otherProfile)
+        #expect(workspace.activeAccountId == otherProfile.id)
+        runtime.releaseGroupMutationGate()
+        await delete.value
+
+        let expected: Set<String> = succeeds ? ["other"] : ["group", "other"]
+        #expect(try store.load(forAccountId: account.id) == expected)
+        #expect(scope.readAloud.autoReadGroupIds == expected)
+        #expect(try store.load(forAccountId: otherProfile.id) == ["group", "other"])
+        #expect(otherScope.readAloud.autoReadGroupIds == ["group", "other"])
+    }
+
+    @Test func aDeletedChatsAutoReadChoiceIsForgottenWhenTheChatsCannotBeReadAgain() async throws {
+        let (workspace, runtime, _) = await launched()
+        let account = try #require(workspace.activeAccount)
+        let store = try autoReadStore(on: runtime, for: [account])
+        let scope = AccountScope(account: account, runtime: runtime)
+        runtime.presentedChatListError = FakeMarmotRuntimeError.unused
+
+        await workspace.deleteGroupLocally(groupIdHex: "group")
+        // The list is the one from before the delete.
+        #expect(workspace.activeChats.contains { $0.id == "group" })
+        // The open account does not write the choice back with its next one.
+        scope.readAloud.setAutoRead(true, groupIdHex: "third")
+
+        #expect(try store.load(forAccountId: account.id) == ["other", "third"])
+    }
+
+    private func autoReadStore(
+        on runtime: FakeMarmotRuntime, for accounts: [AccountItem]
+    ) throws -> ReadAloudAutoReadFileStore {
+        let store = ReadAloudAutoReadFileStore(storageRootPath: runtime.storageRootPath)
+        for account in accounts { try store.write(["group", "other"], forAccountId: account.id) }
+        return store
+    }
+
     /// Chat Info → Delete Local Group asks MDK itself.
     @Test func aGroupDeletedInItsInfoIsReported() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
