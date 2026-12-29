@@ -420,14 +420,15 @@ final class ConversationViewModel {
     /// passes its 200-row cap, and without it a capped page keeps the opening anchor and stops
     /// advancing while the has-more flag stays true. The transcript keeps the reader's place
     /// itself, by message identity, so nothing here depends on how the window grew.
+    @discardableResult
     func page(
         _ direction: ConversationPageDirectionFfi,
         count: UInt32 = 50,
         visibleAnchorMessageIdHex: String? = nil
-    ) async {
-        guard !isPaging, let subscription, let initialSnapshot = snapshot else { return }
-        if direction == .older, initialSnapshot.hasMoreBefore != true { return }
-        if direction == .newer, initialSnapshot.hasMoreAfter != true { return }
+    ) async -> Bool {
+        guard !isPaging, let subscription, let initialSnapshot = snapshot else { return false }
+        if direction == .older, initialSnapshot.hasMoreBefore != true { return false }
+        if direction == .newer, initialSnapshot.hasMoreAfter != true { return false }
         let streamGeneration = initialSnapshot.revision.generation
         let isOlderPage = direction == .older
         beginWindowCommand(for: subscription, isHistoryNavigation: isOlderPage)
@@ -451,7 +452,7 @@ final class ConversationViewModel {
                         messageIdHex: visibleAnchorMessageIdHex,
                         timeoutMs: 0
                     )
-                    guard self.subscription === subscription else { return }
+                    guard self.subscription === subscription else { return false }
                     await install(
                         anchorSnapshot,
                         for: subscription,
@@ -461,7 +462,7 @@ final class ConversationViewModel {
                     )
                 }
                 guard !Task.isCancelled, self.subscription === subscription, let revision = snapshot?.revision else {
-                    return
+                    return false
                 }
                 let pageSnapshot = try await subscription.page(
                     revision: revision,
@@ -469,32 +470,33 @@ final class ConversationViewModel {
                     count: count,
                     timeoutMs: 0
                 )
-                guard self.subscription === subscription else { return }
+                guard self.subscription === subscription else { return false }
                 await install(
                     pageSnapshot,
                     for: subscription,
                     isHistoryNavigation: isOlderPage,
                     expectedStreamGeneration: streamGeneration
                 )
-                return
+                return true
             } catch is CancellationError {
-                return
+                return false
             } catch MarmotKitError.ConversationWindowStale {
-                guard self.subscription === subscription else { return }
-                guard snapshot?.anchor.kind == anchorKind else { return }
+                guard self.subscription === subscription else { return false }
+                guard snapshot?.anchor.kind == anchorKind else { return false }
                 guard remainingStaleRetries > 0 else {
                     if !Task.isCancelled { self.error = .staleWindow }
-                    return
+                    return false
                 }
                 remainingStaleRetries -= 1
             } catch {
-                guard self.subscription === subscription else { return }
+                guard self.subscription === subscription else { return false }
                 if !Task.isCancelled {
                     self.error = .unavailable(UserFacingError.message(for: error))
                 }
-                return
+                return false
             }
         }
+        return false
     }
 
     /// Moves the window to a message. A stale reply (an arrival replaced the window meanwhile,
