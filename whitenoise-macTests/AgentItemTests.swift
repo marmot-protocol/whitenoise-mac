@@ -630,7 +630,8 @@ struct AgentItemTests {
                 + thread)
         let atFoot: Set<String> = [F.eventId(9), F.eventId(10), task]
 
-        let request = timelinePageRequest(
+        var paging = TimelinePaginationEdgeState()
+        let request = paging.nextRequest(
             visibleMessageIds: atFoot, messageIDs: transcript.mainMessageIds, hasMoreBefore: false, hasMoreAfter: true)
         #expect(request?.direction == .newer)
         #expect(transcript.mainMessageIds.count == 11)

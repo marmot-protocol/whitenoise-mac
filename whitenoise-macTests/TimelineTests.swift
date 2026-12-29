@@ -2908,7 +2908,8 @@ struct TimelineTests: WorkspaceTestSupport {
     @Test func pageRequestFollowsTheVisibleMessages() {
         let window = (0..<100).map { "m\($0)" }
         func request(_ visible: [Int], before: Bool = true, after: Bool = true) -> TimelinePageRequest? {
-            timelinePageRequest(
+            var paging = TimelinePaginationEdgeState()
+            return paging.nextRequest(
                 visibleMessageIds: Set(visible.map { "m\($0)" }),
                 messageIDs: window,
                 hasMoreBefore: before,
@@ -2922,8 +2923,9 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(request([90, 91, 92], after: false) == nil)
         #expect(request([5, 6, 7], before: false) == nil)
         // A short window can be near both edges at once; older goes first.
+        var shortPaging = TimelinePaginationEdgeState()
         #expect(
-            timelinePageRequest(
+            shortPaging.nextRequest(
                 visibleMessageIds: ["a", "b", "c"],
                 messageIDs: ["a", "b", "c"],
                 hasMoreBefore: true,
