@@ -9,6 +9,8 @@ struct LocalNotificationRequest: Equatable {
     let threadIdentifier: String
     let userInfo: [String: String]
     let categoryIdentifier: String?
+    /// For security alerts, which must be heard even in the middle of a burst of messages.
+    let alwaysSounds: Bool
 
     init(
         identifier: String,
@@ -16,7 +18,8 @@ struct LocalNotificationRequest: Equatable {
         body: String,
         threadIdentifier: String,
         userInfo: [String: String],
-        categoryIdentifier: String? = nil
+        categoryIdentifier: String? = nil,
+        alwaysSounds: Bool = false
     ) {
         self.identifier = identifier
         self.title = title
@@ -24,5 +27,6 @@ struct LocalNotificationRequest: Equatable {
         self.threadIdentifier = threadIdentifier
         self.userInfo = userInfo
         self.categoryIdentifier = categoryIdentifier
+        self.alwaysSounds = alwaysSounds
     }
 }

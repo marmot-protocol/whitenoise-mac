@@ -4,10 +4,19 @@ import UserNotifications
 @MainActor
 final class MacLocalNotificationCenter: NSObject, LocalNotificationCenter, UNUserNotificationCenterDelegate {
     private let center: UNUserNotificationCenter
+    private let soundThrottle: NotificationSoundThrottle
+    private let addRequest: @MainActor (UNNotificationRequest) async throws -> Void
     private var responseHandler: (@MainActor (LocalNotificationResponse, @escaping @MainActor () -> Void) -> Void)?
 
-    init(center: UNUserNotificationCenter = .current()) {
+    /// `addRequest` hands a finished request to the system; `nil` adds it to `center`.
+    init(
+        center: UNUserNotificationCenter = .current(),
+        soundThrottle: NotificationSoundThrottle? = nil,
+        addRequest: (@MainActor (UNNotificationRequest) async throws -> Void)? = nil
+    ) {
         self.center = center
+        self.soundThrottle = soundThrottle ?? NotificationSoundThrottle()
+        self.addRequest = addRequest ?? { try await center.add($0) }
         super.init()
         center.delegate = self
         center.setNotificationCategories(Self.notificationCategories())
@@ -61,10 +70,20 @@ final class MacLocalNotificationCenter: NSObject, LocalNotificationCenter, UNUse
     }
 
     func post(_ notification: LocalNotificationRequest) async throws {
+        if notification.alwaysSounds {
+            try await post(notification, isAudible: true)
+        } else {
+            try await soundThrottle.withSoundDecision { isAudible in
+                try await post(notification, isAudible: isAudible)
+            }
+        }
+    }
+
+    private func post(_ notification: LocalNotificationRequest, isAudible: Bool) async throws {
         let content = UNMutableNotificationContent()
         content.title = notification.title
         content.body = notification.body
-        content.sound = .default
+        content.sound = isAudible ? .default : nil
         content.threadIdentifier = notification.threadIdentifier
         content.userInfo = notification.userInfo
         if let categoryIdentifier = notification.categoryIdentifier {
@@ -78,15 +97,7 @@ final class MacLocalNotificationCenter: NSObject, LocalNotificationCenter, UNUse
             trigger: nil
         )
 
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            center.add(request) { error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume()
-                }
-            }
-        }
+        try await addRequest(request)
     }
 
     func removeNotifications(
