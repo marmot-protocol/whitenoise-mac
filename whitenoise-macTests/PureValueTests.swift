@@ -5537,15 +5537,32 @@ struct PureValueTests {
         #expect(member.previewNotice(locale: Locale(identifier: "en")) == nil)
     }
 
-    /// A departure outranks the group ending: the reader's own leave or removal is the more
-    /// specific fact about why the chat is closed to them.
-    @Test func leavingOutranksAnEndedGroupOnThePreviewLine() {
+    /// A group that ended is over for everyone, so the row says that ahead of the reader's own
+    /// departure, as the composer notice does. `ConversationFooter` picks its notice from
+    /// `ChatRowStatus`, so that value is the composer's choice.
+    @Test(arguments: [ChatSelfMembership.left, .removed, .deviceRemoved])
+    func anEndedGroupOutranksADepartureInTheRowAndTheComposer(membership: ChatSelfMembership) {
+        let departed = invitePreviewChat(
+            isDirect: false,
+            preview: "Alice: see you Monday",
+            pendingConfirmation: false,
+            membership: membership,
+            lifecycle: .ended
+        )
+
+        #expect(departed.previewNotice(locale: Locale(identifier: "en")) == "Group ended")
+        #expect(ChatRowStatus.status(for: departed) == .groupLifecycle(.ended))
+    }
+
+    /// A group still ending has no line of its own, so a departed member's row keeps the departure
+    /// beside its "Ending" badge.
+    @Test func leavingKeepsThePreviewLineWhileTheGroupIsEnding() {
         let left = invitePreviewChat(
             isDirect: false,
             preview: "Alice: see you Monday",
             pendingConfirmation: false,
             membership: .left,
-            lifecycle: .ended
+            lifecycle: .ending
         )
 
         #expect(left.previewNotice(locale: Locale(identifier: "en")) == "You left this group")
