@@ -1,5 +1,4 @@
 import AppKit
-import OSLog
 import SwiftUI
 import Testing
 
@@ -55,44 +54,7 @@ struct ComposerSendTransitionTests {
     private typealias HarnessState = ComposerSendTransitionHarnessState
     private typealias HarnessControls = ComposerSendTransitionHarnessControls
 
-    private static let sentinelLogger = Logger(
-        subsystem: "com.whitenoise.tests",
-        category: "ComposerSendTransition"
-    )
-
-    /// Hosts `ComposerTrailingControls` inside an offscreen `NSSplitViewItemAccessoryViewController`
-    /// bottom accessory, matching `TranscriptTableView`'s macOS 26+ footer setup without flashing
-    /// a window on screen or leaking AppKit order animations.
-    @available(macOS 26, *)
-    private static func withBottomAccessoryHost(
-        state: HarnessState,
-        body: @MainActor (OffscreenTestWindow, NSView) async throws -> Void
-    ) async throws {
-        let splitController = NSSplitViewController()
-        let contentController = NSViewController()
-        contentController.view = NSView(frame: NSRect(x: 0, y: 0, width: 520, height: 320))
-        let item = NSSplitViewItem(viewController: contentController)
-        let hostingView = NSHostingView(rootView: HarnessControls(state: state))
-
-        let accessory = NSSplitViewItemAccessoryViewController()
-        accessory.automaticallyAppliesContentInsets = false
-        hostingView.translatesAutoresizingMaskIntoConstraints = true
-        hostingView.autoresizingMask = [.width]
-        accessory.view = hostingView
-        item.addBottomAlignedAccessoryViewController(accessory)
-        splitController.addSplitViewItem(item)
-
-        let window = OffscreenTestWindow(
-            size: CGSize(width: 520, height: 320),
-            styleMask: [.titled, .closable, .resizable]
-        )
-        window.contentViewController = splitController
-        window.orderFrontRegardless()
-        window.layoutIfNeeded()
-        defer { window.close() }
-
-        try await body(window, hostingView)
-    }
+    private static let hostSize = CGSize(width: 260, height: 56)
 
     private static func progressIndicators(in root: NSView) -> [NSProgressIndicator] {
         var found: [NSProgressIndicator] = []
@@ -105,165 +67,171 @@ struct ComposerSendTransitionTests {
         return found
     }
 
-    private static func waitUntil(
-        in window: NSWindow,
-        timeout: Duration = .seconds(2),
-        condition: () -> Bool
-    ) async -> Bool {
-        let deadline = ContinuousClock.now + timeout
+    /// Accumulated scale and opacity applied to `view` by its own layer and ancestor layers up to
+    /// `ancestor`. SwiftUI drives `.scale` and `.opacity` removal transitions directly on these
+    /// layers frame-by-frame while the departing `NSProgressIndicator` stays mounted.
+    private static func layerVisualState(
+        of view: NSView,
+        upTo ancestor: NSView
+    ) -> (scaleX: CGFloat, scaleY: CGFloat, opacity: Float) {
+        var scaleX: CGFloat = 1
+        var scaleY: CGFloat = 1
+        var opacity: Float = 1
+        var current = view.layer
+        while let layer = current {
+            let modelTransform = layer.transform
+            var layerScaleX = hypot(modelTransform.m11, modelTransform.m12)
+            var layerScaleY = hypot(modelTransform.m21, modelTransform.m22)
+            var layerOpacity = layer.opacity
+            if let presentation = layer.presentation() {
+                let presTransform = presentation.transform
+                layerScaleX = min(layerScaleX, hypot(presTransform.m11, presTransform.m12))
+                layerScaleY = min(layerScaleY, hypot(presTransform.m21, presTransform.m22))
+                layerOpacity = min(layerOpacity, presentation.opacity)
+            }
+            scaleX *= layerScaleX
+            scaleY *= layerScaleY
+            opacity *= layerOpacity
+            if layer === ancestor.layer { break }
+            current = layer.superlayer
+        }
+        return (scaleX, scaleY, opacity)
+    }
+
+    /// Samples a live `NSProgressIndicator` from the moment Send removal begins until it unmounts,
+    /// asserting that removal actually animates (fades out) without shrinking the indicator's
+    /// rendered bounds or layer scale below its steady mounted size (issue #1438).
+    private static func assertProgressIndicatorFadesOutWithoutScaling(
+        in host: HostedViewWindow,
+        triggerRemoval: () -> Void
+    ) async throws {
+        let contentView = try #require(host.window.contentView)
+        // Wait until the spinner is mounted and any Send insertion animation has finished settling
+        // at full scale and opacity before sampling removal.
+        let mountedSteady = await host.settle(timeout: .seconds(2)) {
+            guard let indicator = Self.progressIndicators(in: contentView).first else { return false }
+            let size = indicator.convert(indicator.bounds, to: contentView).size
+            let visual = Self.layerVisualState(of: indicator, upTo: contentView)
+            return size.width > 0 && size.height > 0
+                && visual.scaleX >= 0.99 && visual.scaleY >= 0.99
+                && visual.opacity >= 0.99
+        }
+        try #require(mountedSteady, "expected Send progress indicator to mount at full scale before removal")
+
+        let initialIndicator = try #require(Self.progressIndicators(in: contentView).first)
+        let initialSize = initialIndicator.convert(initialIndicator.bounds, to: contentView).size
+
+        triggerRemoval()
+
+        var minWidth = initialSize.width
+        var minHeight = initialSize.height
+        var minScaleX: CGFloat = 1
+        var minScaleY: CGFloat = 1
+        var minOpacity: Float = 1
+        var sawFadingFrame = false
+        var unmounted = false
+
+        let deadline = ContinuousClock.now + .seconds(3)
         while ContinuousClock.now < deadline {
-            window.layoutIfNeeded()
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        window.layoutIfNeeded()
-        return condition()
-    }
-
-    /// Captures SwiftUI `AppKitProgressView` `[Invalid Configuration]` faults strictly between two
-    /// unique per-run sentinels and verifies that `OSLogStore` actually observed both sentinels
-    /// (preventing a silent pass when log capture is unavailable).
-    private static func captureProgressIndicatorFaults(
-        in store: OSLogStore,
-        during operation: () async throws -> Void
-    ) async throws -> Int {
-        let runID = UUID().uuidString
-        let beginToken = "composer-send-transition-begin-\(runID)"
-        let endToken = "composer-send-transition-end-\(runID)"
-        let startDate = Date().addingTimeInterval(-0.05)
-
-        sentinelLogger.notice("\(beginToken, privacy: .public)")
-        try await operation()
-        sentinelLogger.notice("\(endToken, privacy: .public)")
-        // Allow the unified log buffer a brief moment to flush `endToken` before querying once.
-        try? await Task.sleep(for: .milliseconds(50))
-
-        let deadline = ContinuousClock.now + .seconds(2)
-        while true {
-            let result = try scanFaults(
-                in: store, since: startDate, beginToken: beginToken, endToken: endToken
-            )
-            if result.sawBegin && result.sawEnd {
-                return result.faultCount
+            contentView.layoutSubtreeIfNeeded()
+            let indicators = Self.progressIndicators(in: contentView)
+            if indicators.isEmpty {
+                unmounted = true
+                break
             }
-            if ContinuousClock.now >= deadline {
-                try #require(
-                    result.sawBegin && result.sawEnd,
-                    "OSLogStore did not observe test log sentinels (sawBegin=\(result.sawBegin), sawEnd=\(result.sawEnd))"
-                )
-                return result.faultCount
-            }
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-    }
-
-    private static let faultScanPredicate = NSPredicate(
-        format:
-            "(subsystem == %@ AND category == %@) OR (subsystem == %@ AND category == %@)",
-        "com.whitenoise.tests",
-        "ComposerSendTransition",
-        "com.apple.SwiftUI",
-        "Invalid Configuration"
-    )
-
-    private static func scanFaults(
-        in store: OSLogStore,
-        since startDate: Date,
-        beginToken: String,
-        endToken: String
-    ) throws -> (sawBegin: Bool, sawEnd: Bool, faultCount: Int) {
-        let position = store.position(date: startDate)
-        var sawBegin = false
-        var sawEnd = false
-        var faultCount = 0
-
-        for entry in try store.getEntries(at: position, matching: faultScanPredicate) {
-            guard let log = entry as? OSLogEntryLog, log.date >= startDate else { continue }
-            if log.subsystem == "com.whitenoise.tests", log.category == "ComposerSendTransition" {
-                if log.composedMessage == beginToken {
-                    sawBegin = true
-                    continue
-                }
-                if log.composedMessage == endToken {
-                    sawEnd = true
-                    break
+            for indicator in indicators {
+                let rendered = indicator.convert(indicator.bounds, to: contentView).size
+                let visual = Self.layerVisualState(of: indicator, upTo: contentView)
+                minWidth = min(minWidth, rendered.width)
+                minHeight = min(minHeight, rendered.height)
+                minScaleX = min(minScaleX, visual.scaleX)
+                minScaleY = min(minScaleY, visual.scaleY)
+                minOpacity = min(minOpacity, visual.opacity)
+                if visual.opacity < 0.99 {
+                    sawFadingFrame = true
                 }
             }
-            if sawBegin,
-                log.subsystem == "com.apple.SwiftUI",
-                log.category == "Invalid Configuration",
-                log.composedMessage.contains("AppKitProgressView")
-            {
-                faultCount += 1
-            }
+            try? await Task.sleep(for: .milliseconds(5))
         }
-        return (sawBegin, sawEnd, faultCount)
+
+        #expect(unmounted, "expected Send progress indicator to finish unmounting")
+        #expect(
+            sawFadingFrame,
+            "expected Send removal to animate opacity out (minOpacity=\(minOpacity))"
+        )
+        #expect(
+            minWidth >= initialSize.width - 0.1 && minHeight >= initialSize.height - 0.1,
+            "expected progress indicator size to stay >= \(initialSize), shrank to (\(minWidth), \(minHeight))"
+        )
+        #expect(
+            minScaleX >= 0.99 && minScaleY >= 0.99,
+            "expected progress indicator layer scale to stay 1.0 during removal, shrank to (\(minScaleX), \(minScaleY))"
+        )
     }
 
-    @available(macOS 26, *)
-    @Test func sendToMicrophoneTransitionsLogNoProgressIndicatorFaults() async throws {
-        let store = try OSLogStore(scope: .currentProcessIdentifier)
+    @Test func sendToMicrophoneTransitionDoesNotScaleProgressIndicatorOnRemoval() async throws {
         let state = HarnessState()
+        let host = HostedViewWindow(
+            HarnessControls(state: state)
+                .frame(width: Self.hostSize.width, height: Self.hostSize.height),
+            size: Self.hostSize
+        )
+        defer { host.close() }
 
-        try await Self.withBottomAccessoryHost(state: state) { window, hostingView in
-            let faults = try await Self.captureProgressIndicatorFaults(in: store) {
-                for _ in 0..<2 {
-                    state.showsSend = true
-                    state.showsVoiceMessage = false
-                    state.canSend = true
-                    state.isSending = false
-                    #expect(await Self.waitUntil(in: window) { Self.progressIndicators(in: hostingView).isEmpty })
-
-                    state.isSending = true
-                    state.canSend = false
-                    #expect(await Self.waitUntil(in: window) { !Self.progressIndicators(in: hostingView).isEmpty })
-
-                    // Send completes: spinner clears and Send gives way to the microphone.
-                    state.isSending = false
-                    state.showsSend = false
-                    state.showsVoiceMessage = true
-                    #expect(await Self.waitUntil(in: window) { Self.progressIndicators(in: hostingView).isEmpty })
-                }
+        for _ in 0..<2 {
+            state.showsSend = true
+            state.showsVoiceMessage = false
+            state.canSend = true
+            state.isSending = false
+            let cleared = await host.settle(timeout: .seconds(2)) {
+                guard let contentView = host.window.contentView else { return false }
+                return Self.progressIndicators(in: contentView).isEmpty
             }
+            try #require(cleared)
 
-            #expect(faults == 0, "expected 0 SwiftUI progress indicator layout faults, saw \(faults)")
+            state.isSending = true
+            state.canSend = false
+
+            try await Self.assertProgressIndicatorFadesOutWithoutScaling(in: host) {
+                state.isSending = false
+                state.showsSend = false
+                state.showsVoiceMessage = true
+            }
         }
     }
 
-    @available(macOS 26, *)
-    @Test func editingSaveTransitionsLogNoProgressIndicatorFaults() async throws {
-        let store = try OSLogStore(scope: .currentProcessIdentifier)
+    @Test func editingSaveTransitionDoesNotScaleProgressIndicatorOnRemoval() async throws {
         let state = HarnessState()
         state.isEditing = true
-        state.showsSend = true
-        state.showsVoiceMessage = false
-        state.canSend = true
+        let host = HostedViewWindow(
+            HarnessControls(state: state)
+                .frame(width: Self.hostSize.width, height: Self.hostSize.height),
+            size: Self.hostSize
+        )
+        defer { host.close() }
 
-        try await Self.withBottomAccessoryHost(state: state) { window, hostingView in
-            let faults = try await Self.captureProgressIndicatorFaults(in: store) {
-                for _ in 0..<2 {
-                    state.isEditing = true
-                    state.showsSend = true
-                    state.showsVoiceMessage = false
-                    state.canSend = true
-                    state.isSending = false
-                    #expect(await Self.waitUntil(in: window) { Self.progressIndicators(in: hostingView).isEmpty })
-
-                    // Save edit begins sending (spinner inside Save disc).
-                    state.isSending = true
-                    state.canSend = false
-                    #expect(await Self.waitUntil(in: window) { !Self.progressIndicators(in: hostingView).isEmpty })
-
-                    // Save edit completes and returns to idle microphone state.
-                    state.isSending = false
-                    state.isEditing = false
-                    state.showsSend = false
-                    state.showsVoiceMessage = true
-                    #expect(await Self.waitUntil(in: window) { Self.progressIndicators(in: hostingView).isEmpty })
-                }
+        for _ in 0..<2 {
+            state.isEditing = true
+            state.showsSend = true
+            state.showsVoiceMessage = false
+            state.canSend = true
+            state.isSending = false
+            let cleared = await host.settle(timeout: .seconds(2)) {
+                guard let contentView = host.window.contentView else { return false }
+                return Self.progressIndicators(in: contentView).isEmpty
             }
+            try #require(cleared)
 
-            #expect(faults == 0, "expected 0 SwiftUI progress indicator layout faults during edit save, saw \(faults)")
+            // Save edit begins sending (spinner inside Save disc).
+            state.isSending = true
+            state.canSend = false
+
+            try await Self.assertProgressIndicatorFadesOutWithoutScaling(in: host) {
+                state.isSending = false
+                state.isEditing = false
+                state.showsSend = false
+                state.showsVoiceMessage = true
+            }
         }
     }
 
