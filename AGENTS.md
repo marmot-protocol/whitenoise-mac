@@ -461,7 +461,9 @@ build.
 - MDK upgrades a chat's encryption by replacing its group (a ReInit): the old id leaves the chat list,
   and every call given it answers for the successor. MDK moves what it stores itself (drafts, pins,
   mutes, read position). What the app keeps under a group id moves in
-  `migrateHostLocalStateForReinitSuccessor`, so add new per-chat state there. A chat missing from the
+  `migrateHostLocalStateForReinitSuccessor`, so add new per-chat state there. State on disk also has to
+  name its chats in `applyPresentedChatListSnapshot`'s `missingChatIds`, or an upgrade between two
+  launches is missed; a copy in memory on `AccountScope` moves on `ChatReplacement`. A chat missing from the
   list without a successor may be in quarantine and come back: delete what is stored for a chat only
   where the app deletes the chat, never because it left the list.
 - Received content is untrusted: the sender picks an attachment's bytes, declared type and file

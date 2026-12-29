@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import MarmotKit
 import Observation
@@ -75,6 +76,8 @@ final class AccountScope {
     @ObservationIgnored private var groupAccountDevices: [String: GroupAccountDevicesViewModel] = [:]
     @ObservationIgnored private let linkedDevicesNotices: LinkedDevicesNoticeFileStore
     @ObservationIgnored private let groupDisbandHooks: GroupDisbandHooks
+    /// Keeps what this scope holds under a chat's id with the chat when MDK replaces it.
+    @ObservationIgnored private var chatReplacements: AnyCancellable?
     /// The shell's part of deleting a chat, wherever in this scope it was deleted.
     @ObservationIgnored private let chatWasDeleted: @MainActor (_ groupIdHex: String) async -> Void
     @ObservationIgnored private let preferences: AppPreferencesStore
@@ -296,6 +299,11 @@ final class AccountScope {
                 owned.model.translation.automaticModeDidChange()
             }
         }
+        chatReplacements = ChatReplacement.announcements(from: runtime)
+            .filter { $0.accountId == account.id }
+            .sink { [translationSettings] in
+                translationSettings.chatWasReplaced($0.oldGroupIdHex, by: $0.newGroupIdHex)
+            }
         chatListSelection.isEnding = { [weak self] groupIdHex in
             self?.endingGroupIds.contains(groupIdHex) == true
         }

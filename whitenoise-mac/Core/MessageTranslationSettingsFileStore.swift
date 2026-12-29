@@ -23,6 +23,13 @@ nonisolated struct MessageTranslationSettingsRecord: Equatable, Sendable {
     /// The chats that do not follow `isAutomatic`, by group id: true is always on, false always off.
     var automaticByChat: [String: Bool] = [:]
 
+    /// Gives a replaced chat's choice to its successor, unless that one has its own.
+    mutating func moveChat(from oldGroupIdHex: String, to newGroupIdHex: String) {
+        guard oldGroupIdHex != newGroupIdHex, let choice = automaticByChat.removeValue(forKey: oldGroupIdHex)
+        else { return }
+        automaticByChat[newGroupIdHex] = automaticByChat[newGroupIdHex] ?? choice
+    }
+
     /// Whether every choice is the default, so there is nothing to keep.
     var isDefault: Bool { self == MessageTranslationSettingsRecord() }
 }
@@ -121,6 +128,35 @@ nonisolated final class MessageTranslationSettingsFileStore: MessageTranslationS
             translationSettingsStoreLogger.error(
                 "Failed to forget a deleted chat's translation choice: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
             )
+        }
+    }
+
+    /// Moves a chat's automatic choice to the chat MDK replaced it with.
+    static func moveChat(
+        from oldGroupIdHex: String, to newGroupIdHex: String, accountId: String, storageRootPath: String
+    ) {
+        do {
+            let store = MessageTranslationSettingsFileStore(storageRootPath: storageRootPath)
+            guard let record = try store.load(forAccountId: accountId), record.automaticByChat[oldGroupIdHex] != nil
+            else { return }
+            try store.update(forAccountId: accountId) { $0.moveChat(from: oldGroupIdHex, to: newGroupIdHex) }
+        } catch {
+            translationSettingsStoreLogger.error(
+                "Failed to move a replaced chat's translation choice: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
+        }
+    }
+
+    /// The chats with an automatic choice of their own.
+    static func chatsWithChoice(accountId: String, storageRootPath: String) -> Set<String> {
+        do {
+            let store = MessageTranslationSettingsFileStore(storageRootPath: storageRootPath)
+            return Set(try store.load(forAccountId: accountId)?.automaticByChat.keys.map { $0 } ?? [])
+        } catch {
+            translationSettingsStoreLogger.error(
+                "Failed to read the chats with a translation choice: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
+            return []
         }
     }
 

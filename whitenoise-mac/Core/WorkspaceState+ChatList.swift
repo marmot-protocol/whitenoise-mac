@@ -184,6 +184,11 @@ extension WorkspaceState {
         if let lastChatId = chatRestorationStore.targetGroupId(forOwnerAccountIdHex: account.accountIdHex) {
             missingChatIds.insert(lastChatId)
         }
+        if let client {
+            missingChatIds.formUnion(
+                MessageTranslationSettingsFileStore.chatsWithChoice(
+                    accountId: account.id, storageRootPath: client.storageRootPath))
+        }
         missingChatIds.subtract(rows.map(\.row.groupIdHex))
         var successors: [String: String] = [:]
         var unresolvedChatIds: Set<String> = []
@@ -352,6 +357,14 @@ extension WorkspaceState {
         if chatRestorationStore.targetGroupId(forOwnerAccountIdHex: account.accountIdHex) == predecessorGroupIdHex {
             chatRestorationStore.setTarget(
                 groupIdHex: successorGroupIdHex, forOwnerAccountIdHex: account.accountIdHex)
+        }
+        if let client {
+            MessageTranslationSettingsFileStore.moveChat(
+                from: predecessorGroupIdHex, to: successorGroupIdHex, accountId: accountId,
+                storageRootPath: client.storageRootPath)
+            ChatReplacement(
+                accountId: accountId, oldGroupIdHex: predecessorGroupIdHex, newGroupIdHex: successorGroupIdHex
+            ).announce(from: client)
         }
         let oldKey = ComposerDraftKey(accountId: accountId, chatId: predecessorGroupIdHex)
         let newKey = ComposerDraftKey(accountId: accountId, chatId: successorGroupIdHex)

@@ -420,6 +420,73 @@ struct AutomaticTranslationTests {
         #expect(try store.load(forAccountId: accountId)?.automaticByChat == ["other": true])
     }
 
+    @Test func aReplacedChatsChoiceGoesToItsSuccessorUnlessThatHasItsOwn() throws {
+        let root = TestStorageRoot.isolated.resolvedPath()
+        let store = MessageTranslationSettingsFileStore(storageRootPath: root)
+        try store.write(
+            MessageTranslationSettingsRecord(automaticByChat: ["a": false, "b": true, "c": false]),
+            forAccountId: "alice")
+
+        for (old, new) in [("a", "a2"), ("b", "c"), ("unknown", "d")] {
+            MessageTranslationSettingsFileStore.moveChat(
+                from: old, to: new, accountId: "alice", storageRootPath: root)
+        }
+
+        #expect(try store.load(forAccountId: "alice")?.automaticByChat == ["a2": false, "c": false])
+    }
+
+    /// The account's default is On and the chat is Off: it must not start translating.
+    @Test func anUpgradedChatKeepsItsChoiceInTheOpenAccount() async throws {
+        let (workspace, account, runtime) = try await launchWithAChatTurnedOff()
+        let scope = AccountScope(account: account, runtime: runtime)
+        var changes = 0
+        scope.translationSettings.automaticDidChange = { changes += 1 }
+
+        replaceChat(in: runtime)
+        await workspace.reloadChats(forceFreshSnapshot: true)
+
+        let stored = try MessageTranslationSettingsFileStore(storageRootPath: runtime.storageRootPath)
+            .load(forAccountId: account.id)
+        #expect(stored?.automaticByChat == ["new": false])
+        #expect(scope.translationSettings.automaticMode(forChat: "new") == .off)
+        #expect(scope.translationSettings.automaticMode(forChat: "group") == .accountDefault)
+        #expect(changes == 1)
+        await scope.cancelAll()
+    }
+
+    /// The upgrade came in before this launch, so only the settings file still names the old chat.
+    @Test func aChatUpgradedBeforeLaunchKeepsItsChoice() async throws {
+        let (_, account, runtime) = try await launchWithAChatTurnedOff()
+        replaceChat(in: runtime)
+
+        let relaunched = WorkspaceState(clientFactory: { runtime })
+        await relaunched.bootstrap()
+
+        let stored = try MessageTranslationSettingsFileStore(storageRootPath: runtime.storageRootPath)
+            .load(forAccountId: account.id)
+        #expect(stored?.automaticByChat == ["new": false])
+    }
+
+    private func launchWithAChatTurnedOff() async throws -> (WorkspaceState, AccountItem, FakeMarmotRuntime) {
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        runtime.installGroup(messageGroup())
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+        let account = try #require(workspace.activeAccount)
+        try MessageTranslationSettingsFileStore(storageRootPath: runtime.storageRootPath).write(
+            MessageTranslationSettingsRecord(isAutomatic: true, automaticByChat: ["group": false]),
+            forAccountId: account.id)
+        return (workspace, account, runtime)
+    }
+
+    /// From here on MDK lists "new" in place of "group", and answers for the old id with the new chat.
+    private func replaceChat(in runtime: FakeMarmotRuntime) {
+        var successor = messageGroup()
+        successor.groupIdHex = "new"
+        runtime.groups = [successor]
+        runtime.reinitSuccessorIds = ["group": "new"]
+    }
+
     // MARK: Wiring
 
     @Test func theAccountsAndTheChatsChoicesReachAnOpenConversation() async {
