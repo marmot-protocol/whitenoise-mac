@@ -1400,41 +1400,43 @@ struct AccountTests: WorkspaceTestSupport {
 
         await state.bootstrap()
 
-        RemoteImageLoader.shared.clearCache()
-        defer { RemoteImageLoader.shared.clearCache() }
-        let cacheKey = "removed-background-account-avatar"
-        let imageData = try Self.testPNGData(width: 64, height: 64)
-        let decoded = try #require(
-            await RemoteImageLoader.shared.image(
-                for: imageData,
-                cacheKey: cacheKey,
-                maxPixelSize: 32
+        try await withIsolatedSharedMediaCaches {
+            RemoteImageLoader.shared.clearCache()
+            defer { RemoteImageLoader.shared.clearCache() }
+            let cacheKey = "removed-background-account-avatar"
+            let imageData = try Self.testPNGData(width: 64, height: 64)
+            let decoded = try #require(
+                await RemoteImageLoader.shared.image(
+                    for: imageData,
+                    cacheKey: cacheKey,
+                    maxPixelSize: 32
+                )
             )
-        )
-        let cachedBeforeRemoval = try #require(
-            await RemoteImageLoader.shared.image(
-                for: Data([0x00]),
-                cacheKey: cacheKey,
-                maxPixelSize: 32
+            let cachedBeforeRemoval = try #require(
+                await RemoteImageLoader.shared.image(
+                    for: Data([0x00]),
+                    cacheKey: cacheKey,
+                    maxPixelSize: 32
+                )
             )
-        )
-        #expect(cachedBeforeRemoval.nsImage === decoded.nsImage)
+            #expect(cachedBeforeRemoval.nsImage === decoded.nsImage)
 
-        let backupAccount = try #require(state.accounts.first { $0.id == "Backup Account" })
-        await state.removeAccount(backupAccount)
+            let backupAccount = try #require(state.accounts.first { $0.id == "Backup Account" })
+            await state.removeAccount(backupAccount)
 
-        #expect(runtime.removedAccountRefs == ["Backup Account"])
-        #expect(state.accounts.map(\.id) == ["Desktop Account"])
-        // Removing a background identity must not switch the active account.
-        #expect(state.activeAccountId == "Desktop Account")
-        #expect(state.chatsByAccount["Backup Account"] == nil)
-        #expect(
-            await RemoteImageLoader.shared.image(
-                for: Data([0x00]),
-                cacheKey: cacheKey,
-                maxPixelSize: 32
-            ) == nil
-        )
+            #expect(runtime.removedAccountRefs == ["Backup Account"])
+            #expect(state.accounts.map(\.id) == ["Desktop Account"])
+            // Removing a background identity must not switch the active account.
+            #expect(state.activeAccountId == "Desktop Account")
+            #expect(state.chatsByAccount["Backup Account"] == nil)
+            #expect(
+                await RemoteImageLoader.shared.image(
+                    for: Data([0x00]),
+                    cacheKey: cacheKey,
+                    maxPixelSize: 32
+                ) == nil
+            )
+        }
     }
 
     @MainActor
@@ -1462,40 +1464,42 @@ struct AccountTests: WorkspaceTestSupport {
 
         await state.bootstrap()
 
-        RemoteImageLoader.shared.clearCache()
-        defer { RemoteImageLoader.shared.clearCache() }
-        let cacheKey = "signed-out-active-account-avatar"
-        let imageData = try Self.testPNGData(width: 64, height: 64)
-        let decoded = try #require(
-            await RemoteImageLoader.shared.image(
-                for: imageData,
-                cacheKey: cacheKey,
-                maxPixelSize: 32
+        try await withIsolatedSharedMediaCaches {
+            RemoteImageLoader.shared.clearCache()
+            defer { RemoteImageLoader.shared.clearCache() }
+            let cacheKey = "signed-out-active-account-avatar"
+            let imageData = try Self.testPNGData(width: 64, height: 64)
+            let decoded = try #require(
+                await RemoteImageLoader.shared.image(
+                    for: imageData,
+                    cacheKey: cacheKey,
+                    maxPixelSize: 32
+                )
             )
-        )
-        let cachedBeforeSignOut = try #require(
-            await RemoteImageLoader.shared.image(
-                for: Data([0x00]),
-                cacheKey: cacheKey,
-                maxPixelSize: 32
+            let cachedBeforeSignOut = try #require(
+                await RemoteImageLoader.shared.image(
+                    for: Data([0x00]),
+                    cacheKey: cacheKey,
+                    maxPixelSize: 32
+                )
             )
-        )
-        #expect(cachedBeforeSignOut.nsImage === decoded.nsImage)
+            #expect(cachedBeforeSignOut.nsImage === decoded.nsImage)
 
-        let desktopAccount = try #require(state.accounts.first { $0.id == "Desktop Account" })
-        await state.signOutAccount(desktopAccount)
+            let desktopAccount = try #require(state.accounts.first { $0.id == "Desktop Account" })
+            await state.signOutAccount(desktopAccount)
 
-        #expect(runtime.signedOutAccountRefs == ["Desktop Account"])
-        #expect(state.accounts.first { $0.id == "Desktop Account" }?.signedOut == true)
-        // The only profile left is activated directly; there is nothing to choose between.
-        #expect(state.activeAccountId == "Backup Account")
-        #expect(
-            await RemoteImageLoader.shared.image(
-                for: Data([0x00]),
-                cacheKey: cacheKey,
-                maxPixelSize: 32
-            ) == nil
-        )
+            #expect(runtime.signedOutAccountRefs == ["Desktop Account"])
+            #expect(state.accounts.first { $0.id == "Desktop Account" }?.signedOut == true)
+            // The only profile left is activated directly; there is nothing to choose between.
+            #expect(state.activeAccountId == "Backup Account")
+            #expect(
+                await RemoteImageLoader.shared.image(
+                    for: Data([0x00]),
+                    cacheKey: cacheKey,
+                    maxPixelSize: 32
+                ) == nil
+            )
+        }
     }
 
     /// The GIF cache remembers media URLs seen in the account's chats, so removing an account
@@ -1516,15 +1520,17 @@ struct AccountTests: WorkspaceTestSupport {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), secondary])
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
-        let active = try #require(state.activeAccount)
-        let gifURL = try #require(URL(string: "https://media1.giphy.com/media/removed-account/giphy.gif"))
-        GiphyPlaybackCache.shared.markUnsupported(gifURL)
-        defer { GiphyPlaybackCache.shared.removeAll() }
+        try await withIsolatedSharedMediaCaches {
+            let active = try #require(state.activeAccount)
+            let gifURL = try #require(URL(string: "https://media1.giphy.com/media/removed-account/giphy.gif"))
+            GiphyPlaybackCache.shared.markUnsupported(gifURL)
+            defer { GiphyPlaybackCache.shared.removeAll() }
 
-        await state.removeAccount(active)
+            await state.removeAccount(active)
 
-        #expect(runtime.removedAccountRefs == ["Desktop Account"])
-        #expect(!GiphyPlaybackCache.shared.isUnsupported(gifURL))
+            #expect(runtime.removedAccountRefs == ["Desktop Account"])
+            #expect(!GiphyPlaybackCache.shared.isUnsupported(gifURL))
+        }
     }
 
     /// Settings → Delete Profile removes the active profile. When exactly one identity survives,

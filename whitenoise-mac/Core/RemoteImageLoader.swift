@@ -613,7 +613,10 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
         }
     }
 
-    static let shared = RemoteImageLoader()
+    /// Task-local rather than a constant only so that a test can give one task tree a loader of its
+    /// own, which no account exit or media-cache clear in a test running alongside empties. Nothing
+    /// in the app sets it.
+    @TaskLocal static var shared = RemoteImageLoader()
     static let defaultDecodedCacheCountLimit = 512
     static let defaultDecodedCacheTotalCostLimit = 64 * 1024 * 1024
     static let defaultSourceCacheTotalCostLimit = 16 * 1024 * 1024

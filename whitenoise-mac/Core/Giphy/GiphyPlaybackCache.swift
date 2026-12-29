@@ -11,7 +11,9 @@ import Foundation
 /// synchronously instead, and its player resumes from the frame that was on screen.
 @MainActor
 final class GiphyPlaybackCache {
-    static let shared = GiphyPlaybackCache()
+    /// Task-local rather than a constant only so that a test can give one task tree a cache of its
+    /// own, which no account exit in a test running alongside empties. Nothing in the app sets it.
+    @TaskLocal nonisolated static var shared = GiphyPlaybackCache()
     nonisolated static let defaultUnsupportedURLLimit = 256
 
     /// Where an animation was: the frame ImageIO last delivered, and its image, so a rebuilt
@@ -30,7 +32,12 @@ final class GiphyPlaybackCache {
         }
     }
 
-    private let entries = NSCache<NSURL, Entry>()
+    private let totalCostLimit: Int
+    private lazy var entries: NSCache<NSURL, Entry> = {
+        let cache = NSCache<NSURL, Entry>()
+        cache.totalCostLimit = totalCostLimit
+        return cache
+    }()
     private let unsupportedURLLimit: Int
     private var unsupportedURLs: [URL] = []
     private var unsupportedURLSet: Set<URL> = []
@@ -47,12 +54,12 @@ final class GiphyPlaybackCache {
     ///     entry also keeps the one decoded frame its `Position` was recorded at.
     ///   - unsupportedURLLimit: maximum number of permanently refused GIF URLs remembered for the
     ///     session before evicting the least recently recorded URL.
-    init(
+    nonisolated init(
         totalCostLimit: Int = 48 * 1_024 * 1_024,
         unsupportedURLLimit: Int = GiphyPlaybackCache.defaultUnsupportedURLLimit
     ) {
+        self.totalCostLimit = totalCostLimit
         self.unsupportedURLLimit = max(0, unsupportedURLLimit)
-        entries.totalCostLimit = totalCostLimit
     }
 
     func playback(for url: URL) -> GiphyRemoteMediaLoader.PreparedPlayback? {
