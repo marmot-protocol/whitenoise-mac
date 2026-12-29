@@ -38,7 +38,7 @@ struct OnboardingSignUpAvatar: View {
             ProfileImageSourceMenu(
                 destination: .signUpDraft,
                 isEnabled: !isBusy,
-                removePhoto: hasPhoto ? removePhoto : nil,
+                removePhoto: removePhoto,
                 draftPhotoError: $photoError
             ) {
                 Text(L10n.string(hasPhoto ? "Change Photo" : "Add Photo", locale: locale))
@@ -51,10 +51,13 @@ struct OnboardingSignUpAvatar: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func removePhoto() {
-        guard workspace.authenticationMode == .signUp, !isBusy else { return }
-        workspace.signUpDraft.image = nil
-        photoError = nil
+    private var removePhoto: (() -> Void)? {
+        guard hasPhoto else { return nil }
+        return {
+            guard workspace.authenticationMode == .signUp, !isBusy else { return }
+            workspace.signUpDraft.image = nil
+            photoError = nil
+        }
     }
 }
 
