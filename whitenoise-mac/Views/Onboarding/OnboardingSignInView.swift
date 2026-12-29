@@ -2,18 +2,13 @@
 //  OnboardingSignInView.swift
 //  whitenoise-mac
 //
-//  The second onboarding pane: paste a key, get in.
+//  Sign in with a private key or review a remote signer's permissions.
 //
 
 import SwiftUI
 
-/// Sign In keeps the Welcome mark and name above the private-key field. The card header holds
-/// Back and the pane title. A hint or error sits under the field, above the Sign In button.
-///
-/// Like the prototype, the field takes a private key only — `LoginIdentityDraft` decides that,
-/// and an `npub1…` is refused there rather than handed to the core. The QR scanner the prototype
-/// offers beside the field is left out — it exists because a phone cannot be pasted into
-/// from a desktop, and here ⌘V and the field's own paste accessory cover it.
+/// The same masked field accepts a private key or a bunker link. A link changes the labels
+/// in place and Continue opens permission review (M-227).
 struct OnboardingSignInView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
@@ -26,10 +21,6 @@ struct OnboardingSignInView: View {
 
     private var bunkerDraft: BunkerLinkDraft {
         BunkerLinkDraft(workspace.loginIdentity)
-    }
-
-    private var looksLikeBunkerLink: Bool {
-        BunkerLinkDraft.looksLikeBunkerLink(workspace.loginIdentity)
     }
 
     /// Offline, the key can still be pasted, but nothing is sent until the connection is back.
@@ -49,11 +40,11 @@ struct OnboardingSignInView: View {
     /// the replacement key pasted into the empty field it leaves behind would inherit the previous
     /// key's error. `LoginIdentityDraft.showsLastAttemptError` is what decides that the complaint
     /// is no longer about what is in the field.
-    private var message: String? {
-        if looksLikeBunkerLink {
+    private func message(isBunkerLink: Bool) -> String? {
+        if isBunkerLink {
             return bunkerDraft.isSubmittable
                 ? nil
-                : L10n.string("That bunker link isn’t valid. Check it and try again.")
+                : L10n.string("That bunker link isn’t valid. Copy it again from your signer.")
         }
         if draft == .invalid {
             return L10n.string("That private key isn’t valid. Check it and try again.")
@@ -63,6 +54,9 @@ struct OnboardingSignInView: View {
 
     var body: some View {
         @Bindable var workspace = workspace
+        let isBunkerLink = BunkerLinkDraft.looksLikeBunkerLink(workspace.loginIdentity)
+        let hint = isBunkerLink ? "You’ll review permissions before connecting." : "It starts with nsec."
+        let submitTitle = isBunkerLink ? "Continue" : "Sign In"
 
         OnboardingScaffold(
             exit: .back { workspace.cancelLogin() },
@@ -81,7 +75,7 @@ struct OnboardingSignInView: View {
             // line under it, so the key field and the sign-up fields are one family.
             VStack(alignment: .leading, spacing: WNInputMetrics.labelSpacing) {
                 // The label and the line under the field start where the field's text does.
-                Text(L10n.string("Private Key"))
+                Text(L10n.string(isBunkerLink ? "Bunker Link" : "Private Key"))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(WNColor.textPrimary)
                     .padding(.leading, OnboardingKeyField.textInset)
@@ -91,19 +85,22 @@ struct OnboardingSignInView: View {
                     isEnabled: !workspace.isAuthenticating,
                     // The pane is opened to paste a key, so typing starts without a click.
                     focusOnAppear: true,
+                    placeholderKey: isBunkerLink ? "bunker://…" : "nsec1…",
+                    showLabelKey: isBunkerLink ? "Show bunker link" : "Show private key",
+                    hideLabelKey: isBunkerLink ? "Hide bunker link" : "Hide private key",
                     onSubmit: submit
                 )
 
                 OnboardingMessageLine(
-                    message: message,
-                    hint: L10n.string("It starts with nsec."),
+                    message: message(isBunkerLink: isBunkerLink),
+                    hint: L10n.string(hint),
                     minimumHeight: OnboardingMessageLine.singleLineReservedHeight
                 )
                 .padding(.leading, OnboardingKeyField.textInset)
             }
         } actions: {
             OnboardingActionButton(
-                title: L10n.string(isLoggingIn ? "Signing In…" : "Sign In"),
+                title: L10n.string(isLoggingIn ? "Signing In…" : submitTitle),
                 tier: .primary,
                 isLoading: isLoggingIn,
                 action: submit
@@ -114,14 +111,17 @@ struct OnboardingSignInView: View {
             .disabled(!isLoggingIn && (!canSubmit || workspace.isAuthenticating))
             .accessibilityIdentifier("onboarding.submit-key")
 
-            OnboardingActionButton(
-                title: L10n.string("Use a Remote Signer"),
-                tier: .secondary
-            ) {
-                workspace.showRemoteSigner()
+            // Opening a fresh signer form would discard the link already in this field.
+            if !isBunkerLink {
+                OnboardingActionButton(
+                    title: L10n.string("Use a Remote Signer"),
+                    tier: .secondary
+                ) {
+                    workspace.showRemoteSigner()
+                }
+                .disabled(workspace.isAuthenticating || workspace.isOffline)
+                .accessibilityIdentifier("onboarding.use-remote-signer")
             }
-            .disabled(workspace.isAuthenticating || workspace.isOffline)
-            .accessibilityIdentifier("onboarding.use-remote-signer")
         }
         .onExitCommand {
             guard !workspace.isAuthenticating else { return }
