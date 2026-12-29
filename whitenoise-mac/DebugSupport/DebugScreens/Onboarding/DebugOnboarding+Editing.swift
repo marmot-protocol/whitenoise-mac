@@ -75,7 +75,11 @@
                         snapshot: DebugSetup.snapshot(at: DebugSetup.addProfile), reviewing: .profile,
                         photo: failed ? nil : DebugFixtures.photo(), photoError: failed ? error : nil))
             )
-            .shows(in: .card) { $0.shows(failed ? error : "Remove Photo") }
+            .shows(in: .card) { app in
+                if failed { return app.shows(error) }
+                // A draft photo shows Change Photo as a menu or, in older builds, Remove Photo beside it.
+                return app.shows("Change Photo") || app.shows("Remove Photo")
+            }
         }
 
         static func leavingProfile(skip: Bool) -> DebugScreen {
