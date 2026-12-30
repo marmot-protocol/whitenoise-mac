@@ -371,7 +371,7 @@ nonisolated enum RemoteSignerErrorCopy {
         case .Mismatch:
             L10n.string(
                 context.needsLinkReentry
-                    ? "Your signer returned a different profile. Check which profile is active in your signer app."
+                    ? "Your signer returned a different profile. Check the active profile in your signer app, then enter the correct bunker link."
                     : "Your signer returned a different account than expected. Check the active account in your signer.",
                 locale: locale
             )

@@ -28244,6 +28244,72 @@
         }
       }
     },
+    "Before granting White Noise access, check that this public key matches the one in your signer app.": {
+      "comment": "Before pairing, compare the public key in the submitted bunker link with the one in the signer app.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfe, ob dieser öffentliche Schlüssel mit dem in deiner Signer-App übereinstimmt, bevor du White Noise Zugriff gewährst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de dar acceso a White Noise, comprueba que esta llave pública coincida con la de tu app firmante."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ennen kuin annat White Noiselle käyttöoikeuden, tarkista, että tämä julkinen avain vastaa allekirjoitussovelluksessasi näkyvää avainta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avant d’accorder ces autorisations à White Noise, vérifiez que cette clé publique correspond à celle de votre application de signature."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prima di concedere l’accesso a White Noise, verifica che questa chiave pubblica corrisponda a quella nell’app di firma."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de conceder acesso ao White Noise, confira se esta chave pública corresponde à do seu app assinador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прежде чем предоставить доступ White Noise, убедитесь, что этот публичный ключ совпадает с ключом в приложении для подписи."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise’a erişim izni vermeden önce bu açık anahtarın imzalayıcı uygulamanızdaki anahtarla eşleştiğini doğrulayın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在授予 White Noise 访问权限之前，请确认此公钥与签名器应用中的公钥一致。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授予 White Noise 存取權限前，請確認此公鑰與簽章器 App 中的公鑰相符。"
+          }
+        }
+      }
+    },
     "Bitcoin": {
       "extractionState": "manual",
       "localizations": {
@@ -33420,72 +33486,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "儲存前請檢查位址及其用途。"
-          }
-        }
-      }
-    },
-    "Check the signer’s public key before you approve these permissions for White Noise.": {
-      "comment": "Instruction above the public key from the submitted bunker link and the list of permissions.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prüfe den öffentlichen Schlüssel des Signers, bevor du diese Berechtigungen für White Noise genehmigst."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Comprueba la llave pública del firmante antes de aprobar estos permisos para White Noise."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tarkista allekirjoittajan julkinen avain ennen kuin myönnät nämä oikeudet White Noiselle."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vérifiez la clé publique du signataire avant d’accorder ces autorisations à White Noise."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Verifica la chiave pubblica del firmatario prima di concedere queste autorizzazioni a White Noise."
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Confira a chave pública do assinador antes de conceder estas permissões ao White Noise."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Проверьте публичный ключ подписанта, прежде чем предоставить White Noise эти разрешения."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "White Noise’a bu izinleri vermeden önce imzalayıcının açık anahtarını kontrol edin."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在向 White Noise 授予这些权限之前，请核对签名器的公钥。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "授予 White Noise 這些權限前，請先核對簽章器的公鑰。"
           }
         }
       }
@@ -177791,68 +177791,68 @@
         }
       }
     },
-    "Your signer returned a different profile. Check which profile is active in your signer app.": {
-      "comment": "Remote signer pairing failure and recovery after the bunker link has been used.",
+    "Your signer returned a different profile. Check the active profile in your signer app, then enter the correct bunker link.": {
+      "comment": "Wrong profile during pairing. Check the profile and enter the correct bunker link.",
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dein Signer hat ein anderes Profil zurückgegeben. Prüfe, welches Profil in deiner Signer-App aktiv ist."
+            "value": "Dein Signer hat ein anderes Profil zurückgegeben. Prüfe, welches Profil in deiner Signer-App aktiv ist, und gib dann den richtigen Bunker-Link ein."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tu firmante devolvió un perfil diferente. Comprueba qué perfil está activo en tu app firmante."
+            "value": "Tu firmante devolvió un perfil diferente. Comprueba qué perfil está activo en tu app firmante e introduce el enlace bunker correcto."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Allekirjoittajasi palautti eri profiilin. Tarkista, mikä profiili on käytössä allekirjoitussovelluksessasi."
+            "value": "Allekirjoittajasi palautti eri profiilin. Tarkista, mikä profiili on käytössä allekirjoitussovelluksessasi, ja syötä sitten oikea bunker-linkki."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Votre signataire a renvoyé un autre profil. Vérifiez quel profil est actif dans votre application de signature."
+            "value": "Votre signataire a renvoyé un autre profil. Vérifiez quel profil est actif dans votre application de signature, puis saisissez le bon lien bunker."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il firmatario ha restituito un profilo diverso. Controlla quale profilo è attivo nella tua app di firma."
+            "value": "Il firmatario ha restituito un profilo diverso. Controlla quale profilo è attivo nell’app di firma, poi inserisci il link bunker corretto."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seu assinador retornou outro perfil. Confira qual perfil está ativo no seu app assinador."
+            "value": "Seu assinador retornou outro perfil. Confira qual perfil está ativo no seu app assinador e insira o link bunker correto."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Подписант вернул другой профиль. Проверьте, какой профиль активен в приложении для подписи."
+            "value": "Подписант вернул другой профиль. Проверьте, какой профиль активен в приложении для подписи, затем введите правильную ссылку bunker."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "İmzalayıcınız farklı bir profil döndürdü. İmzalayıcı uygulamanızda hangi profilin etkin olduğunu kontrol edin."
+            "value": "İmzalayıcınız farklı bir profil döndürdü. İmzalayıcı uygulamanızda hangi profilin etkin olduğunu kontrol edin ve ardından doğru bunker bağlantısını girin."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你的签名器返回了另一个个人资料。请检查签名器应用当前使用的是哪个个人资料。"
+            "value": "你的签名器返回了另一个个人资料。请检查签名器应用当前使用的是哪个个人资料，然后输入正确的 bunker 链接。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "你的簽章器傳回了不同的個人資料。請檢查簽章器 App 目前使用的是哪個個人資料。"
+            "value": "你的簽章器傳回了不同的個人資料。請檢查簽章器 App 目前使用的是哪個個人資料，然後輸入正確的 bunker 連結。"
           }
         }
       }
