@@ -158,6 +158,8 @@ nonisolated struct ReadAloudSpeakableText: Equatable, Sendable {
 /// One message's words as Read Aloud plays them: split into sentences, with the revision they
 /// came from, so an edit or a deletion can tell the transport its passage is gone.
 nonisolated struct ReadAloudPassage: Equatable, Sendable {
+    /// The chat the message is in, which the passage stays attached to whatever chat is open.
+    var groupIdHex: String
     let messageId: String
     /// `MessageTranslationSource.digest(of:)` of the row's `body` when the passage was built.
     let sourceDigest: String
@@ -169,11 +171,12 @@ nonisolated struct ReadAloudPassage: Equatable, Sendable {
     /// `languageSample`, or from `text` when there is no sample. A sample too short to tell stays
     /// nil: the hosts in `text` would only have the recognizer guess from a domain name.
     init?(
-        messageId: String, text: String, sourceDigest: String, language: String? = nil,
+        groupIdHex: String = "", messageId: String, text: String, sourceDigest: String, language: String? = nil,
         languageSample: String? = nil
     ) {
         let sentences = ReadAloudText.sentences(in: text)
         guard !sentences.isEmpty else { return nil }
+        self.groupIdHex = groupIdHex
         self.messageId = messageId
         self.sourceDigest = sourceDigest
         self.sentences = sentences
@@ -181,9 +184,11 @@ nonisolated struct ReadAloudPassage: Equatable, Sendable {
     }
 }
 
-/// What the message menu asks Read Aloud to play: the words the bubble shows right now (its
-/// translation when one is showing) and the revision they belong to.
+/// What Read Aloud is asked to play: from the message menu, the words the bubble shows right now
+/// (its translation when one is showing); from Auto-Read, the message's own words. Either way with
+/// the revision they belong to.
 nonisolated struct ReadAloudRequest: Equatable, Sendable {
+    var groupIdHex = ""
     let messageId: String
     let text: String
     let sourceDigest: String
@@ -195,4 +200,31 @@ nonisolated struct ReadAloudRequest: Equatable, Sendable {
     /// must not start reading a message that is no longer shown; a passage already playing when
     /// the message expires plays on.
     var expiresAt: Date?
+    /// Who wrote it, so a message waiting to be read goes when its sender is blocked.
+    var senderAccountIdHex: String?
+}
+
+nonisolated extension ReadAloudRequest {
+    /// The message's own words, or its shown `translation`. Nil when there is nothing to read: not
+    /// a chat message, a deleted one, or one with no words.
+    init?(message: MessageItem, translation: (text: String, language: String?)? = nil) {
+        guard message.presentation == .chat, message.canCopyText, !message.isDeleted else { return nil }
+        let sourceDigest = MessageTranslationSource.digest(of: message.body)
+        if let translation {
+            // The bubble shows the translation: read that or nothing, never the original behind it.
+            guard let text = ReadAloudText.speakable(translation.text) else { return nil }
+            self.init(
+                messageId: message.id, text: text, sourceDigest: sourceDigest, language: translation.language)
+        } else {
+            guard let speakable = ReadAloudText.speakable(message) else { return nil }
+            self.init(
+                messageId: message.id, text: speakable.text, sourceDigest: sourceDigest,
+                languageSample: speakable.languageSample)
+        }
+        groupIdHex = message.groupIdHex
+        senderAccountIdHex = message.senderAccountIdHex
+        if message.hasFiniteRetentionExpiry, let expiresAt = message.retentionExpiresAt {
+            self.expiresAt = Date(timeIntervalSince1970: TimeInterval(expiresAt))
+        }
+    }
 }
