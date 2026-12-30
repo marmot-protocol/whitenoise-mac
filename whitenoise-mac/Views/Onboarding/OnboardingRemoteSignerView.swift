@@ -338,16 +338,15 @@ struct RemoteSignerFlowPane: View {
             .accessibilityIdentifier("onboarding.bunker-approve")
 
         case .connecting:
-            OnboardingActionButton(
-                title: L10n.string("Cancel", locale: locale),
-                tier: .secondary
-            ) {
-                // After acknowledgement, Cancel can move under the previous I’ve Finished button.
-                if model.hasAcknowledgedAuth && isRepeatedClick { return }
-                model.cancelInFlightConnection()
+            SignerCancelLayout(reservesApprovalSpace: pendingApproval == nil, spacing: OnboardingLayout.actionSpacing) {
+                OnboardingActionButton(title: L10n.string("Cancel", locale: locale), tier: .secondary) {
+                    // A second click on the previous action must not cancel the connection.
+                    guard !isRepeatedSignerClick else { return }
+                    model.cancelInFlightConnection()
+                }
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("onboarding.bunker-cancel")
             }
-            .keyboardShortcut(.cancelAction)
-            .accessibilityIdentifier("onboarding.bunker-cancel")
 
             if let challenge = pendingApproval {
                 SignerApprovalButtons(challenge: challenge, onAcknowledge: model.acknowledgeAuthChallenge)
@@ -373,16 +372,9 @@ struct RemoteSignerFlowPane: View {
         }
     }
 
-    private var isRepeatedClick: Bool {
-        guard let event = NSApp.currentEvent,
-            event.type == .leftMouseDown || event.type == .leftMouseUp
-        else { return false }
-        return event.clickCount > 1
-    }
-
     private func approveReviewedPermissions() {
         // Continue and Approve can occupy the same spot. Approval needs a fresh click or key press.
-        guard !isRepeatedClick else { return }
+        guard !isRepeatedSignerClick else { return }
         if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return }
         onApproveAndConnect()
     }
@@ -530,6 +522,32 @@ private struct SignerApprovalPrompt: View {
     }
 }
 
+/// Keep the two incoming actions below the pointer if a challenge arrives mid-click.
+/// Measure the one live button at its native size. The empty rows have no controls.
+private struct SignerCancelLayout: Layout {
+    let reservesApprovalSpace: Bool
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let cancel = subviews.first else { return .zero }
+        let size = cancel.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        let reserved = reservesApprovalSpace ? 2 * (size.height + spacing) : 0
+        return CGSize(width: size.width, height: size.height + reserved)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+}
+
+@MainActor
+private var isRepeatedSignerClick: Bool {
+    guard let event = NSApp.currentEvent,
+        event.type == .leftMouseDown || event.type == .leftMouseUp
+    else { return false }
+    return event.clickCount > 1
+}
+
 /// Each host supplies its own Cancel action above these two browser actions.
 private struct SignerApprovalButtons: View {
     @Environment(\.locale) private var locale
@@ -539,12 +557,14 @@ private struct SignerApprovalButtons: View {
 
     var body: some View {
         VStack(spacing: OnboardingLayout.actionSpacing) {
-            OnboardingActionButton(
-                title: L10n.string("I’ve Finished", locale: locale), tier: .secondary, action: onAcknowledge
-            )
+            OnboardingActionButton(title: L10n.string("I’ve Finished", locale: locale), tier: .secondary) {
+                guard !isRepeatedSignerClick else { return }
+                onAcknowledge()
+            }
             .accessibilityIdentifier("remote-signer.complete-auth")
 
             OnboardingActionButton(title: L10n.string("Open Approval Page", locale: locale)) {
+                guard !isRepeatedSignerClick else { return }
                 openURL(challenge.url)
             }
             .accessibilityIdentifier("remote-signer.open-auth-url")
@@ -585,9 +605,10 @@ struct RemoteSignerAuthChallengeCard: View {
                 SignerApprovalPrompt(challenge: challenge, showsHeading: false)
                     .font(.subheadline)
                 if let onCancel {
-                    OnboardingActionButton(
-                        title: L10n.string("Cancel", locale: locale), tier: .secondary, action: onCancel
-                    )
+                    OnboardingActionButton(title: L10n.string("Cancel", locale: locale), tier: .secondary) {
+                        guard !isRepeatedSignerClick else { return }
+                        onCancel()
+                    }
                 }
                 SignerApprovalButtons(challenge: challenge, onAcknowledge: onAcknowledge)
             }
