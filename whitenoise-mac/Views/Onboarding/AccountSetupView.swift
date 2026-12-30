@@ -80,9 +80,10 @@ private struct AccountSetupChecklistPane: View {
     private func checklist() -> some View {
         let cancelSignIn = exit
         let isClosingRecovery = model.recoveryRequired && guide.phase == .cancelling
+        let groupSpacing = OnboardingLayout.accountSetupHeroToContentSpacing
         return OnboardingScaffold(
             exit: cancelSignIn,
-            maximumHeroToContentSpacing: OnboardingLayout.accountSetupHeroToContentSpacing,
+            maximumHeroToContentSpacing: groupSpacing,
             hero: { AccountSetupHeader(guide: guide) },
             content: {
                 if !isClosingRecovery {
@@ -100,10 +101,14 @@ private struct AccountSetupChecklistPane: View {
                         )
                     }
                 }
+                if let failure = model.visibleChecklistFailure {
+                    // The notice belongs with the body. Keep at least one group gap before the button.
+                    failureNotice(failure, canCancelSignIn: isEnabled && cancelSignIn != nil)
+                        .padding(.bottom, max(0, groupSpacing - OnboardingLayout.contentToActionsSpacing))
+                }
             },
             actions: {
                 AccountSetupPaneActions(
-                    canCancelSignIn: isEnabled && cancelSignIn != nil,
                     guide: guide,
                     model: model,
                     acknowledgesRecoveryRisk: acknowledgesRecoveryRisk,
@@ -111,6 +116,37 @@ private struct AccountSetupChecklistPane: View {
                 )
             }
         )
+    }
+
+    private func failureNotice(
+        _ failure: OnboardingCoordinator.ChecklistFailure, canCancelSignIn: Bool
+    ) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: OnboardingLayout.actionSpacing) {
+            Image(systemName: "exclamationmark.circle")
+                .font(.title3)
+                .foregroundStyle(WNCalloutIntent.error.accent)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                if failure.isCancellation {
+                    Text(L10n.string("Couldn’t Cancel Sign-In", locale: locale))
+                        .font(.headline)
+                        .foregroundStyle(WNCalloutIntent.error.accent)
+                }
+                Text(failure.message)
+                if failure.isCancellation && canCancelSignIn {
+                    Text(L10n.string("Click the circled × at the top to cancel sign-in.", locale: locale))
+                }
+            }
+            .foregroundStyle(WNColor.textPrimary.opacity(0.85))
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            WNCalloutIntent.error.background,
+            in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
+        )
+        .accessibilityElement(children: .combine)
     }
 
     var body: some View {
@@ -364,52 +400,12 @@ struct AccountSetupRecoveryCard: View {
 /// profile out, so it takes a deliberate click.
 private struct AccountSetupPaneActions: View {
     @Environment(\.locale) private var locale
-    let canCancelSignIn: Bool
     let guide: AccountSetupGuide
     let model: OnboardingCoordinator
     let acknowledgesRecoveryRisk: Bool
     let review: (OnboardingStepFfi) -> Void
 
     var body: some View {
-        VStack(spacing: OnboardingLayout.accountSetupHeroToContentSpacing) {
-            if let failure = model.visibleChecklistFailure {
-                failureNotice(failure)
-            }
-            action()
-        }
-    }
-
-    private func failureNotice(_ failure: OnboardingCoordinator.ChecklistFailure) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: OnboardingLayout.actionSpacing) {
-            Image(systemName: "exclamationmark.circle")
-                .font(.title3)
-                .foregroundStyle(WNCalloutIntent.error.accent)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                if failure.isCancellation {
-                    Text(L10n.string("Couldn’t Cancel Sign-In", locale: locale))
-                        .font(.headline)
-                        .foregroundStyle(WNCalloutIntent.error.accent)
-                }
-                Text(failure.message)
-                if failure.isCancellation && canCancelSignIn {
-                    Text(L10n.string("Click the circled × at the top to cancel sign-in.", locale: locale))
-                }
-            }
-            .foregroundStyle(WNColor.textPrimary.opacity(0.85))
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            WNCalloutIntent.error.background,
-            in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
-        )
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder
-    private func action() -> some View {
         if guide.phase == .recovery {
             OnboardingActionButton(
                 title: L10n.string("Recover Sign-In Setup", locale: locale),
