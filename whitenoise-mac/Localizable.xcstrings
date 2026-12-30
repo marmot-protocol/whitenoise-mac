@@ -124603,67 +124603,67 @@
         }
       }
     },
-    "Saving replaces your public relay list. Relays you leave out will be removed. Nothing is published until you review and approve the list.": {
+    "Saving replaces your public relay list. Relays you leave out will be removed. Review and approve to publish.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beim Speichern wird deine öffentliche Relay-Liste ersetzt. Ausgelassene Relays werden entfernt. Die Liste wird erst veröffentlicht, wenn du sie geprüft und bestätigt hast."
+            "value": "Beim Speichern wird deine öffentliche Relay-Liste ersetzt. Ausgelassene Relays werden entfernt. Prüfe und bestätige die Liste, um sie zu veröffentlichen."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Al guardar, se sustituirá tu lista pública de relays. Se eliminarán los relays que omitas. No se publicará nada hasta que revises y apruebes la lista."
+            "value": "Al guardar, se sustituirá tu lista pública de relays. Se eliminarán los relays que omitas. Revisa y aprueba la lista para publicarla."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tallennus korvaa julkisen relelistasi. Pois jättämäsi releet poistetaan. Mitään ei julkaista ennen kuin olet tarkistanut ja hyväksynyt listan."
+            "value": "Tallennus korvaa julkisen relelistasi. Pois jättämäsi releet poistetaan. Julkaise lista tarkistamalla ja hyväksymällä se."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "L’enregistrement remplace votre liste publique de relais. Les relais omis seront supprimés. Rien ne sera publié avant que vous ayez vérifié et approuvé la liste."
+            "value": "L’enregistrement remplace votre liste publique de relais. Les relais omis seront supprimés. Vérifiez et approuvez la liste pour la publier."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il salvataggio sostituisce il tuo elenco pubblico di relay. I relay che ometti verranno rimossi. Non verrà pubblicato nulla finché non avrai verificato e approvato l’elenco."
+            "value": "Il salvataggio sostituisce il tuo elenco pubblico di relay. I relay esclusi verranno rimossi. Controlla e approva l’elenco per pubblicarlo."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ao salvar, você substitui sua lista pública de relays. Os relays que você deixar de fora serão removidos. Nada será publicado até que você revise e aprove a lista."
+            "value": "Ao salvar, você substitui sua lista pública de relays. Os relays que você deixar de fora serão removidos. Revise e aprove a lista para publicá-la."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "При сохранении ваш общедоступный список релеев будет заменён. Релеи, которые вы не включите в список, будут удалены. Ничего не будет опубликовано, пока вы не проверите и не одобрите список."
+            "value": "При сохранении ваш общедоступный список релеев будет заменён. Релеи, которые вы не включите в список, будут удалены. Для публикации проверьте и одобрите список."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kaydettiğinde herkese açık röle listen değişir. Listeye eklemediğin röleler kaldırılır. Listeyi gözden geçirip onaylayana kadar hiçbir şey yayımlanmaz."
+            "value": "Kaydettiğinde herkese açık röle listenin yerini bu liste alır. Listeye eklemediğin röleler kaldırılır. Yayımlamak için listeyi gözden geçirip onayla."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "保存将替换你的公开中继列表。未列出的中继将被移除。只有在你检查并批准列表后才会发布。"
+            "value": "保存将替换你的公开中继列表。未列出的中继将被移除。检查并批准列表后才会发布。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "儲存後會取代你的公開中繼清單。未列出的中繼將被移除。只有在你檢查並核准清單後才會發佈。"
+            "value": "儲存後會取代你的公開中繼清單。未列出的中繼將被移除。檢查並核准清單後才會發佈。"
           }
         }
       }
@@ -155606,6 +155606,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "至"
+          }
+        }
+      }
+    },
+    "To publish updates, select Write for at least one relay.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle bei mindestens einem Relay „Schreiben“, um Updates zu veröffentlichen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para publicar actualizaciones, selecciona «Escritura» en al menos un relay."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Julkaise päivityksiä valitsemalla Kirjoitus vähintään yhdelle releelle."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour publier des mises à jour, cochez « Écriture » pour au moins un relais."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per pubblicare aggiornamenti, seleziona «Scrittura» per almeno un relay."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para publicar atualizações, selecione “Escrita” em pelo menos um relay."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы публиковать обновления, выберите «Запись» хотя бы для одного релея."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncelleme yayımlamak için en az bir rölede “Yazma” seçeneğini işaretle."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要发布更新，请为至少一个中继勾选“写入”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若要發佈更新，請為至少一個中繼勾選「寫入」。"
           }
         }
       }

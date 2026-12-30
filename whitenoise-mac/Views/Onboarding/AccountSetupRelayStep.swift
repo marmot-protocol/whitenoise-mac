@@ -254,7 +254,7 @@ private struct AccountSetupRelayEditorPane: View {
                 titleKey: "Review Changes", progressKey: "Reviewing…",
                 hasInput: { draft.hasAddress }, failureTitleKey: "Couldn’t Review Relay Changes",
                 failure: requestedReview ? model.error : nil,
-                revealFailure: { proxy.scrollTo(AccountSetupRelayFormTarget.submit, anchor: .bottom) },
+                revealFailure: { proxy.scrollTo(AccountSetupRelayFormTarget.submit, anchor: .center) },
                 cancel: cancel, submit: { await review(using: proxy) }
             ) { idle in
                 VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
@@ -262,13 +262,13 @@ private struct AccountSetupRelayEditorPane: View {
                         L10n.string(
                             step == .inboxRelays
                                 ? "Inbox relays receive invitations to new chats and groups."
-                                : "Choose at least one write relay so your profile can publish information.",
+                                : "To publish updates, select Write for at least one relay.",
                             locale: locale))
                     Text(
                         L10n.string(
                             step == .inboxRelays
                                 ? "Saving replaces your inbox relay list. Relays you leave out will be removed. Nothing is published until you review and approve the list."
-                                : "Saving replaces your public relay list. Relays you leave out will be removed. Nothing is published until you review and approve the list.",
+                                : "Saving replaces your public relay list. Relays you leave out will be removed. Review and approve to publish.",
                             locale: locale))
                 }
                 .font(.body)
@@ -309,7 +309,7 @@ private struct AccountSetupRelayEditorPane: View {
             if let row = rows.first {
                 proxy.scrollTo(row.id, anchor: .center)
             } else {
-                proxy.scrollTo(AccountSetupRelayFormTarget.submit, anchor: .bottom)
+                proxy.scrollTo(AccountSetupRelayFormTarget.submit, anchor: .center)
             }
         case .success(let selection):
             requestedReview = true
