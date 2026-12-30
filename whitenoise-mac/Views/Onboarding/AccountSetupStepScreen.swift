@@ -668,11 +668,17 @@ struct AccountSetupCheckStep: View {
             let deviceCheckOnly =
                 check.step == .singleDevice && error == nil && hasReason
                 && problems.allSatisfy { $0.key == AccountSetupGuide.deviceNoticeKey(.unknown) }
+            // The device failure heading already explains an incomplete check. Keep
+            // any named relay and the new error that explains why the check failed.
+            let findings =
+                check.step == .singleDevice && failed && error != nil
+                ? state.findings.filter { $0.issue != .discoveryIncomplete || $0.endpoint != nil }
+                : state.findings
             AccountSetupCallout(
                 titleKey: deviceCheckOnly ? nil : title, symbol: "exclamationmark.circle", isError: true
             ) {
                 AccountSetupFindingLines(
-                    findings: state.findings, canResumePublication: canRetry, actionError: error)
+                    findings: findings, canResumePublication: canRetry, actionError: error)
                 if let choice, explainChoice {
                     Text(L10n.string(choice, locale: locale))
                 } else if error == nil, state.actions.contains(.reconnectSigner) {
