@@ -200,10 +200,14 @@ struct RemoteSignerFlowPane: View {
                 .multilineTextAlignment(.center)
 
                 if let key = model.reviewedSignerPublicKey {
+                    // Allow half an em for the wrap between digits. Copying retains the uninterrupted key.
+                    let font = NSFont.preferredFont(forTextStyle: .subheadline)
+                    let keyWidth = (key as NSString).size(withAttributes: [.font: font]).width
                     Text(verbatim: key)
                         .font(.subheadline)
                         .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: (keyWidth + font.pointSize) / 2)
                         .textSelection(.enabled)
                 }
             }
@@ -504,11 +508,12 @@ struct RemoteSignerPermissionsReviewSection: View {
 private struct SignerApprovalPrompt: View {
     @Environment(\.locale) private var locale
     let challenge: RemoteSignerAuthChallenge
+    var isCompact = false
 
     var body: some View {
-        VStack(spacing: OnboardingLayout.heroTitleToSubtitleSpacing) {
+        VStack(spacing: isCompact ? 4 : OnboardingLayout.heroTitleToSubtitleSpacing) {
             Text(L10n.string("Signer Approval Required", locale: locale))
-                .font(OnboardingLayout.paneHeadingFont)
+                .font(isCompact ? .headline : OnboardingLayout.paneHeadingFont)
                 .accessibilityAddTraits(.isHeader)
             Text(
                 String(
@@ -551,9 +556,10 @@ private struct SignerApprovalButtons: View {
     @Environment(\.openURL) private var openURL
     let challenge: RemoteSignerAuthChallenge
     let onAcknowledge: () -> Void
+    var spacing = OnboardingLayout.actionSpacing
 
     var body: some View {
-        VStack(spacing: OnboardingLayout.actionSpacing) {
+        VStack(spacing: spacing) {
             OnboardingActionButton(title: L10n.string("I’ve Finished", locale: locale), tier: .secondary) {
                 guard !isRepeatedSignerClick else { return }
                 onAcknowledge()
@@ -597,19 +603,23 @@ struct RemoteSignerAuthChallengeCard: View {
             .fixedSize(horizontal: false, vertical: true)
             .multilineTextAlignment(.center)
         } else {
-            // Setup can share the column with an unfinished form. Keep the full labels at regular size.
-            VStack(spacing: OnboardingLayout.actionSpacing) {
-                SignerApprovalPrompt(challenge: challenge)
+            // The compact prompt shares the column with the checklist or an unfinished form.
+            let buttonSpacing: CGFloat = 4
+            VStack(spacing: 8) {
+                SignerApprovalPrompt(challenge: challenge, isCompact: true)
                     .font(.subheadline)
-                if let onCancel {
-                    OnboardingActionButton(title: L10n.string("Cancel", locale: locale), tier: .secondary) {
-                        guard !isRepeatedSignerClick else { return }
-                        onCancel()
+                VStack(spacing: buttonSpacing) {
+                    if let onCancel {
+                        OnboardingActionButton(title: L10n.string("Cancel", locale: locale), tier: .secondary) {
+                            guard !isRepeatedSignerClick else { return }
+                            onCancel()
+                        }
                     }
+                    SignerApprovalButtons(challenge: challenge, onAcknowledge: onAcknowledge, spacing: buttonSpacing)
                 }
-                SignerApprovalButtons(challenge: challenge, onAcknowledge: onAcknowledge)
             }
             .controlSize(.regular)
+            .buttonBorderShape(.capsule)
         }
     }
 
