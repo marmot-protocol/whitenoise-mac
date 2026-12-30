@@ -52,10 +52,9 @@ struct AccountSetupProfileStep: View {
         plan.canEdit && (displayName != initialDisplayName || about != initialAbout || avatar != nil)
     }
 
-    var body: some View {
-        let plan = plan
-
-        AccountSetupStepLayout {
+    private func profileLayout(_ model: ProfilePresentation) -> some View {
+        let plan = model.plan
+        return AccountSetupStepLayout {
             if plan.canEdit {
                 VStack(spacing: AccountSetupProfileAvatar.headingSpacing) {
                     AccountSetupStepTitle(step: .profile, headingKey: plan.headingKey)
@@ -74,89 +73,111 @@ struct AccountSetupProfileStep: View {
                 AccountSetupStepTitle(step: .profile)
             }
         } content: {
-            if plan.canEdit {
-                // Only a proposal under review says anything above the form: that its details are
-                // not shared yet. A fresh profile is Sign Up's pane, which needs no introduction.
-                if plan.profile != nil || (model.isBusy && active == nil) {
-                    AccountSetupProfileIntro(messageKeys: plan.messageKeys, isLoading: model.isBusy && active == nil)
-                }
-                AccountSetupProfileForm(
-                    displayName: $displayName, about: $about, isEnabled: isEnabled, isAboutFocused: $isAboutFocused
-                )
-            } else {
-                AccountSetupCallout(
-                    titleKey: plan.titleKey,
-                    symbol: "person.crop.circle",
-                    isError: plan.isInterrupted || !model.isBusy,
-                    isLoading: model.isBusy && active == nil
-                ) {
-                    ForEach(plan.messageKeys, id: \.self) { Text(L10n.string($0, locale: locale)) }
-                }
+            let introduction = model.introKeys(hasEdits: hasUnsavedEdits, locale: locale)
+            if !introduction.isEmpty {
+                AccountSetupProfileIntro(messageKeys: introduction, isLoading: model.showsProgress)
             }
-
-            if let challenge = model.signerAuthChallenge {
-                RemoteSignerAuthChallengeCard(
-                    challenge: challenge,
-                    hasAcknowledged: model.hasAcknowledgedSignerAuth,
-                    onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
-                    onCancel: { model.cancelSignerAuthChallenge() }
+            if plan.canEdit {
+                AccountSetupProfileForm(
+                    displayName: $displayName, about: $about, isEnabled: isEnabled,
+                    hasPrefilledName: !(plan.profile?.displayName ?? plan.profile?.name ?? "").isEmpty,
+                    isAboutFocused: $isAboutFocused
                 )
+            } else if !model.isWorking && !plan.offersNoAction {
+                AccountSetupCallout(
+                    titleKey: model.actionError == nil ? plan.titleKey : "Unable to Continue Profile Setup",
+                    symbol: "person.crop.circle", isError: true
+                ) {
+                    if let error = model.actionError {
+                        Text(error)
+                    } else {
+                        ForEach(plan.messageKeys, id: \.self) { Text(L10n.string($0, locale: locale)) }
+                    }
+                }
             }
 
             AccountSetupNoActionLines(step: .profile, snapshot: model.settledSnapshot)
             AccountSetupErrorLine(message: photoError ?? model.error)
         } actions: {
-            if plan.canReconnectSigner, plan.primaryAction != .reconnectSigner {
-                AccountSetupStepButton(
-                    titleKey: "Reconnect Signer",
-                    tier: .secondary,
-                    model: model,
-                    active: $active
-                ) {
-                    model.beginReconnectSigner(for: .profile)
+            profileActions(plan)
+        }
+    }
+
+    @ViewBuilder
+    private func profileActions(_ plan: AccountSetupProfilePlan) -> some View {
+        if plan.canReconnectSigner, plan.primaryAction != .reconnectSigner {
+            AccountSetupStepButton(
+                titleKey: "Reconnect Signer",
+                tier: .secondary,
+                model: model,
+                active: $active
+            ) {
+                model.beginReconnectSigner(for: .profile)
+            }
+        }
+        switch plan.primaryAction {
+        case .save:
+            profileButton(
+                "Save", working: "Saving…",
+                isEnabled: hasSomethingToSave,
+                isDefault: !isAboutFocused
+            ) {
+                await model.saveProfile(displayName: displayName, about: about, avatar: avatar)
+            }
+            .accessibilityIdentifier("onboarding.account-setup.save-profile")
+        case .retry:
+            profileButton("Try Again", working: plan.retryProgressKey, isDefault: true) {
+                await model.retry(.profile)
+            }
+            .accessibilityIdentifier("onboarding.account-setup.retry-profile")
+        case .reconnectSigner:
+            AccountSetupStepButton(titleKey: "Reconnect Signer", model: model, active: $active, isDefault: true) {
+                model.beginReconnectSigner(for: .profile)
+            }
+        case nil:
+            EmptyView()
+        }
+        if plan.canSkip {
+            // Asking to discard edits is not yet a skip. Keep the form still until consent.
+            let isSkipping = active == Self.skippingKey
+            OnboardingActionButton(
+                title: L10n.string(isSkipping ? Self.skippingKey : "Not Now", locale: locale),
+                tier: .secondary, isLoading: isSkipping
+            ) {
+                guard isEnabled else { return }
+                if hasUnsavedEdits {
+                    pendingConfirmation = .skip
+                } else {
+                    skipProfile()
                 }
             }
-            switch plan.primaryAction {
-            case .save:
-                AccountSetupStepButton(
-                    titleKey: "Save",
-                    model: model,
-                    active: $active,
-                    isEnabled: hasSomethingToSave,
-                    isDefault: !isAboutFocused
-                ) {
-                    await model.saveProfile(displayName: displayName, about: about, avatar: avatar)
-                }
-                .accessibilityIdentifier("onboarding.account-setup.save-profile")
-            case .retry:
-                AccountSetupStepButton(titleKey: "Try Again", model: model, active: $active, isDefault: true) {
-                    await model.retry(.profile)
-                }
-            case .reconnectSigner:
-                AccountSetupStepButton(titleKey: "Reconnect Signer", model: model, active: $active, isDefault: true) {
-                    model.beginReconnectSigner(for: .profile)
-                }
-            case nil:
-                EmptyView()
+            .disabled(!isEnabled)
+        }
+        if plan.canCancelRepair {
+            profileButton("Discard Changes", working: "Discarding Changes…", tier: .secondary) {
+                await model.cancelRepair()
             }
-            if plan.canSkip {
-                // A quiet text button under the full-width Save: on an untouched form Save is
-                // disabled, and two bars there read as two inert controls.
-                AccountSetupStepButton(titleKey: Self.notNowKey, tier: .plain, model: model, active: $active) {
-                    if hasUnsavedEdits {
-                        pendingConfirmation = .skip
-                    } else {
-                        await model.skip(.profile)
-                    }
+        }
+    }
+
+    var body: some View {
+        // The draft and the running action belong to this step, so approval can take the
+        // entire column without losing either or leaving a second default button behind.
+        Group {
+            if let challenge = model.signerAuthChallenge {
+                OnboardingCardScroll {
+                    RemoteSignerAuthChallengeCard(
+                        challenge: challenge,
+                        hasAcknowledged: model.hasAcknowledgedSignerAuth,
+                        onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
+                        onCancel: { model.cancelSignerAuthChallenge() }
+                    )
+                    .frame(width: OnboardingLayout.contentWidth)
+                    .padding(.top, OnboardingLayout.cardHeaderToHeroSpacing)
+                    .padding(.bottom, OnboardingLayout.cardBottomInset)
                 }
-            }
-            if plan.canCancelRepair {
-                AccountSetupStepButton(
-                    titleKey: "Discard Changes",
-                    tier: .secondary,
-                    model: model,
-                    active: $active
-                ) { await model.cancelRepair() }
+            } else {
+                profileLayout(ProfilePresentation(coordinator: model, active: active))
             }
         }
         .fileImporter(
@@ -181,7 +202,7 @@ struct AccountSetupProfileStep: View {
         }
         .avatarCropSheet($cropModel)
         .onAppear(perform: prefill)
-        .accountSetupStepBack(.backToSetup(back), isEnabled: !model.isBusy)
+        .accountSetupStepBack(.backToSetup(back), isEnabled: isEnabled)
         // Toolbar Back, ⌘[ and Escape all ask through `.discard`; Not Now on an edited form skips
         // the step and drops the edits, so it asks through `.skip`. Neither button answers Return,
         // which must not discard; a SwiftUI alert would make one of them the default.
@@ -201,9 +222,61 @@ struct AccountSetupProfileStep: View {
         }
     }
 
+    /// The shared step button uses its displayed key to identify the running action.
+    /// Store the progress key from the moment it starts so label and spinner change together.
+    private func profileButton(
+        _ title: String, working: String, tier: OnboardingActionTier = .primary,
+        isEnabled: Bool = true, isDefault: Bool = false, action: @escaping () async -> Void
+    ) -> some View {
+        AccountSetupStepButton(
+            titleKey: active == working ? working : title,
+            tier: tier,
+            model: model,
+            active: Binding(get: { active }, set: { active = $0 == nil ? nil : working }),
+            isEnabled: isEnabled,
+            isDefault: isDefault,
+            action: action
+        )
+    }
+
+    /// The coordinator keeps the previous failure until a replacement snapshot arrives.
+    /// The last command may have been a skip or even a cancellation on the checklist.
+    /// Keep the settled result separate from the command error in that case.
+    private struct ProfilePresentation {
+        let settledSnapshot: OnboardingSnapshotFfi?
+        let plan: AccountSetupProfilePlan
+        let active: String?
+        let isWorking: Bool
+        let actionError: String?
+
+        init(coordinator: OnboardingCoordinator, active: String?) {
+            settledSnapshot = coordinator.settledSnapshot
+            plan = AccountSetupProfilePlan(snapshot: settledSnapshot)
+            self.active = active
+            isWorking = coordinator.isBusy || active != nil
+            actionError = isWorking ? nil : coordinator.error
+        }
+
+        var error: String? { plan.canEdit || plan.offersNoAction ? actionError : nil }
+        var showsProgress: Bool { isWorking && active == nil }
+
+        func introKeys(hasEdits: Bool, locale: Locale) -> [String] {
+            if showsProgress { return [plan.retryProgressKey] }
+            if !plan.canEdit && (plan.offersNoAction || actionError != nil) {
+                return actionError == L10n.string(plan.resultKey, locale: locale) ? [] : [plan.resultKey]
+            }
+            if active == AccountSetupProfileStep.skippingKey {
+                if !plan.canEdit { return [plan.resultKey] }
+                if hasEdits { return ["Your name, photo, and About won’t be saved."] }
+            }
+            guard plan.profile != nil, plan.canEdit else { return [] }
+            return isWorking ? ["These changes haven’t been shared yet."] : plan.messageKeys
+        }
+    }
+
     private enum PendingConfirmation: Equatable { case discard, skip }
 
-    private static let notNowKey = "Not Now"
+    private static let skippingKey = "Skipping…"
 
     /// Whether the confirmation on screen still asks something that can be answered.
     private var canKeepConfirmation: Bool {
@@ -223,14 +296,14 @@ struct AccountSetupProfileStep: View {
             }
         case .skip:
             NoDefaultConfirmationChoice(
-                title: L10n.string("Discard and Skip", locale: locale), action: skipDiscardingEdits)
+                title: L10n.string("Discard and Skip", locale: locale), action: skipProfile)
         }
     }
 
-    /// Skips the step after the user agreed to drop the form, spinning Not Now as a direct skip does.
-    private func skipDiscardingEdits() {
+    /// Skip directly on an untouched form, or after the user agrees to discard edits.
+    private func skipProfile() {
         guard isEnabled, plan.canSkip else { return }
-        active = Self.notNowKey
+        active = Self.skippingKey
         Task {
             await model.skip(.profile)
             active = nil
@@ -333,6 +406,8 @@ struct AccountSetupProfileForm: View {
     @Binding var displayName: String
     @Binding var about: String
     var isEnabled = true
+    var hasPrefilledName = false
+    @State private var openedWithName: Bool?
     /// Mirrors whether About has keyboard focus, for the screen's Return default.
     var isAboutFocused: Binding<Bool> = .constant(false)
     /// Whether the privacy card starts open. Always closed on screen; previews and the layout
@@ -341,22 +416,27 @@ struct AccountSetupProfileForm: View {
     @FocusState private var aboutHasFocus: Bool
 
     var body: some View {
+        // A draft restored after signer approval can have a name even without a proposal.
+        // Decide once per appearance, before typing can affect the focus policy.
+        let startsWithName = openedWithName ?? (hasPrefilledName || !displayName.isEmpty)
         VStack(alignment: .leading, spacing: OnboardingLayout.titleToFieldsSpacing) {
             VStack(alignment: .leading, spacing: OnboardingLayout.fieldSpacing) {
                 WNInput(
                     label: L10n.string("Name", locale: locale),
-                    prompt: L10n.string("Enter your name", locale: locale),
+                    prompt: isEnabled ? L10n.string("Enter your name", locale: locale) : "",
                     text: $displayName,
                     isEnabled: isEnabled,
-                    // The step is opened to fill the form, as Sign Up is, so typing starts without
-                    // a click.
-                    focusOnAppear: true
+                    focusOnAppear: !startsWithName
                 )
+                .background {
+                    // AppKit can select the first field automatically, even without a focus request.
+                    if startsWithName { Color.clear.opensWithoutFieldFocus() }
+                }
                 .accessibilityIdentifier("onboarding.account-setup.name")
 
                 WNInput(
                     label: L10n.string("About", locale: locale),
-                    prompt: L10n.string("Introduce yourself", locale: locale),
+                    prompt: isEnabled ? L10n.string("Introduce yourself", locale: locale) : "",
                     text: $about,
                     lineLimit: OnboardingLayout.aboutFieldLineLimit,
                     isEnabled: isEnabled
@@ -368,7 +448,9 @@ struct AccountSetupProfileForm: View {
 
             ProfilePrivacyNote(isExpanded: isPrivacyNoteInitiallyExpanded)
         }
+        .onAppear { openedWithName = startsWithName }
         .onChange(of: aboutHasFocus) { _, focused in isAboutFocused.wrappedValue = focused }
+        .onDisappear { isAboutFocused.wrappedValue = false }
     }
 }
 

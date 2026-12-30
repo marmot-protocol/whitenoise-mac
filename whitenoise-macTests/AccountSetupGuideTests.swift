@@ -458,11 +458,25 @@ import Testing
             keys += [guide.titleKey, guide.subtitleKey]
         }
 
-        let profileActions: [[OnboardingActionFfi]] = [[.editProfile], [.retry, .continueWithout], [.retry]]
-        for actions in profileActions {
-            let plan = AccountSetupProfilePlan(
-                snapshot: F.snapshot(steps: [F.step(.profile, .needsInput, actions: actions)]))
-            keys += [plan.titleKey] + plan.messageKeys + [plan.headingKey].compactMap { $0 }
+        let proposal = F.proposal(.profile, profile: F.profile(name: "Ada"))
+        let signer = F.step(
+            .profile, .waitingForSigner, findings: [.preview(issue: .signerUnavailable, endpoint: nil)],
+            actions: [.reconnectSigner])
+        let profileActions: [(OnboardingStepStateFfi, OnboardingRepairProposalFfi?)] = [
+            (F.step(.profile, .needsInput, actions: [.editProfile]), nil),
+            (F.step(.profile, .retryableFailure, actions: [.retry, .continueWithout]), nil),
+            (F.step(.profile, .retryableFailure, actions: [.retry]), nil),
+            (F.step(.profile, .needsInput, actions: [.continueWithout]), nil),
+            (F.step(.profile, .needsInput, actions: [.approveRepair, .cancelRepair]), proposal),
+            (F.step(.profile, .retryableFailure, actions: [.retry]), proposal),
+            (signer, proposal),
+        ]
+        for (step, draft) in profileActions {
+            var snapshot = F.snapshot(steps: [step])
+            snapshot.proposal = draft
+            let plan = AccountSetupProfilePlan(snapshot: snapshot)
+            keys += [plan.titleKey, plan.resultKey, plan.retryProgressKey] + plan.messageKeys
+            if let heading = plan.headingKey { keys.append(heading) }
         }
         let relayActions: [[OnboardingActionFfi]] = [
             [.useRecommendedRelays, .editRelays, .editDiscoveryRelays, .retry],

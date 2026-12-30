@@ -261,7 +261,7 @@ import Testing
             AccountSetupProfileForm(displayName: .constant(""), about: .constant(""))
         } actions: {
             AccountSetupStepButton(titleKey: "Save", model: model, active: .constant(nil)) {}
-            AccountSetupStepButton(titleKey: "Not Now", tier: .plain, model: model, active: .constant(nil)) {}
+            AccountSetupStepButton(titleKey: "Not Now", tier: .secondary, model: model, active: .constant(nil)) {}
         }
         .controlSize(.extraLarge)
         .wnButtonShape(.capsule)
