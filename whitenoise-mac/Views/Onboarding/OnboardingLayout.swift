@@ -52,9 +52,7 @@ enum OnboardingLayout {
     /// in the window.
     static let titledHeroToContentSpacing: CGFloat = 28
 
-    /// The heading under a small mark (Sign In, the account-setup checklist). The welcome pane's
-    /// app name, under the large mark, keeps the larger title: it is the app's name, not a pane
-    /// heading.
+    /// The heading below the compact mark. Welcome and Sign In use a larger title for the app name.
     static let paneHeadingFont: Font = .title2.weight(.semibold)
 
     /// Between the mark and the title under it, and the title and its secondary line.
@@ -106,13 +104,9 @@ enum OnboardingLayout {
     /// Also the startup splash's mark, so the splash hands over to Welcome without a size change.
     static let markWidth: CGFloat = 152
 
-    /// The small mark the sign-in and account-setup panes stand under their heading.
-    static let smallMarkWidth: CGFloat = 72
-
-    /// The mark on the account-setup pane. Smaller than the welcome and sign-in panes' mark: that
-    /// pane carries a header, the step tracker and a card above its buttons, and all of it has to
-    /// fit the 620pt window. Still the same mark in the same place, so moving from Sign In to the
-    /// setup reads as the same screen moving on rather than a new one opening.
+    /// The mark above setup and remote signer headings. At 40 pt tall it leaves room for
+    /// the signer approval prompt below the checklist.
+    static let smallMarkWidth: CGFloat = 52
     static let accountSetupMarkWidth: CGFloat = smallMarkWidth
 
     /// Between the account-setup hero (the mark over its heading) and the checklist under it,
