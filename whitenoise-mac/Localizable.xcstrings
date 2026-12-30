@@ -44761,6 +44761,72 @@
         }
       }
     },
+    "Couldn’t Complete Reconnection": {
+      "comment": "Heading for a failed attempt to reconnect an existing signer, including failure after connection.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneute Verbindung nicht abgeschlossen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo completar la reconexión"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uudelleenyhdistäminen epäonnistui"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de terminer la reconnexion"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile completare la riconnessione"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível concluir a reconexão"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось завершить повторное подключение"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeniden Bağlanma Tamamlanamadı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法完成重新连接"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法完成重新連線"
+          }
+        }
+      }
+    },
     "Couldn’t Connect to Signer": {
       "extractionState": "manual",
       "localizations": {
@@ -46216,72 +46282,6 @@
         }
       }
     },
-    "Couldn’t finish connecting. Enter a bunker link to try again.": {
-      "comment": "Remote signer pairing failure and recovery after the bunker link has been used.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Verbindung konnte nicht hergestellt werden. Gib einen Bunker-Link ein, um es erneut zu versuchen."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo completar la conexión. Introduce un enlace bunker para volver a intentarlo."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yhteyttä ei voitu muodostaa. Yritä uudelleen syöttämällä bunker-linkki."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible d’établir la connexion. Saisissez un lien bunker pour réessayer."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossibile completare la connessione. Inserisci un link bunker per riprovare."
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi possível concluir a conexão. Insira um link bunker para tentar de novo."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Не удалось установить соединение. Введите ссылку bunker, чтобы повторить попытку."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bağlantı tamamlanamadı. Yeniden denemek için bir bunker bağlantısı girin."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未能完成连接。请输入 bunker 链接以重试。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "無法完成連線。請輸入 bunker 連結再試一次。"
-          }
-        }
-      }
-    },
     "Couldn’t finish this step. Try again.": {
       "extractionState": "manual",
       "localizations": {
@@ -46867,6 +46867,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法聯繫你的簽章器。請檢查其是否在線，然後再試一次。"
+          }
+        }
+      }
+    },
+    "Couldn’t reach your signer. Check that it’s online, then enter a bunker link.": {
+      "comment": "Remote signer pairing failure and recovery after the bunker link has been used.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Signer konnte nicht erreicht werden. Prüfe, ob er online ist, und gib dann einen Bunker-Link ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo contactar con tu firmante. Comprueba que esté en línea y luego introduce un enlace bunker."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allekirjoittajaan ei saatu yhteyttä. Tarkista, että se on verkossa, ja syötä sitten bunker-linkki."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de joindre votre signataire. Vérifiez qu’il est en ligne, puis saisissez un lien bunker."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile raggiungere il tuo firmatario. Verifica che sia online, quindi inserisci un link bunker."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível alcançar seu assinador. Verifique se ele está online e insira um link bunker."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось связаться с подписантом. Убедитесь, что он в сети, затем введите ссылку bunker."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İmzalayıcınıza ulaşılamadı. Çevrimiçi olduğundan emin olun, ardından bir bunker bağlantısı girin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法联系你的签名器。请确认签名器在线，然后输入 bunker 链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法聯繫你的簽章器。請確認簽章器在線上，然後輸入 bunker 連結。"
           }
         }
       }
@@ -133537,6 +133603,72 @@
         }
       }
     },
+    "Sign-In Failed": {
+      "comment": "Heading when signing in with a remote signer fails.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anmeldung fehlgeschlagen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo iniciar sesión"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kirjautuminen epäonnistui"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de se connecter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile accedere"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível entrar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось войти"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giriş Yapılamadı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法登录"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法登入"
+          }
+        }
+      }
+    },
     "Sign-In Setup Needs Recovery": {
       "extractionState": "manual",
       "localizations": {
@@ -149540,6 +149672,72 @@
         }
       }
     },
+    "This bunker link is invalid or expired. Paste a new one from your signer app to continue.": {
+      "comment": "Field error for invalid or expired bunker links before review.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Bunker-Link ist ungültig oder abgelaufen. Füge einen neuen aus deiner Signer-App ein, um fortzufahren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este enlace bunker no es válido o ha caducado. Para continuar, pega uno nuevo de tu app firmante."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä bunker-linkki on virheellinen tai vanhentunut. Jatka liittämällä uusi linkki allekirjoitussovelluksestasi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce lien bunker est invalide ou a expiré. Pour continuer, collez un nouveau lien depuis votre application de signature."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo link bunker non è valido o è scaduto. Per continuare, incollane uno nuovo dalla tua app di firma."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este link bunker é inválido ou expirou. Para continuar, cole um novo link do seu app assinador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эта ссылка bunker недействительна или срок её действия истёк. Чтобы продолжить, вставьте новую ссылку из приложения для подписи."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu bunker bağlantısı geçersiz veya süresi dolmuş. Devam etmek için imzalayıcı uygulamanızdan yeni bir bağlantı yapıştırın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 bunker 链接无效或已过期。请从签名器应用中粘贴新链接以继续。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 bunker 連結無效或已過期。請從簽章器 App 貼上新連結以繼續。"
+          }
+        }
+      }
+    },
     "This bunker link is invalid or has expired. Create a new link in your signer and try again.": {
       "extractionState": "manual",
       "localizations": {
@@ -156010,6 +156208,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "要移除這台 Mac，請改為登出。"
+          }
+        }
+      }
+    },
+    "To try again, copy a bunker link from your signer app.": {
+      "comment": "Remote signer pairing failure and recovery after the bunker link has been used.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopiere einen Bunker-Link aus deiner Signer-App, um es erneut zu versuchen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para volver a intentarlo, copia un enlace bunker de tu app firmante."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yritä uudelleen kopioimalla bunker-linkki allekirjoitussovelluksestasi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour réessayer, copiez un lien bunker depuis votre application de signature."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per riprovare, copia un link bunker dalla tua app di firma."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para tentar de novo, copie um link bunker do seu app assinador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы повторить попытку, скопируйте ссылку bunker из приложения для подписи."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeniden denemek için imzalayıcı uygulamanızdan bir bunker bağlantısı kopyalayın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若要重试，请从签名器应用中复制 bunker 链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若要再試一次，請從簽章器 App 複製 bunker 連結。"
           }
         }
       }
@@ -177192,6 +177456,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "您的簽署器未及時回應。請檢查後重試。"
+          }
+        }
+      }
+    },
+    "Your signer didn’t answer in time. Check that it’s open and online, then enter a bunker link.": {
+      "comment": "Remote signer pairing failure and recovery after the bunker link has been used.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Signer hat nicht rechtzeitig geantwortet. Prüfe, ob er geöffnet und online ist, und gib dann einen Bunker-Link ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu firmante no respondió a tiempo. Comprueba que esté abierto y en línea y luego introduce un enlace bunker."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allekirjoittajasi ei vastannut ajoissa. Tarkista, että se on auki ja verkossa, ja syötä sitten bunker-linkki."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre signataire n’a pas répondu à temps. Vérifiez qu’il est ouvert et en ligne, puis saisissez un lien bunker."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo firmatario non ha risposto in tempo. Verifica che sia aperto e online, quindi inserisci un link bunker."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu assinador não respondeu a tempo. Verifique se ele está aberto e online e insira um link bunker."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подписант не ответил вовремя. Убедитесь, что он открыт и подключён к сети, затем введите ссылку bunker."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İmzalayıcınız zamanında yanıt vermedi. Açık ve çevrimiçi olduğundan emin olun, ardından bir bunker bağlantısı girin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的签名器未能及时响应。请确认签名器已打开且在线，然后输入 bunker 链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的簽章器未及時回應。請確認簽章器已開啟且在線上，然後輸入 bunker 連結。"
           }
         }
       }

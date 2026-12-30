@@ -302,8 +302,12 @@ final class RemoteSignerClipboardScrubber {
 /// Context-specific copy for NIP-46 pairing errors so declined, timed-out, offline,
 /// invalid/expired, and mismatched attempts each give clear next steps.
 nonisolated enum RemoteSignerErrorCopy {
-    /// Only a spent link leads to the empty link field. Settings and preflight errors have other recovery paths.
-    nonisolated enum Context: Sendable { case general, signIn, reconnect }
+    nonisolated enum Context: Sendable {
+        case general, linkEntry, signIn, reconnect
+
+        /// Only a failed pairing attempt returns to an empty field. Link checks keep the input.
+        var needsLinkReentry: Bool { self == .signIn || self == .reconnect }
+    }
 
     static func message(for error: Error, locale: Locale = .current) -> String {
         message(for: error, context: .general, locale: locale)
@@ -333,31 +337,37 @@ nonisolated enum RemoteSignerErrorCopy {
         switch reason {
         case .Invalid:
             L10n.string(
-                "This bunker link is invalid or has expired. Create a new link in your signer and try again.",
+                context == .linkEntry
+                    ? "This bunker link is invalid or expired. Paste a new one from your signer app to continue."
+                    : "This bunker link is invalid or has expired. Create a new link in your signer and try again.",
                 locale: locale
             )
         case .Rejected:
             L10n.string(
-                context == .general
-                    ? "Your signer declined the connection request."
-                    : "Your signer declined the request. To try again, enter a bunker link from your signer app.",
+                context.needsLinkReentry
+                    ? "Your signer declined the request. To try again, enter a bunker link from your signer app."
+                    : "Your signer declined the connection request.",
                 locale: locale
             )
         case .Timeout:
             L10n.string(
-                "Your signer didn’t answer in time. Open your signer, check its connection, and try again.",
+                context.needsLinkReentry
+                    ? "Your signer didn’t answer in time. Check that it’s open and online, then enter a bunker link."
+                    : "Your signer didn’t answer in time. Open your signer, check its connection, and try again.",
                 locale: locale
             )
         case .Unavailable, .RelayPublish, .Disconnected, .Busy:
             L10n.string(
-                "Couldn’t reach your signer. Check that it’s online and try again.",
+                context.needsLinkReentry
+                    ? "Couldn’t reach your signer. Check that it’s online, then enter a bunker link."
+                    : "Couldn’t reach your signer. Check that it’s online and try again.",
                 locale: locale
             )
         case .Mismatch:
             L10n.string(
-                context == .general
-                    ? "Your signer returned a different account than expected. Check the active account in your signer."
-                    : "Your signer returned a different profile. Check which profile is active in your signer app.",
+                context.needsLinkReentry
+                    ? "Your signer returned a different profile. Check which profile is active in your signer app."
+                    : "Your signer returned a different account than expected. Check the active account in your signer.",
                 locale: locale
             )
         case .LoggedOut:
@@ -369,7 +379,7 @@ nonisolated enum RemoteSignerErrorCopy {
             L10n.string("Review and approve the requested permissions to connect.", locale: locale)
         case .AccountBound:
             switch context {
-            case .general:
+            case .general, .linkEntry:
                 L10n.string(
                     "This account is already connected to a remote signer. Replace or disconnect it first.",
                     locale: locale
@@ -384,18 +394,18 @@ nonisolated enum RemoteSignerErrorCopy {
             }
         case .ClientKeyInUse:
             L10n.string(
-                context == .general
-                    ? "This remote-signer key is already in use by another connection. Create a new bunker link and try again."
-                    : "This connection key is already in use. Create a new bunker link in your signer app.",
+                context.needsLinkReentry
+                    ? "This connection key is already in use. Create a new bunker link in your signer app."
+                    : "This remote-signer key is already in use by another connection. Create a new bunker link and try again.",
                 locale: locale
             )
         case .Cancelled:
             L10n.string("Connection cancelled.", locale: locale)
         case .ProxyConfig, .Unsupported, .Storage, .RequestNotFound:
             L10n.string(
-                context == .general
-                    ? "Something went wrong with your signer. Please try again."
-                    : "Couldn’t finish connecting. Enter a bunker link to try again.",
+                context.needsLinkReentry
+                    ? "To try again, copy a bunker link from your signer app."
+                    : "Something went wrong with your signer. Please try again.",
                 locale: locale
             )
         }

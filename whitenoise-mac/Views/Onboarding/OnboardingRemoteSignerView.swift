@@ -212,7 +212,10 @@ struct RemoteSignerFlowPane: View {
         case .failed:
             OnboardingMarkHero(
                 markWidth: OnboardingLayout.accountSetupMarkWidth,
-                title: L10n.string("Couldn’t Connect to Signer", locale: locale),
+                title: L10n.string(
+                    showsWelcomeHero ? "Sign-In Failed" : "Couldn’t Complete Reconnection",
+                    locale: locale
+                ),
                 titleFont: OnboardingLayout.paneHeadingFont,
                 subtitle: nil
             )
@@ -435,7 +438,7 @@ struct RemoteSignerPermissionsReviewSection: View {
             L10n.string(isPairing ? "All permissions" : "Show all permissions", locale: locale),
             isExpanded: $showsDetails
         ) {
-            VStack(alignment: .leading, spacing: isPairing ? 8 : 6) {
+            VStack(alignment: .leading, spacing: isPairing ? 4 : 6) {
                 Text(
                     String(
                         format: L10n.string("Permission set %lld", locale: locale),

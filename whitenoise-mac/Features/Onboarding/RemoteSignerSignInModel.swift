@@ -119,7 +119,7 @@ final class RemoteSignerSignInModel {
             configJSON = try Nip46SessionConfig(bunkerURI: uri).encodedJSON()
         } catch {
             guard !Task.isCancelled, attemptGeneration == generation else { return }
-            entryError = RemoteSignerErrorCopy.message(for: error, locale: AppLanguage.currentLocale)
+            entryError = RemoteSignerErrorCopy.message(for: error, context: .linkEntry)
             return
         }
 
@@ -146,7 +146,7 @@ final class RemoteSignerSignInModel {
             step = .reviewPermissions(permissions)
         } catch {
             guard !Task.isCancelled, attemptGeneration == generation else { return }
-            entryError = RemoteSignerErrorCopy.message(for: error, locale: AppLanguage.currentLocale)
+            entryError = RemoteSignerErrorCopy.message(for: error, context: .linkEntry)
         }
     }
 
