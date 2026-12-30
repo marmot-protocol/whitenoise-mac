@@ -346,18 +346,34 @@ import Testing
                     step, .retryableFailure, findings: findings,
                     actions: canRetry ? [.retry, .editDiscoveryRelays] : [.editDiscoveryRelays])
                 let plan = AccountSetupRelayPlan(snapshot: F.snapshot(steps: [state]), step: step)
-                let reason =
-                    canRetry ? "A relay is limiting requests. Try again in a moment." : "A relay is limiting requests."
-                #expect(plan.issueLists.details.groups.first?.reasons == [reason])
+                #expect(plan.issueLists.details.groups.first?.reasons == ["A relay is limiting requests."])
                 let change = canRetry ? AccountSetupGuide.issueKey(.recordChanged) : "The published settings changed."
                 #expect(plan.issueLists.details.groups.last?.reasons.first == change)
                 #expect(plan.issueLists.details.count == 2)
                 #expect(plan.issueLists.cause.count == 0)
                 #expect(plan.showsFailureNotice == canRetry)
-                #expect(plan.checkHintKey == (canRetry ? "Try again to continue." : nil))
+                #expect(plan.checkHintKey == (canRetry ? AccountSetupGuide.issueKey(.rateLimited) : nil))
                 #expect(plan.headingKey(isBusy: false, active: nil) == (canRetry ? nil : plan.statusTitleKey))
             }
         }
+    }
+
+    @Test func rateLimitTimingStaysWithTheAddressForASingleFaultOrSignerRecovery() {
+        let limited = OnboardingFindingFfi.preview(issue: .rateLimited, endpoint: "wss://limited.example")
+        let answered = OnboardingFindingFfi.preview(issue: .inspectionCompleted, endpoint: "wss://ok.example")
+        let check = F.step(.relays, .retryableFailure, findings: [answered, limited], actions: [.retry])
+        let single = AccountSetupRelayPlan(snapshot: F.snapshot(steps: [check]), step: .relays)
+        let advice = "A relay is limiting requests. Try again in a moment."
+        #expect(single.checkHintKey == nil)
+        #expect(single.issueLists.cause.groups.first?.endpoint == limited.endpoint)
+        #expect(single.issueLists.cause.groups.first?.reasons == [advice])
+
+        let declined = OnboardingFindingFfi.preview(issue: .signerRejected, endpoint: nil)
+        let waiting = F.step(
+            .relays, .waitingForSigner, findings: [limited, declined], actions: [.reconnectSigner, .retry])
+        let signer = AccountSetupRelayPlan(snapshot: F.snapshot(steps: [waiting]), step: .relays)
+        #expect(signer.checkHintKey == "Reconnect your signer or try again.")
+        #expect(signer.issueLists.details.groups.first?.reasons == [advice])
     }
 
     @Test func aDeclinedSignerRequestNamesOnlyAvailableRecoveryActions() {
@@ -437,13 +453,17 @@ import Testing
             let runtime = FakeMarmotRuntime(accounts: [])
             let model = await F.coordinator(F.snapshot(steps: [state]), runtime: runtime)
             let initial = AccountSetupRelayPlan(model: model, step: step)
-            #expect(initial.issueLists.details.groups.first?.reasons.first == AccountSetupGuide.issueKey(.rateLimited))
+            let timing = AccountSetupGuide.issueKey(.rateLimited)
+            let inlineReason = status == .retryableFailure ? "A relay is limiting requests." : timing
+            #expect(initial.issueLists.details.groups.first?.reasons.first == inlineReason)
+            #expect(initial.checkHintKey == (status == .retryableFailure ? timing : nil))
             #expect(initial.issueLists.details.publicationStatusKey == saved)
 
             runtime.onboardingState = nil
             await model.retry(step)
             let failed = AccountSetupRelayPlan(model: model, step: step)
             #expect(failed.error != nil && failed.error == model.error)
+            #expect(failed.checkHintKey == nil)
             let issues = failed.issueLists.details
             #expect(issues.publicationStatusKey == saved)
             #expect(issues.count == 4)

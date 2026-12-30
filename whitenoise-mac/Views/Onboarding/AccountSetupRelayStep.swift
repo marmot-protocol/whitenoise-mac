@@ -152,6 +152,13 @@ private struct AccountSetupRelayOverview: View {
     private func overview(_ plan: AccountSetupRelayPlan) -> some View {
         let context = defaultsContext ?? plan
         let issues = context.issueLists
+        // Keep a failed check below the defaults during a save and after refusal.
+        // Signer and search reasons still lead into their recovery instructions.
+        let belowDefaults = context.primaryAction == .useDefaults && context.signerReasonKey == nil
+        let showCause =
+            showSettledDetails && !context.isInterrupted && issues.cause.count > 0
+            && (context.error != nil || active == .useDefaults)
+        let cause = AccountSetupRelayIssues(issues: issues.cause, expanded: .constant(false))
         return AccountSetupStepLayout {
             AccountSetupStepTitle(step: step, headingKey: plan.headingKey(isBusy: model.isBusy, active: active))
         } content: {
@@ -160,19 +167,14 @@ private struct AccountSetupRelayOverview: View {
                 AccountSetupRelayIssues(issues: issues.details, expanded: $issuesExpanded)
                     .padding(.bottom, context.contextKeys.isEmpty ? 0 : OnboardingLayout.actionSpacing)
             }
-            // Keep the check’s cause visible when saving defaults hides its notice
-            // or when a session error takes the notice’s place.
-            if showSettledDetails, !context.isInterrupted, issues.cause.count > 0,
-                context.error != nil || active == .useDefaults
-            {
-                AccountSetupRelayIssues(issues: issues.cause, expanded: .constant(false))
-            }
+            if showCause, !belowDefaults { cause }
             guidance(context)
             if let list = plan.addressList(defaultRelays: defaultRelays, searchRelays: MarmotClient.seedRelays) {
                 AccountSetupRelayAddressList(
                     headerKey: list.headerKey, entries: list.entries, isProposal: plan.proposal != nil
                 )
             }
+            if showCause, belowDefaults { cause }
             if showSettledDetails, plan.primaryAction == .approve, plan.proposal?.inconclusive == true {
                 Text(L10n.string("The check was incomplete. Some relays may have newer settings.", locale: locale))
                     .font(.body)

@@ -254,15 +254,17 @@ struct AccountSetupRelayPlan: Equatable {
         return offersRetry ? "Try again to continue." : nil
     }
 
-    /// A single fault explains the failure directly. For a collapsed list or a check with
-    /// no findings, name the next action only if its button is present.
+    /// A single fault explains the failure directly. Signer recovery takes precedence.
+    private var needsCheckRetryHint: Bool {
+        !retryFailed && checkFailed && offersRetry && !hasSingleProblem && signerHintKey == nil
+    }
+
     var checkHintKey: String? {
-        guard !retryFailed else { return nil }
-        if let signerHintKey { return signerHintKey }
-        if checkFailed, !hasSingleProblem, offersRetry {
-            return "Try again to continue."
+        guard needsCheckRetryHint else { return signerHintKey }
+        if findings.contains(where: { $0.issue == .rateLimited }) {
+            return AccountSetupGuide.issueKey(.rateLimited)
         }
-        return nil
+        return "Try again to continue."
     }
 
     /// Leave a result with no details in the heading. The shared no-action notice owns recovery
@@ -388,8 +390,10 @@ struct AccountSetupRelayPlan: Equatable {
         var indices: [String?: Int] = [:]
         var groups: [Issues.Group] = []
         var publicationStatusKey: String?
+        // Give the timing advice once, outside the disclosure when the notice can show it.
+        let inlineRateLimitTiming = !retryFailed && offersRetry && !needsCheckRetryHint
         for finding in listedFindings {
-            guard let key = reasonKey(finding.issue) else { continue }
+            guard let key = reasonKey(finding.issue, inlineRateLimitTiming: inlineRateLimitTiming) else { continue }
             if finding.issue == .publicationFailed { publicationStatusKey = key }
             if explainFailure, cause.groups.isEmpty, Self.signerIssues.contains(finding.issue) {
                 cause = Issues(groups: [.init(endpoint: finding.endpoint, reasons: [key])])
@@ -409,9 +413,9 @@ struct AccountSetupRelayPlan: Equatable {
 
     /// A thrown retry leaves the last checkpoint in place. Keep its facts and addresses, but
     /// let the latest error replace the previous signer response and retry instructions.
-    private func reasonKey(_ issue: OnboardingIssueFfi) -> String? {
+    private func reasonKey(_ issue: OnboardingIssueFfi, inlineRateLimitTiming: Bool) -> String? {
         if retryFailed, Self.signerIssues.contains(issue) { return nil }
-        if issue == .rateLimited, retryFailed || !offersRetry { return "A relay is limiting requests." }
+        if issue == .rateLimited, !inlineRateLimitTiming { return "A relay is limiting requests." }
         // Retrying an interrupted publication finishes the update instead of checking for a new proposal.
         if issue == .recordChanged, retryFailed || isInterrupted || !offersRetry {
             return "The published settings changed."
