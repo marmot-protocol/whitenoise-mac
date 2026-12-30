@@ -290,7 +290,7 @@ struct AccountSetupRelayPlan: Equatable {
         if hasActionError, proposal == nil, primaryAction == .useDefaults { return keys }
         if canSearchDefaults {
             keys.append(
-                "Search Default Relays checks the relays below for your settings. Find My Relays checks an address you enter. Neither search publishes changes."
+                "Search Default Relays looks for your settings on White Noise’s default relays. Find My Relays checks an address you enter. Neither search publishes changes."
             )
         } else if canDiscover {
             keys.append("Find My Relays checks an address you enter for your settings without publishing changes.")

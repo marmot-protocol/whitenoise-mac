@@ -125651,67 +125651,67 @@
         }
       }
     },
-    "Search Default Relays checks the relays below for your settings. Find My Relays checks an address you enter. Neither search publishes changes.": {
+    "Search Default Relays looks for your settings on White Noise’s default relays. Find My Relays checks an address you enter. Neither search publishes changes.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "„Standard-Relays durchsuchen“ sucht auf den folgenden Relays nach deinen Einstellungen. „Meine Relays finden“ prüft eine von dir eingegebene Adresse. Keine der Suchen veröffentlicht Änderungen."
+            "value": "„Standard-Relays durchsuchen“ sucht auf den Standard-Relays von White Noise nach deinen Einstellungen. „Meine Relays finden“ prüft eine von dir eingegebene Adresse. Keine der Suchen veröffentlicht Änderungen."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "«Buscar en relays predeterminados» busca tus ajustes en los relays de abajo. «Buscar mis relays» comprueba una dirección que introduzcas. Ninguna búsqueda publica cambios."
+            "value": "«Buscar en relays predeterminados» busca tus ajustes en los relays predeterminados de White Noise. «Buscar mis relays» comprueba una dirección que introduzcas. Ninguna búsqueda publica cambios."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "”Hae oletusreleistä” etsii asetuksiasi alla olevista releistä. ”Etsi releeni” tarkistaa syöttämäsi osoitteen. Kumpikaan haku ei julkaise muutoksia."
+            "value": "”Hae oletusreleistä” etsii asetuksiasi White Noisen oletusreleistä. ”Etsi releeni” tarkistaa syöttämäsi osoitteen. Kumpikaan haku ei julkaise muutoksia."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "« Rechercher sur les relais par défaut » recherche vos réglages sur les relais ci-dessous. « Trouver mes relais » vérifie une adresse que vous saisissez. Aucune des deux recherches ne publie de modifications."
+            "value": "« Rechercher sur les relais par défaut » recherche vos réglages sur les relais par défaut de White Noise. « Trouver mes relais » vérifie une adresse que vous saisissez. Aucune des deux recherches ne publie de modifications."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "“Cerca sui relay predefiniti” cerca le impostazioni sui relay qui sotto. “Trova i miei relay” verifica un indirizzo che inserisci. Nessuna delle due ricerche pubblica modifiche."
+            "value": "“Cerca sui relay predefiniti” cerca le impostazioni sui relay predefiniti di White Noise. “Trova i miei relay” verifica un indirizzo che inserisci. Nessuna delle due ricerche pubblica modifiche."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "“Buscar nos relays padrão” procura suas configurações nos relays abaixo. “Encontrar meus relays” verifica um endereço que você digita. Nenhuma das buscas publica alterações."
+            "value": "“Buscar nos relays padrão” procura suas configurações nos relays padrão do White Noise. “Encontrar meus relays” verifica um endereço que você digita. Nenhuma das buscas publica alterações."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "«Поиск на релеях по умолчанию» ищет ваши настройки на релеях ниже. «Найти мои релеи» проверяет введённый вами адрес. Ни один из этих вариантов не публикует изменения."
+            "value": "«Поиск на релеях по умолчанию» ищет ваши настройки на стандартных релеях White Noise. «Найти мои релеи» проверяет введённый вами адрес. Ни один из этих вариантов не публикует изменения."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "“Varsayılan Rölelerde Ara” aşağıdaki rölelerde ayarlarını arar. “Rölelerimi Bul” girdiğin adresi kontrol eder. İki arama da değişiklik yayımlamaz."
+            "value": "“Varsayılan Rölelerde Ara” White Noise’un varsayılan rölelerinde ayarlarını arar. “Rölelerimi Bul” girdiğin adresi kontrol eder. İki arama da değişiklik yayımlamaz."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "“搜索默认中继”会在下方的中继中查找你的设置。“查找我的中继”会检查你输入的地址。两种搜索都不会发布更改。"
+            "value": "“搜索默认中继”会在 White Noise 的默认中继中查找你的设置。“查找我的中继”会检查你输入的地址。两种搜索都不会发布更改。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "「搜尋預設中繼」會在下方的中繼中尋找你的設定。「尋找我的中繼」會檢查你輸入的位址。兩種搜尋都不會發佈更改。"
+            "value": "「搜尋預設中繼」會在 White Noise 的預設中繼中尋找你的設定。「尋找我的中繼」會檢查你輸入的位址。兩種搜尋都不會發佈更改。"
           }
         }
       }
