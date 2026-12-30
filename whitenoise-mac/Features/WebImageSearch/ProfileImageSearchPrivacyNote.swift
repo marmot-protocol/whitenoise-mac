@@ -12,11 +12,10 @@ struct ProfileImageSearchPrivacyNote: View {
     private let intent = WNCalloutIntent.primary
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "hand.raised")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(intent.accent)
-                .frame(width: 22, height: 22)
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 3) {
@@ -33,11 +32,11 @@ struct ProfileImageSearchPrivacyNote: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, WNPillFieldMetrics.horizontalPadding)
         .padding(.vertical, 12)
         // Fill only, like every other note in the app: no outline (M-137).
         .background(
-            intent.background, in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
+            WNColor.fillSecondary, in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
         )
         .accessibilityElement(children: .combine)
     }

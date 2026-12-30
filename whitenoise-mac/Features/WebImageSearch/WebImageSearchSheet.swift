@@ -363,7 +363,7 @@ private struct WebImageSearchEmptyState: View {
             }
         case .failed(let message):
             ContentUnavailableView {
-                Label(L10n.string("Search failed"), systemImage: "exclamationmark.magnifyingglass")
+                Label(L10n.string("Search Failed"), systemImage: "exclamationmark.magnifyingglass")
             } description: {
                 Text(message)
             } actions: {
@@ -372,7 +372,7 @@ private struct WebImageSearchEmptyState: View {
             }
         case .loaded where hasAnsweredCurrentQuery:
             ContentUnavailableView(
-                L10n.string("No images"),
+                L10n.string("No Images"),
                 systemImage: "photo.on.rectangle.angled",
                 description: Text(L10n.string("Check the spelling or try a different search."))
             )
