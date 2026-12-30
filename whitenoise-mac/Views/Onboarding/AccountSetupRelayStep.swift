@@ -129,7 +129,7 @@ private struct AccountSetupRelayOverview: View {
                 .padding(.bottom, OnboardingLayout.cardBottomInset)
             }
         } else {
-            overview(AccountSetupRelayPlan(snapshot: model.settledSnapshot, step: step))
+            overview(AccountSetupRelayPlan(model: model, step: step))
         }
     }
 
@@ -183,13 +183,10 @@ private struct AccountSetupRelayOverview: View {
             } else if active == .approve || active == .useDefaults {
                 if let key = plan.publicationKey { Text(L10n.string(key, locale: locale)) }
             } else if !isWorking, !plan.isInterrupted || plan.offersNoAction {
-                let showDetails = !plan.showsFailureNotice || model.error != nil
-                let hint = showDetails ? plan.signerHintKey : nil
-                let findings = showDetails && plan.proposal == nil ? plan.listedFindings : []
-                let messages = plan.messageKeys(hasActionError: model.error != nil)
-                if hint != nil || !messages.isEmpty || !AccountSetupFindingLines.problems(in: findings).isEmpty {
+                let messages = plan.messageKeys
+                let findings = plan.guidanceFindings
+                if !messages.isEmpty || !AccountSetupFindingLines.problems(in: findings).isEmpty {
                     VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
-                        if let hint { Text(L10n.string(hint, locale: locale)) }
                         ForEach(messages, id: \.self) { Text(L10n.string($0, locale: locale)) }
                         AccountSetupFindingLines(findings: findings)
                     }
@@ -205,12 +202,12 @@ private struct AccountSetupRelayOverview: View {
     private func failure(_ plan: AccountSetupRelayPlan) -> some View {
         if plan.isInterrupted && plan.showsFailureNotice {
             AccountSetupCallout(titleKey: plan.statusTitleKey, symbol: "network", isError: true) {
-                ForEach(plan.messageKeys(hasActionError: model.error != nil), id: \.self) {
+                ForEach(plan.messageKeys, id: \.self) {
                     Text(L10n.string($0, locale: locale))
                 }
-                if let error = model.error { Text(error) }
+                if let error = plan.error { Text(error) }
             }
-        } else if let error = model.error {
+        } else if let error = plan.error {
             AccountSetupCallout(titleKey: "Couldn’t Finish Relay Setup", symbol: "network", isError: true) {
                 Text(error)
             }

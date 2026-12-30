@@ -132,6 +132,15 @@ struct AccountSetupRelayPlan: Equatable {
     let proposal: OnboardingRepairProposalFfi?
     let findings: [OnboardingFindingFfi]
     private let status: OnboardingStatusFfi?
+    private(set) var error: String?
+    private var retryFailed = false
+
+    init(model: OnboardingCoordinator, step: OnboardingStepFfi) {
+        self.init(snapshot: model.settledSnapshot, step: step)
+        let retryError = model.retryError(for: step)
+        error = retryError ?? model.error
+        retryFailed = retryError != nil
+    }
 
     init(snapshot: OnboardingSnapshotFfi?, step: OnboardingStepFfi) {
         self.step = step
@@ -229,7 +238,7 @@ struct AccountSetupRelayPlan: Equatable {
         findings.contains { AccountSetupGuide.issueKey($0.issue) != nil }
     }
 
-    var signerHintKey: String? {
+    private var signerHintKey: String? {
         guard status == .waitingForSigner, allows(.reconnectSigner), signerIssue == nil, !isInterrupted else {
             return nil
         }
@@ -264,14 +273,19 @@ struct AccountSetupRelayPlan: Equatable {
         return isInbox ? "Couldn’t Check Your Inbox Relays" : "Couldn’t Check Your Relays"
     }
 
+    private static let signerIssues: [OnboardingIssueFfi] = [.signerUnavailable, .signerRejected]
+
     private var signerIssue: OnboardingIssueFfi? {
-        findings.lazy.map(\.issue).first { $0 == .signerUnavailable || $0 == .signerRejected }
+        findings.lazy.map(\.issue).first { Self.signerIssues.contains($0) }
     }
 
     /// Only describe choices available on this step. A proposal replaces a list, while
     /// Use Default Relays adds to it. A search never publishes either one.
-    func messageKeys(hasActionError: Bool) -> [String] {
+    var messageKeys: [String] {
         if isInterrupted {
+            // The title and proposal still identify the unfinished update. The latest
+            // error replaces the checkpoint's signer reason and recovery instructions.
+            guard !retryFailed else { return [] }
             var keys: [String] = []
             if let signerIssue, let reason = AccountSetupGuide.issueKey(signerIssue) { keys.append(reason) }
             if primaryAction == .reconnectSigner {
@@ -282,12 +296,13 @@ struct AccountSetupRelayPlan: Equatable {
             return keys
         }
         var keys: [String] = []
+        if !retryFailed, !showsFailureNotice || error != nil, let signerHintKey { keys.append(signerHintKey) }
         if isInbox, proposal != nil || primaryAction == .useDefaults {
             keys.append("Inbox relays receive invitations to new chats and groups.")
         }
         if let publicationKey { keys.append(publicationKey) }
         // Make room for the error on the defaults screen. Keep what using the list publishes.
-        if hasActionError, proposal == nil, primaryAction == .useDefaults { return keys }
+        if error != nil, proposal == nil, primaryAction == .useDefaults { return keys }
         if canSearchDefaults {
             keys.append(
                 "Search Default Relays looks for your settings on White Noise’s default relays. Find My Relays checks an address you enter. Neither search publishes changes."
@@ -296,6 +311,14 @@ struct AccountSetupRelayPlan: Equatable {
             keys.append("Find My Relays checks an address you enter for your settings without publishing changes.")
         }
         return keys
+    }
+
+    /// A thrown command keeps the last checkpoint. Its relay faults still identify affected
+    /// addresses, but an earlier signer response no longer describes the failed attempt.
+    var guidanceFindings: [OnboardingFindingFfi] {
+        guard proposal == nil else { return [] }
+        if retryFailed { return listedFindings.filter { !Self.signerIssues.contains($0.issue) } }
+        return showsFailureNotice && error == nil ? [] : listedFindings
     }
 
     /// The defaults heading already explains a missing list. Keep any other findings.
