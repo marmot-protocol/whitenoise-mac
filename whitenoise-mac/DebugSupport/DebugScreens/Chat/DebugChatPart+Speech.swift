@@ -47,20 +47,18 @@
             return DebugScreen(
                 title, note,
                 chat.preparing { app in
-                    app.prepareConversation = { scope, id in
-                        _ = scope.conversationModel(
-                            groupIdHex: id, makeReadAloudSpeaker: { QuietChatSpeaker() },
-                            readAloudVoices: { voices })
-                    }
+                    app.readAloudVoices = voices
                 }.then { app in
                     guard await app.lastMessage() != nil,
                         let item = app.workspace.transcript.messages.last(where: { $0.body.contains("The bridge is") }),
-                        let reader = app.chatModel?.readAloud
+                        let chat = app.chatModel
                     else { return }
+                    let reader = chat.readAloud
                     reader.start(
                         ReadAloudRequest(
-                            messageId: item.id, text: text,
-                            sourceDigest: MessageTranslationSource.digest(of: item.body), language: "en"))
+                            groupIdHex: chat.groupIdHex, messageId: item.id, text: text,
+                            sourceDigest: MessageTranslationSource.digest(of: item.body), language: "en",
+                            senderAccountIdHex: item.senderAccountIdHex))
                     if state == .selecting { app.workspace.beginMessageSelection(item) }
                     if state == .paused || state == .recording { reader.pause() }
                     if state == .recording {
@@ -151,13 +149,5 @@
                     }
             ).shows { $0.chatModel?.audioTranscriptions.phases.values.contains(phase) == true }
         }
-    }
-
-    private final class QuietChatSpeaker: ReadAloudSpeaking {
-        var onUtteranceFinished: ((Int) -> Void)?
-        func speak(_ text: String, voiceIdentifier: String?, token: Int) {}
-        func pause() {}
-        func resume() {}
-        func stop() {}
     }
 #endif

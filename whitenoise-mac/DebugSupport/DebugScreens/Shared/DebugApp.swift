@@ -44,6 +44,7 @@
 
         // What the app gets from the Mac, or from its build.
         var dictationEngine: DictationEngine?
+        var readAloudVoices = [ReadAloudVoice(identifier: "river", language: "en-GB")]
         var translationSettingsStore: (any MessageTranslationSettingsStoring)?
         var translationCatalog: MessageTranslationLanguageCatalog?
         var gifKey: String? = "debug-screens"
@@ -229,9 +230,9 @@
                 for sheet in window.sheets { window.endSheet(sheet) }
             }
             workspace.cancelVoiceRecording()
+            session.accountScope?.readAloud.appDidLock()
             guard let conversation = session.accountScope?.selectedConversationModel else { return }
             conversation.dictation.cancel(restoringDraft: true)
-            conversation.readAloud.end()
             conversation.voicePlayback.stop()
             conversation.playbackFocus.yieldAll()
         }
@@ -322,7 +323,19 @@
                 isRecordingVoiceMessage: { [weak workspace] in
                     guard let workspace else { return false }
                     return workspace.isRecordingVoiceMessage || workspace.isPreparingVoiceRecording
-                }
+                },
+                isConversationVisible: { [weak workspace, weak appLock] groupIdHex in
+                    guard let workspace, workspace.activeAccountId == activatingAccountID, appLock?.isLocked != true
+                    else { return false }
+                    return workspace.selectedChat?.id == groupIdHex && workspace.selectedConversationIsVisible()
+                },
+                isMessageHidden: { [weak workspace] groupIdHex, messageId in
+                    guard let workspace, let accountID = activatingAccountID else { return false }
+                    return workspace.hiddenMessageIds(accountId: accountID, groupIdHex: groupIdHex).contains(messageId)
+                },
+                readAloudSystem: ReadAloudSystem(
+                    makeSpeaker: { QuietChatSpeaker() }, voices: { [readAloudVoices] in readAloudVoices },
+                    makeMediaControls: { nil })
             )
             guard let scope = session.accountScope else { return }
             let account = scope.account
@@ -533,6 +546,7 @@
             .environment(app.workspace)
             .environment(app.session)
             .modifier(DebugAppUpdates(app: app))
+            .modifier(DebugReadingUpdates(app: app))
         }
     }
 
@@ -540,6 +554,26 @@
     struct DebugEmptyWindow: View {
         var body: some View {
             Color.clear.frame(minWidth: 940, maxWidth: .infinity, minHeight: 620, maxHeight: .infinity)
+        }
+    }
+
+    /// Mirror the app scene when the message being read disappears from this Mac.
+    private struct DebugReadingUpdates: ViewModifier {
+        let app: DebugApp
+
+        func body(content: Content) -> some View {
+            let scope = app.session.accountScope
+            let hidden = scope.flatMap { scope in
+                scope.readAloud.passage.map {
+                    app.workspace.hiddenMessageIds(accountId: scope.account.id, groupIdHex: $0.groupIdHex)
+                }
+            }
+            content
+                .onChange(of: app.workspace.deletingChatId) { _, deleting in
+                    if let deleting { scope?.readAloud.conversationIsUnavailable(groupIdHex: deleting) }
+                }
+                .onChange(of: scope?.blockedUsers.knownBlockedAccountIDs) { scope?.readAloud.recheckSources() }
+                .onChange(of: hidden) { scope?.readAloud.recheckSources() }
         }
     }
 
@@ -596,6 +630,14 @@
                     )
                 }
         }
+    }
+
+    private final class QuietChatSpeaker: ReadAloudSpeaking {
+        var onUtteranceFinished: ((Int) -> Void)?
+        func speak(_ text: String, voiceIdentifier: String?, token: Int) {}
+        func pause() {}
+        func resume() {}
+        func stop() {}
     }
 
     #Preview("Between two states") {

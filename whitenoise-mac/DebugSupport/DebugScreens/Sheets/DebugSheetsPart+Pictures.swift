@@ -128,7 +128,9 @@
                 case .selected: return model.selection != nil
                 case .empty: return model.phase == .loaded && model.results.isEmpty
                 case .searching: return model.isSearching
-                case .failed: return app.showsText("Search failed")
+                case .failed:
+                    guard case .failed = model.phase else { return false }
+                    return app.canPress("Try Again")
                 case .paging: return model.isLoadingMorePages
                 case .moreError: return model.pagingError != nil
                 case .hostError: return app.showsText(UserFacingError.message(for: MarmotKitError.TransportClosed))

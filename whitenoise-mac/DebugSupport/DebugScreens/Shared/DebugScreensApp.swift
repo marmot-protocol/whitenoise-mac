@@ -131,7 +131,8 @@
             }
             MessengerCommands(
                 locale: locale, endingGroupIDs: controller.app?.session.accountScope?.endingGroupIds ?? [],
-                isLocked: controller.app?.appLock.isLocked == true)
+                isLocked: controller.app?.appLock.isLocked == true,
+                readAloud: controller.app?.session.accountScope?.readAloud)
             CommandGroup(after: .singleWindowList) {
                 WindowVisibilityToggle(windowID: DebugPickerView.id)
                 Button {
