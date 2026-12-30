@@ -192,6 +192,36 @@ import Testing
         #expect(model.isBusy == false)
     }
 
+    @Test func aRepeatedCheckpointKeepsTheProfileRetryFailureUntilTheCheckpointChanges() async throws {
+        let waiting = F.step(
+            .profile, .waitingForSigner, findings: [.preview(issue: .signerUnavailable, endpoint: nil)],
+            actions: [.reconnectSigner, .retry])
+        let checkpoint = F.snapshot(steps: [waiting])
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.onboardingState = checkpoint
+        let model = OnboardingCoordinator(accountRef: "account", runtime: runtime)
+        model.start()
+        defer { model.stop() }
+        try #require(await waitFor { model.isObserving })
+        let subscription = try #require(runtime.onboardingSubscription)
+        model.review(.profile)
+
+        // Refuse the retry without replacing the checkpoint that reported the signer unavailable.
+        runtime.onboardingState = nil
+        await model.retry(.profile)
+        let failure = try #require(model.error)
+        subscription.deliver(checkpoint)
+        try #require(await waitFor { model.error == nil })
+        let repeated = AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: nil)
+        #expect(repeated.actionError == failure)
+        #expect(repeated.introKeys(hasEdits: false, locale: .current).isEmpty)
+
+        let editable = F.step(.profile, .needsInput, actions: [.editProfile])
+        subscription.deliver(F.snapshot(steps: [editable], revision: 2))
+        try #require(await waitFor { model.snapshot?.revision == 2 })
+        #expect(AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: nil).actionError == nil)
+    }
+
     /// A pending check whose run throws, instead of returning a failed step, is not run again
     /// automatically: that would retry it at once, with no backoff, for as long as it throws.
     @Test func aPendingCheckThatThrowsIsNotRetriedInALoop() async {

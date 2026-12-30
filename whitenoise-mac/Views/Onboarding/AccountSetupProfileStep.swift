@@ -251,7 +251,7 @@ struct AccountSetupProfileStep: View {
     /// The coordinator keeps the previous failure until a replacement snapshot arrives.
     /// The last command may have been a skip or even a cancellation on the checklist.
     /// Keep the settled result separate from the command error in that case.
-    private struct ProfilePresentation {
+    struct ProfilePresentation {
         let settledSnapshot: OnboardingSnapshotFfi?
         let plan: AccountSetupProfilePlan
         let active: String?
@@ -263,7 +263,7 @@ struct AccountSetupProfileStep: View {
             plan = AccountSetupProfilePlan(snapshot: settledSnapshot)
             self.active = active
             isWorking = coordinator.isBusy || active != nil
-            actionError = isWorking ? nil : coordinator.error
+            actionError = isWorking ? nil : (coordinator.retryError(for: .profile) ?? coordinator.error)
         }
 
         var error: String? { plan.canEdit || plan.offersNoAction ? actionError : nil }
