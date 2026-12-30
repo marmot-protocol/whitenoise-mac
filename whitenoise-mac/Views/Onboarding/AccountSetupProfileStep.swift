@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// mode, laid out as the Sign Up pane is. While MarmotKit lets the profile be edited it *is* that
 /// pane — the photo over its pill where the mark would be, the privacy card, Name and
 /// About, and the button that publishes them — under the step's progress and heading, with Not
-/// Now under Save when the step is optional. Otherwise it explains why the
+/// Now above Save when the step is optional. Otherwise it explains why the
 /// profile could not be loaded and offers a retry.
 ///
 /// The photo is picked from a file and cropped in the same editor Settings → Profile uses, then
@@ -116,6 +116,27 @@ struct AccountSetupProfileStep: View {
                 model.beginReconnectSigner(for: .profile)
             }
         }
+        if plan.canSkip {
+            // Asking to discard edits is not yet a skip. Keep the form still until consent.
+            let isSkipping = active == Self.skippingKey
+            OnboardingActionButton(
+                title: L10n.string(isSkipping ? Self.skippingKey : "Not Now", locale: locale),
+                tier: .secondary, isLoading: isSkipping
+            ) {
+                guard isEnabled else { return }
+                if hasUnsavedEdits {
+                    pendingConfirmation = .skip
+                } else {
+                    skipProfile()
+                }
+            }
+            .disabled(!isEnabled)
+        }
+        if plan.canCancelRepair {
+            profileButton("Discard Changes", working: "Discarding Changes…", tier: .secondary) {
+                await model.cancelRepair()
+            }
+        }
         switch plan.primaryAction {
         case .save:
             profileButton(
@@ -137,27 +158,6 @@ struct AccountSetupProfileStep: View {
             }
         case nil:
             EmptyView()
-        }
-        if plan.canSkip {
-            // Asking to discard edits is not yet a skip. Keep the form still until consent.
-            let isSkipping = active == Self.skippingKey
-            OnboardingActionButton(
-                title: L10n.string(isSkipping ? Self.skippingKey : "Not Now", locale: locale),
-                tier: .secondary, isLoading: isSkipping
-            ) {
-                guard isEnabled else { return }
-                if hasUnsavedEdits {
-                    pendingConfirmation = .skip
-                } else {
-                    skipProfile()
-                }
-            }
-            .disabled(!isEnabled)
-        }
-        if plan.canCancelRepair {
-            profileButton("Discard Changes", working: "Discarding Changes…", tier: .secondary) {
-                await model.cancelRepair()
-            }
         }
     }
 
@@ -240,9 +240,12 @@ struct AccountSetupProfileStep: View {
             model: model,
             active: Binding(get: { active }, set: { active = $0 == nil ? nil : working }),
             isEnabled: isEnabled,
-            isDefault: isDefault,
-            action: action
-        )
+            isDefault: isDefault
+        ) {
+            // A failed photo pick must not mask the result of the new submission.
+            photoError = nil
+            await action()
+        }
     }
 
     /// The coordinator keeps the previous failure until a replacement snapshot arrives.
@@ -316,6 +319,7 @@ struct AccountSetupProfileStep: View {
     /// Skip directly on an untouched form, or after the user agrees to discard edits.
     private func skipProfile() {
         guard isEnabled, plan.canSkip else { return }
+        photoError = nil
         active = Self.skippingKey
         Task {
             await model.skip(.profile)
