@@ -109,8 +109,10 @@ final class RemoteSignerSignInModel {
         let generation = attemptGeneration
         clipboardScrubber.trackSubmittedLinkIfMatchingClipboard(uri)
 
+        // Sign In can start preparation before the link editor appears. A late error belongs
+        // only to the submitted link, never to a replacement typed while we were checking it.
         guard let runtime = await runtimeProvider() else {
-            guard !Task.isCancelled, attemptGeneration == generation else { return }
+            guard !Task.isCancelled, attemptGeneration == generation, draft.validURI == uri else { return }
             entryError = L10n.string("Couldn’t start White Noise right now. Try again.")
             return
         }
@@ -120,7 +122,7 @@ final class RemoteSignerSignInModel {
         do {
             configJSON = try Nip46SessionConfig(bunkerURI: uri).encodedJSON()
         } catch {
-            guard !Task.isCancelled, attemptGeneration == generation else { return }
+            guard !Task.isCancelled, attemptGeneration == generation, draft.validURI == uri else { return }
             entryError = RemoteSignerErrorCopy.message(for: error, context: .linkEntry)
             return
         }
@@ -148,7 +150,7 @@ final class RemoteSignerSignInModel {
             reviewedSignerPublicKey = URLComponents(string: uri)?.host
             step = .reviewPermissions(permissions)
         } catch {
-            guard !Task.isCancelled, attemptGeneration == generation else { return }
+            guard !Task.isCancelled, attemptGeneration == generation, draft.validURI == uri else { return }
             entryError = RemoteSignerErrorCopy.message(for: error, context: .linkEntry)
         }
     }

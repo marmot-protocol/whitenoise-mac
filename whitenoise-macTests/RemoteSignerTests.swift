@@ -66,6 +66,25 @@ import Testing
         #expect(model.draft.isSubmittable)
     }
 
+    @Test func lateLinkRejectionDoesNotMarkAReplacementAsRefused() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.nip46SessionFactory = { _ in throw Nip46ErrorFfi.Invalid }
+        let scrubber = RemoteSignerClipboardScrubber(pasteboard: FakePasteboard(string: nil))
+        let model = RemoteSignerSignInModel(clipboardScrubber: scrubber)
+        let replacement = Self.validBunkerURI + "-replacement"
+
+        await model.beginFromPastedLink(Self.validBunkerURI) {
+            model.bunkerLink = replacement
+            return runtime
+        }
+        #expect(model.bunkerLink == replacement)
+        #expect(model.entryError == nil)
+
+        // Sign In waits for an error or permission review when the submitted link is unchanged.
+        await model.beginFromPastedLink(replacement) { runtime }
+        #expect(model.entryError != nil)
+    }
+
     @Test func permissionReviewShowsOnlyTheSubmittedSignerPublicKey() async {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.nextNip46Session = FakeNip46SessionHandle()

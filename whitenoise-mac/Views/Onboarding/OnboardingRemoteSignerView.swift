@@ -271,7 +271,10 @@ struct RemoteSignerFlowPane: View {
                         .font(OnboardingLayout.paneHeadingFont)
                         .accessibilityAddTraits(.isHeader)
                     }
-                    if !model.hasAcknowledgedAuth {
+                    if let challenge = model.authChallenge {
+                        Text(verbatim: challenge.displayHost)
+                            .foregroundStyle(.secondary)
+                    } else if !model.hasAcknowledgedAuth {
                         Text(L10n.string("Approve the connection request in your signer app.", locale: locale))
                             .foregroundStyle(.secondary)
                     }
@@ -339,6 +342,8 @@ struct RemoteSignerFlowPane: View {
                 title: L10n.string("Cancel", locale: locale),
                 tier: .secondary
             ) {
+                // After acknowledgement, Cancel can move under the previous I’ve Finished button.
+                if model.hasAcknowledgedAuth && isRepeatedClick { return }
                 model.cancelInFlightConnection()
             }
             .keyboardShortcut(.cancelAction)
@@ -368,17 +373,17 @@ struct RemoteSignerFlowPane: View {
         }
     }
 
+    private var isRepeatedClick: Bool {
+        guard let event = NSApp.currentEvent,
+            event.type == .leftMouseDown || event.type == .leftMouseUp
+        else { return false }
+        return event.clickCount > 1
+    }
+
     private func approveReviewedPermissions() {
         // Continue and Approve can occupy the same spot. Approval needs a fresh click or key press.
-        if let event = NSApp.currentEvent {
-            switch event.type {
-            case .leftMouseDown, .leftMouseUp:
-                guard event.clickCount <= 1 else { return }
-            case .keyDown:
-                guard !event.isARepeat else { return }
-            default: break
-            }
-        }
+        guard !isRepeatedClick else { return }
+        if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return }
         onApproveAndConnect()
     }
 
@@ -499,12 +504,15 @@ struct RemoteSignerPermissionsReviewSection: View {
 private struct SignerApprovalPrompt: View {
     @Environment(\.locale) private var locale
     let challenge: RemoteSignerAuthChallenge
+    var showsHeading = true
 
     var body: some View {
         VStack(spacing: OnboardingLayout.heroTitleToSubtitleSpacing) {
-            Text(L10n.string("Signer Approval Required", locale: locale))
-                .font(OnboardingLayout.paneHeadingFont)
-                .accessibilityAddTraits(.isHeader)
+            if showsHeading {
+                Text(L10n.string("Signer Approval Required", locale: locale))
+                    .font(OnboardingLayout.paneHeadingFont)
+                    .accessibilityAddTraits(.isHeader)
+            }
             Text(
                 String(
                     format: L10n.string(
@@ -522,7 +530,7 @@ private struct SignerApprovalPrompt: View {
     }
 }
 
-/// Pairing keeps its connection-level Cancel action above these two browser actions.
+/// Each host supplies its own Cancel action above these two browser actions.
 private struct SignerApprovalButtons: View {
     @Environment(\.locale) private var locale
     @Environment(\.openURL) private var openURL
@@ -557,7 +565,9 @@ struct RemoteSignerAuthChallengeCard: View {
     var isInlineInSettings = false
 
     var body: some View {
-        if hasAcknowledged && !isInlineInSettings {
+        if isInlineInSettings {
+            inlineApproval()
+        } else if hasAcknowledged {
             VStack(spacing: OnboardingLayout.actionSpacing) {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -570,9 +580,18 @@ struct RemoteSignerAuthChallengeCard: View {
             .fixedSize(horizontal: false, vertical: true)
             .multilineTextAlignment(.center)
         } else {
-            // Setup embeds the prompt alongside its busy form and actions, just as Settings
-            // embeds it in a section. Only the pairing pane owns a full action column.
-            inlineApproval()
+            // Setup can share the column with an unfinished form. Keep the full labels at regular size.
+            VStack(spacing: OnboardingLayout.actionSpacing) {
+                SignerApprovalPrompt(challenge: challenge, showsHeading: false)
+                    .font(.subheadline)
+                if let onCancel {
+                    OnboardingActionButton(
+                        title: L10n.string("Cancel", locale: locale), tier: .secondary, action: onCancel
+                    )
+                }
+                SignerApprovalButtons(challenge: challenge, onAcknowledge: onAcknowledge)
+            }
+            .controlSize(.regular)
         }
     }
 
