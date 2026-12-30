@@ -113,6 +113,8 @@ struct WNCallout: View {
     /// The notice's dismissal. In the sidebar it is the × in the top trailing corner; elsewhere it
     /// is drawn as the callout's action button (when there is no other action).
     var dismiss: WNCalloutAction?
+    /// A standard neutral notice can match the fill of the fields around it.
+    var neutralFill: Color = WNCalloutIntent.primary.background
 
     @Environment(\.wnCalloutPlacement) private var placement
 
@@ -132,6 +134,7 @@ struct WNCallout: View {
                 title: title,
                 message: message,
                 intent: intent,
+                fill: intent == .primary ? neutralFill : intent.background,
                 systemImage: systemImage ?? intent.systemImage,
                 action: action ?? dismiss
             )
@@ -144,6 +147,7 @@ private struct WNStandardCallout: View {
     let title: String?
     let message: String
     let intent: WNCalloutIntent
+    let fill: Color
     let systemImage: String
     let action: WNCalloutAction?
 
@@ -188,7 +192,7 @@ private struct WNStandardCallout: View {
         // Fill only, with the chat rows' selection corners, so the callout reads as one of the
         // column's own surfaces rather than a bordered card.
         .background(
-            intent.background,
+            fill,
             in: .rect(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
         )
     }

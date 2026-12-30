@@ -94,7 +94,7 @@ struct OnboardingChatLinkNotice: View {
     let dismiss: WNCalloutAction
 
     var body: some View {
-        WNCallout(message: message, systemImage: "link", dismiss: dismiss)
+        WNCallout(message: message, systemImage: "link", dismiss: dismiss, neutralFill: WNColor.fillSecondary)
             .clipShape(.rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous))
             .frame(width: OnboardingLayout.contentWidth)
             .fixedSize(horizontal: false, vertical: true)
