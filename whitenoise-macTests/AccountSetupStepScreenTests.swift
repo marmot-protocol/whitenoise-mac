@@ -175,10 +175,62 @@ import Testing
 
         let emptyHeight = height(showsContent: false)
         let populatedHeight = height(showsContent: true)
-        let expectedEmptyHeight: CGFloat = 20 + 24 + 40
-        let expectedPopulatedHeight: CGFloat = 20 + 24 + 16 + 12 + 16 + 24 + 40
+        let insets: CGFloat = 8 + 40
+        let expectedEmptyHeight: CGFloat = insets + 20 + 24 + 40
+        let expectedPopulatedHeight: CGFloat = insets + 20 + 24 + 16 + 12 + 16 + 24 + 40
         #expect(emptyHeight == expectedEmptyHeight)
         #expect(populatedHeight == expectedPopulatedHeight)
+    }
+
+    @Test func anEmptyChecklistStackLeavesOnlyOneGapBeforeTheAction() throws {
+        let pane = OnboardingScaffold {
+            Color.clear.frame(height: 340)
+        } content: {
+            // The checklist keeps its container even when there are no rows or notices.
+            VStack { EmptyView() }
+        } actions: {
+            Color.clear.frame(height: 40)
+        }
+        let geometry = try #require(F.scrollGeometry(pane, size: CGSize(width: 480, height: 400)))
+        let expectedHeight: CGFloat = 8 + 340 + 24 + 40 + 40
+        #expect(abs(geometry.documentHeight - expectedHeight) <= 1)
+    }
+
+    /// A short status message sits halfway between the header and the action group. Without
+    /// actions the message gets the whole viewport, including the space reserved for buttons.
+    @Test(arguments: [(true, 60), (false, 60), (false, 336)])
+    func shortStepCentresItsMessageAboveTheActions(_ hasActions: Bool, _ messageHeight: Int) throws {
+        var message: CGRect?
+        var footer: CGRect?
+        let step = AccountSetupStepLayout {
+            Color.clear.frame(height: CGFloat(messageHeight))
+                .onGeometryChange(for: CGRect.self) {
+                    $0.frame(in: .scrollView)
+                } action: {
+                    message = $0
+                }
+        } content: {
+            EmptyView()
+        } actions: {
+            if hasActions {
+                Color.clear.frame(height: 40)
+                    .onGeometryChange(for: CGRect.self) {
+                        $0.frame(in: .scrollView)
+                    } action: {
+                        footer = $0
+                    }
+            }
+        }
+
+        let geometry = try #require(F.scrollGeometry(step, size: CGSize(width: 480, height: 400)))
+        let body = try #require(message)
+        if hasActions {
+            let button = try #require(footer)
+            #expect(abs(geometry.viewportHeight - button.maxY - 40) <= 1)
+            #expect(abs(body.midY - button.minY / 2) <= 1)
+        } else {
+            #expect(abs(body.midY - geometry.viewportHeight / 2) <= 1)
+        }
     }
 
     /// A relay screen can stack four of the biggest buttons under its content. In every language
@@ -300,8 +352,7 @@ import Testing
         )
         .environment(\.locale, locale)
         .environment(WorkspaceState.preview())
-        let columnHeight = try #require(ImageRenderer(content: column).nsImage?.size.height)
-        return columnHeight + OnboardingLayout.cardHeaderToHeroSpacing + OnboardingLayout.cardBottomInset
+        return try #require(ImageRenderer(content: column).nsImage?.size.height)
     }
 
     /// The progress over the heading counts the step being reviewed among the checklist's steps.
