@@ -101679,6 +101679,72 @@
         }
       }
     },
+    "Only the latest recovery record will be kept. Recovery won’t undo earlier relay publications or approve new ones.": {
+      "comment": "Explains record retention and the limits of consent before recovery.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur der letzte Wiederherstellungseintrag bleibt erhalten. Die Wiederherstellung macht frühere Veröffentlichungen auf Relays nicht rückgängig und genehmigt keine neuen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo se conservará el último registro de recuperación. La recuperación no deshará las publicaciones anteriores en los relays ni autorizará otras nuevas."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vain viimeisin palautustieto säilytetään. Palautus ei kumoa aiempia julkaisuja releissä eikä hyväksy uusia."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seul le dernier enregistrement de récupération sera conservé. La récupération n’annulera pas les publications précédentes sur les relais et n’en autorisera pas de nouvelles."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verrà conservato solo il registro dell’ultimo recupero. Il recupero non annullerà le pubblicazioni precedenti sui relay né ne autorizzerà di nuove."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só será mantido o registo da última recuperação. A recuperação não anula publicações anteriores nos relays nem autoriza novas publicações."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранится только запись о последнем восстановлении. Восстановление не отменит прежние публикации на релеях и не даст разрешения на новые."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca son kurtarma kaydı saklanacak. Kurtarma işlemi rölelerdeki önceki yayınları geri almaz ve yeni yayınlara onay vermez."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅保留最近一次恢复记录。恢复操作不会撤销之前在中继上的发布，也不会批准新的发布。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只會保留最近一次的恢復紀錄。恢復操作不會撤銷先前在中繼上的發佈，也不會核准新的發佈。"
+          }
+        }
+      }
+    },
     "Only the owner can change chat permissions.": {
       "comment": "Informational note on per-chat prompt/approve overrides when the viewer is not the agent owner.",
       "extractionState": "manual",
@@ -114363,6 +114429,138 @@
         }
       }
     },
+    "Recover and Sign Out": {
+      "comment": "Confirms replacing the saved setup and signing out.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiederherstellen und abmelden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperar y cerrar sesión"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palauta ja kirjaudu ulos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Récupérer et se déconnecter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recupera ed esci"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperar e sair"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановить и выйти"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurtar ve oturumu kapat"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复并退出登录"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢復並登出"
+          }
+        }
+      }
+    },
+    "Recover and Sign Out?": {
+      "comment": "Title of the confirmation before replacing saved setup and signing out.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiederherstellen und abmelden?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Recuperar y cerrar sesión?"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palautetaanko asetukset ja kirjaudutaanko ulos?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Récupérer et se déconnecter ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperare la configurazione e uscire?"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperar e sair?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановить настройки и выйти?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurulum kurtarılsın ve oturum kapatılsın mı?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复并退出登录？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢復並登出？"
+          }
+        }
+      }
+    },
     "Recover Sign-In Setup": {
       "extractionState": "manual",
       "localizations": {
@@ -114434,6 +114632,72 @@
         }
       }
     },
+    "Recover Sign-In Setup…": {
+      "comment": "Opens a confirmation for replacing saved sign-in setup.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anmeldung wiederherstellen…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperar inicio de sesión…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palauta kirjautumisen käyttöönotto…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Récupérer la configuration de connexion…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recupera configurazione di accesso…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperar configuração de início de sessão…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановить настройку входа…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giriş kurulumunu kurtar…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复登录设置…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢復登入設定…"
+          }
+        }
+      }
+    },
     "Recover Sign-In Setup?": {
       "extractionState": "manual",
       "localizations": {
@@ -114501,6 +114765,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "恢復登入設定？"
+          }
+        }
+      }
+    },
+    "Recovering…": {
+      "comment": "Progress while replacing unreadable sign-in setup.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiederherstellung läuft…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperando…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palautetaan…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Récupération en cours…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recupero in corso…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A recuperar…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановление…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurtarılıyor…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在恢复…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在恢復…"
           }
         }
       }
@@ -168037,6 +168367,138 @@
           "stringUnit": {
             "state": "translated",
             "value": "White Noise 加密私密金鑰"
+          }
+        }
+      }
+    },
+    "White Noise can’t read this profile’s saved setup. Recovery signs you out and replaces it. You’ll need to reconnect your signer.": {
+      "comment": "Explains the consequences of recovery and what the profile needs to sign in again.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise kann die gespeicherten Einstellungen dieses Profils nicht lesen. Die Wiederherstellung meldet dich ab und ersetzt die Einstellungen. Du musst deinen Signer erneut verbinden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise no puede leer la configuración guardada de este perfil. La recuperación cerrará tu sesión y sustituirá la configuración. Tendrás que volver a conectar tu firmante."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise ei voi lukea tämän profiilin tallennettuja asetuksia. Palautus kirjaa sinut ulos ja korvaa asetukset. Sinun on yhdistettävä allekirjoittaja uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise ne peut pas lire la configuration enregistrée de ce profil. La récupération vous déconnectera et remplacera la configuration. Vous devrez reconnecter votre signataire."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise non riesce a leggere la configurazione salvata per questo profilo. Il recupero ti disconnetterà e sostituirà la configurazione. Dovrai riconnettere il firmatario."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O White Noise não consegue ler a configuração guardada deste perfil. A recuperação termina a sessão e substitui a configuração. Vai precisar de voltar a ligar o assinador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise не может прочитать сохранённые настройки этого профиля. При восстановлении сеанс завершится, а настройки будут заменены. Вам потребуется заново подключить подписанта."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise bu profilin kayıtlı kurulum bilgilerini okuyamıyor. Kurtarma işlemi oturumunu kapatır ve bu bilgileri değiştirir. İmzalayıcını yeniden bağlaman gerekecek."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 无法读取此个人资料已保存的设置。恢复操作会退出登录并替换这些设置。你需要重新连接签名器。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 無法讀取此個人檔案已儲存的設定。恢復操作會登出並取代這些設定。你需要重新連線簽章器。"
+          }
+        }
+      }
+    },
+    "White Noise can’t read this profile’s saved setup. Recovery signs you out and replaces it. You’ll need your private key to sign in again.": {
+      "comment": "Explains the consequences of recovery and what the profile needs to sign in again.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise kann die gespeicherten Einstellungen dieses Profils nicht lesen. Die Wiederherstellung meldet dich ab und ersetzt die Einstellungen. Für die erneute Anmeldung brauchst du deinen privaten Schlüssel."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise no puede leer la configuración guardada de este perfil. La recuperación cerrará tu sesión y sustituirá la configuración. Necesitarás tu llave privada para volver a iniciar sesión."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise ei voi lukea tämän profiilin tallennettuja asetuksia. Palautus kirjaa sinut ulos ja korvaa asetukset. Tarvitset yksityisen avaimesi kirjautuaksesi uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise ne peut pas lire la configuration enregistrée de ce profil. La récupération vous déconnectera et remplacera la configuration. Vous aurez besoin de votre clé privée pour vous reconnecter."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise non riesce a leggere la configurazione salvata per questo profilo. Il recupero ti disconnetterà e sostituirà la configurazione. Per accedere di nuovo avrai bisogno della tua chiave privata."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O White Noise não consegue ler a configuração guardada deste perfil. A recuperação termina a sessão e substitui a configuração. Vai precisar da sua chave privada para voltar a iniciar sessão."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise не может прочитать сохранённые настройки этого профиля. При восстановлении сеанс завершится, а настройки будут заменены. Для повторного входа понадобится закрытый ключ."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise bu profilin kayıtlı kurulum bilgilerini okuyamıyor. Kurtarma işlemi oturumunu kapatır ve bu bilgileri değiştirir. Tekrar giriş yapmak için özel anahtarına ihtiyacın olacak."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 无法读取此个人资料已保存的设置。恢复操作会退出登录并替换这些设置。你需要使用私钥重新登录。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 無法讀取此個人檔案已儲存的設定。恢復操作會登出並取代這些設定。你需要使用私密金鑰重新登入。"
           }
         }
       }

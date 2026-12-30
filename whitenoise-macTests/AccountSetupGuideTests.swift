@@ -73,7 +73,7 @@ import Testing
         #expect(AccountSetupGuide(snapshot: cancelling, recoveryRequired: true).phase == .recovery)
         // Recovery is not "a little more to do": nothing can be done but recover.
         #expect(
-            AccountSetupGuide(snapshot: cancelling, recoveryRequired: true).titleKey == "Sign-In Setup Needs Recovery"
+            AccountSetupGuide(snapshot: cancelling, recoveryRequired: true).titleKey == "Recover Sign-In Setup"
         )
     }
 

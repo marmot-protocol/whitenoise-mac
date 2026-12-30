@@ -3,7 +3,7 @@
 //  whitenoise-macTests
 //
 //  Behavioral render and interaction tests for the native Mac entry flows refresh (#1106 & #1105):
-//  account-setup checkboxes, sign-up Escape guard, compose flow panes, and direct-chat chooser sheet.
+//  account-setup consent, sign-up Escape guard, compose flow panes, and direct-chat chooser sheet.
 //
 
 import AppKit
@@ -18,39 +18,96 @@ import Testing
 
     // MARK: - #1106 Account setup & sign-up
 
-    /// Recovery risk acknowledgment is a subordinate consent choice (C06) and must use checkbox
-    /// presentation rather than `NSSwitch`, even inside a grouped `Form` where macOS defaults
-    /// toggles to switches.
-    @Test func accountSetupRecoveryUsesCheckboxPresentationNotSwitch() {
-        let defaultFormHost = NSHostingView(
-            rootView: Form {
-                Toggle("Default", isOn: .constant(true))
+    /// A new unreadable checkpoint needs its own explicit confirmation, even for the same profile.
+    @Test func recoveryConfirmationClosesWhenTheAttemptChanges() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        var snapshot = F.snapshot(steps: [])
+        snapshot.recoveryEpoch = "first"
+        runtime.onboardingState = snapshot
+        let model = OnboardingCoordinator(accountRef: "account", runtime: runtime)
+        model.start()
+        defer { model.stop() }
+        try #require(await waitFor { model.isObserving })
+        let subscription = try #require(runtime.onboardingSubscription)
+        let size = CGSize(width: 480, height: 400)
+        let host = HostedViewWindow(AccountSetupRecoveryButton(model: model).onboardingPaneControls(), size: size)
+        defer {
+            if let sheet = host.window.attachedSheet {
+                host.window.endSheet(sheet, returnCode: .cancel)
             }
-            .formStyle(.grouped)
-            .frame(width: 360, height: 80)
-        )
-        defaultFormHost.frame = CGRect(x: 0, y: 0, width: 360, height: 80)
-        defaultFormHost.layoutSubtreeIfNeeded()
-        #expect(!Self.descendants(of: defaultFormHost, as: NSSwitch.self).isEmpty)
+            host.close()
+        }
 
-        let card = AccountSetupRecoveryCard(acknowledgesRisk: .constant(false), isEnabled: true)
-            .frame(width: 360)
-        let cardSize = F.hostedSize(card)
-        #expect(cardSize.height > 80, "recovery card did not render its content")
+        host.click(at: CGPoint(x: size.width / 2, y: size.height / 2))
+        try #require(await host.settle { host.window.attachedSheet != nil })
+        let sheet = try #require(host.window.attachedSheet)
+        let controls = Self.descendants(of: try #require(sheet.contentView), as: NSButton.self)
+        let recover = try #require(controls.first { $0.hasDestructiveAction })
+        let cancel = try #require(controls.first { $0.keyEquivalent == "\u{1b}" })
+        #expect(recover.keyEquivalent.isEmpty)
+        #expect(await host.settle { sheet.firstResponder === cancel })
 
-        let host = NSHostingView(
-            rootView: Form {
-                AccountSetupRecoveryCard(acknowledgesRisk: .constant(false), isEnabled: true)
+        snapshot.recoveryEpoch = "second"
+        subscription.deliver(snapshot)
+        try #require(await waitFor { model.snapshot?.recoveryEpoch == "second" })
+        #expect(model.recoveryRequired)
+        #expect(model.canStartSessionCommand)
+        #expect(await host.settle { host.window.attachedSheet == nil })
+    }
+
+    @Test func backProtectsTheProfileDraftUntilPublicationStarts() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let editable = F.step(.profile, .needsInput, actions: [.editProfile])
+        runtime.onboardingState = F.snapshot(steps: [editable])
+        let model = OnboardingCoordinator(accountRef: "account", runtime: runtime)
+        model.start()
+        defer { model.stop() }
+        try #require(await waitFor { model.isObserving })
+        let subscription = try #require(runtime.onboardingSubscription)
+        model.review(.profile)
+        let host = HostedViewWindow(
+            AccountSetupStepScreen(model: model, step: .profile),
+            size: CGSize(width: 480, height: 620))
+        defer {
+            if let sheet = host.window.attachedSheet {
+                host.window.endSheet(sheet, returnCode: .cancel)
             }
-            .formStyle(.grouped)
-            .frame(width: 400, height: 260)
-        )
-        host.frame = CGRect(x: 0, y: 0, width: 400, height: 260)
-        host.layoutSubtreeIfNeeded()
+            host.close()
+        }
 
-        #expect(
-            Self.descendants(of: host, as: NSSwitch.self).isEmpty,
-            "recovery acknowledgment should be a checkbox, not an NSSwitch")
+        let content = try #require(host.window.contentView)
+        func field() -> NSTextField? {
+            Self.descendants(of: content, as: NSTextField.self).first { $0.isEditable }
+        }
+        try #require(await host.settle { field() != nil })
+        let name = try #require(field())
+        try #require(host.window.makeFirstResponder(name))
+        let editor = try #require(name.currentEditor() as? NSTextView)
+        editor.insertText("Ada", replacementRange: editor.selectedRange())
+        try #require(host.window.makeFirstResponder(nil))
+        try #require(await host.settle { name.stringValue == "Ada" })
+
+        subscription.deliver(F.snapshot(steps: [F.step(.profile, .waitingForSigner)], revision: 2))
+        try #require(await host.settle { model.snapshot?.revision == 2 && field() == nil })
+        let back = OnboardingLayout.cardEdgeInset + MessagesLayout.circleControlSize / 2
+        host.click(at: CGPoint(x: back, y: back))
+        try #require(await host.settle { host.window.attachedSheet != nil })
+        #expect(model.reviewingStep == .profile)
+        host.window.endSheet(try #require(host.window.attachedSheet), returnCode: .cancel)
+
+        subscription.deliver(F.snapshot(steps: [editable], revision: 3))
+        try #require(await host.settle { host.window.attachedSheet == nil && field()?.stringValue == "Ada" })
+
+        // After submission the checkpoint owns the unfinished publication. Back cannot undo it.
+        var interrupted = F.snapshot(steps: [F.step(.profile, .retryableFailure, actions: [.retry])], revision: 4)
+        interrupted.proposal = F.proposal(.profile, revision: 4, profile: F.profile(name: "Ada"))
+        subscription.deliver(interrupted)
+        try #require(await host.settle { model.snapshot?.revision == 4 && field() == nil })
+        host.click(at: CGPoint(x: back, y: back))
+        try #require(await host.settle { model.reviewingStep == nil || host.window.attachedSheet != nil })
+        #expect(host.window.attachedSheet == nil)
+        #expect(model.reviewingStep == nil)
+        #expect(model.snapshot?.proposal == interrupted.proposal)
     }
 
     /// Escape on the sign-up pane is allowed only when the draft is untouched and no identity has

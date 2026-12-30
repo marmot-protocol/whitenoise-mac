@@ -32,13 +32,13 @@ struct AccountSetupStepScreen: View {
             case .relays, .inboxRelays:
                 AccountSetupRelayStep(model: model, step: step)
             case .singleDevice:
-                AccountSetupCheckStep(model: model, check: .devices)
+                AccountSetupCheckStep(model: model, check: .devices, error: feedback.actionError)
                     .accountSetupStepBack(.backToSetup { model.endReview() }, isEnabled: !model.isBusy)
             case .keyPackage:
-                AccountSetupCheckStep(model: model, check: .secureMessaging)
+                AccountSetupCheckStep(model: model, check: .secureMessaging, error: feedback.actionError)
                     .accountSetupStepBack(.backToSetup { model.endReview() }, isEnabled: !model.isBusy)
             case .follows:
-                AccountSetupCheckStep(model: model, check: .follows)
+                AccountSetupCheckStep(model: model, check: .follows, error: feedback.actionError)
                     .accountSetupStepBack(.backToSetup { model.endReview() }, isEnabled: !model.isBusy)
             }
         }
@@ -313,11 +313,12 @@ struct AccountSetupFindingLines: View {
     /// checkpoint without telling the user to retry twice, or to press a missing button.
     static func problems(
         in findings: [OnboardingFindingFfi], step: OnboardingStepFfi? = nil, canResumePublication: Bool = false,
-        hasActionError: Bool = false
+        hasRetryError: Bool = false
     ) -> [(key: String, endpoint: String?)] {
         findings.compactMap { finding in
-            // A thrown command leaves the previous snapshot in place, including its old signer failure.
-            if hasActionError, [.signerRejected, .signerUnavailable].contains(finding.issue) { return nil }
+            // Only a retry of this step supersedes its signer result. A session error can
+            // arrive independently, for example while subscribing to checkpoint updates.
+            if hasRetryError, [.signerRejected, .signerUnavailable].contains(finding.issue) { return nil }
             if step == .profile, finding.issue == .missing {
                 return ("We couldn’t get your profile details.", finding.endpoint)
             }
@@ -329,7 +330,7 @@ struct AccountSetupFindingLines: View {
             }
             if finding.issue == .publicationFailed {
                 let key =
-                    canResumePublication && !hasActionError
+                    canResumePublication
                     ? "Publishing didn’t finish. Try again to continue where you left off."
                     : "Publishing didn’t finish. Your progress is saved."
                 return (key, finding.endpoint)
@@ -340,8 +341,8 @@ struct AccountSetupFindingLines: View {
 
     var body: some View {
         let problems = Self.problems(
-            in: findings, step: feedback?.step, canResumePublication: canResumePublication,
-            hasActionError: actionError != nil)
+            in: findings, step: feedback?.step, canResumePublication: canResumePublication && actionError == nil,
+            hasRetryError: actionError != nil && feedback?.retryError != nil)
         if let actionError { Text(actionError) }
         if isFailure, problems.isEmpty, actionError == nil {
             Text(L10n.string("Couldn’t finish this step. Try again.", locale: locale))
@@ -395,6 +396,9 @@ struct AccountSetupStepFeedback: Equatable {
     let snapshot: OnboardingSnapshotFfi?
     let guide: AccountSetupGuide
     let error: String?
+    /// A repeated checkpoint can clear the checklist error without resolving this step's retry.
+    let retryError: String?
+    var actionError: String? { retryError ?? error }
     let isWorking: Bool
     enum Recovery { case retry, cancelSignIn }
     let recovery: Recovery?
@@ -407,6 +411,7 @@ struct AccountSetupStepFeedback: Equatable {
             acknowledgesSingleDeviceAutomatically: model.offersLinkingAfterSetup
         )
         error = model.error
+        retryError = model.retryError(for: step)
         isWorking = model.isBusy || model.signerAuthChallenge != nil
         if !model.canStartSessionCommand || isWorking || model.recoveryRequired || snapshot?.ready != false {
             recovery = nil
@@ -452,12 +457,12 @@ struct AccountSetupNoActionLines: View {
                 } else if snapshot?.proposal?.step == step, step == .relays || step == .inboxRelays {
                     Text(L10n.string("Your Relay Update Didn’t Finish", locale: locale))
                 }
-                if state.status == .waitingForSigner, feedback.error == nil,
+                if state.status == .waitingForSigner, feedback.actionError == nil,
                     !state.findings.contains(where: { [.signerRejected, .signerUnavailable].contains($0.issue) })
                 {
                     Text(L10n.string(Self.signerKey, locale: locale))
                 }
-                AccountSetupFindingLines(findings: state.findings, actionError: feedback.error)
+                AccountSetupFindingLines(findings: state.findings, actionError: feedback.actionError)
                 let next =
                     recovery == .retry
                     ? "Go back to setup and choose Try Again." : "Go back to setup and choose Cancel Sign-In (×)."
@@ -556,6 +561,7 @@ struct AccountSetupCheckStep: View {
     @Environment(\.locale) private var locale
     let model: OnboardingCoordinator
     let check: Check
+    let error: String?
     @State private var active: String?
 
     struct Check {
@@ -593,7 +599,13 @@ struct AccountSetupCheckStep: View {
                 guidance()
                 if let state { result(state) }
             } actions: {
-                if let state { buttons(state.actions) }
+                if model.isBusy && active == nil {
+                    // Reconnection started a new check. The old choices no longer apply.
+                    OnboardingActionButton(title: L10n.string(check.progressKey, locale: locale), isLoading: true) {}
+                        .disabled(true)
+                } else if let state {
+                    buttons(state.actions)
+                }
             }
         }
     }
@@ -612,15 +624,6 @@ struct AccountSetupCheckStep: View {
             } else if check.step == .keyPackage {
                 Text(L10n.string(AccountSetupGuide.descriptionKey(check.step), locale: locale))
             }
-            if model.isBusy && active == nil {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text(
-                        L10n.string(
-                            check.step == .keyPackage ? "Preparing secure messaging…" : check.progressKey,
-                            locale: locale))
-                }
-            }
         }
         .font(.body)
         .foregroundStyle(.secondary)
@@ -637,7 +640,6 @@ struct AccountSetupCheckStep: View {
     }
 
     @ViewBuilder private func result(_ state: OnboardingStepStateFfi) -> some View {
-        let error = model.retryError(for: check.step) ?? model.error
         let choice = choiceKey(state.actions)
         let problems = AccountSetupFindingLines.problems(in: state.findings, step: check.step)
         let hasReason = !problems.isEmpty
@@ -655,19 +657,21 @@ struct AccountSetupCheckStep: View {
         if showFailure {
             let title = failed ? check.failureKey : "Setup Didn’t Finish"
             let canRetry = state.actions.contains(.retry) && !state.actions.contains(.continueAnyway)
-            AccountSetupCallout(titleKey: title, symbol: "exclamationmark.circle", isError: true) {
+            let deviceCheckOnly =
+                check.step == .singleDevice && error == nil && hasReason
+                && problems.allSatisfy { $0.key == AccountSetupGuide.deviceNoticeKey(.unknown) }
+            AccountSetupCallout(
+                titleKey: deviceCheckOnly ? nil : title, symbol: "exclamationmark.circle", isError: true
+            ) {
                 AccountSetupFindingLines(
                     findings: state.findings, canResumePublication: canRetry, actionError: error)
                 if let choice, explainChoice {
                     Text(L10n.string(choice, locale: locale))
-                } else if error == nil, !hasReason || (check.step == .follows && choice == nil) {
-                    if state.actions.contains(.reconnectSigner) {
-                        let key =
-                            canRetry ? "Reconnect your signer or try again." : "Reconnect your signer to continue."
-                        Text(L10n.string(key, locale: locale))
-                    } else if canRetry {
-                        Text(L10n.string("Try again to continue.", locale: locale))
-                    }
+                } else if error == nil, state.actions.contains(.reconnectSigner) {
+                    let key = canRetry ? "Reconnect your signer or try again." : "Reconnect your signer to continue."
+                    Text(L10n.string(key, locale: locale))
+                } else if error == nil, canRetry, !hasReason {
+                    Text(L10n.string("Try again to continue.", locale: locale))
                 }
             }
         }

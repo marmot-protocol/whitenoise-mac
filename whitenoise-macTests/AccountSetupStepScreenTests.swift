@@ -297,6 +297,36 @@ import Testing
 
     // MARK: - Opening and closing a step's screen
 
+    @Test func aBlockedStepKeepsTheReconnectFailureWhenItsCheckpointRepeats() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let waiting = F.step(
+            .keyPackage, .waitingForSigner, findings: [.preview(issue: .signerUnavailable, endpoint: nil)],
+            actions: [.reconnectSigner])
+        runtime.onboardingState = F.snapshot(steps: [waiting])
+        let model = OnboardingCoordinator(accountRef: "account", runtime: runtime)
+        model.start()
+        defer { model.stop() }
+        try #require(await waitFor { model.isObserving })
+        let subscription = try #require(runtime.onboardingSubscription)
+        model.review(.keyPackage)
+        model.beginReconnectSigner(for: .keyPackage)
+
+        // While the signer is open, the checkpoint stops offering a way forward.
+        let blocked = F.snapshot(
+            steps: [F.step(.keyPackage, .waitingForSigner, findings: waiting.findings)], revision: 2)
+        subscription.deliver(blocked)
+        try #require(await waitFor { model.snapshot?.revision == 2 })
+        runtime.onboardingState = nil
+        await model.finishReconnectSigner(for: .keyPackage)
+        let failure = try #require(model.error)
+        subscription.deliver(blocked)
+        try #require(await waitFor { model.error == nil })
+
+        let feedback = AccountSetupStepFeedback(model: model, step: .keyPackage)
+        #expect(feedback.recovery == .cancelSignIn)
+        #expect(feedback.actionError == failure)
+    }
+
     @Test func aBlockedStepStopsOfferingTheWayOutWhileItsActionsRefresh() async {
         let runtime = FakeMarmotRuntime(accounts: [])
         let model = await F.coordinator(F.snapshot(steps: [F.step(.keyPackage, .needsInput)]), runtime: runtime)
