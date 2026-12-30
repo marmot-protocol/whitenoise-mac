@@ -105,8 +105,8 @@ struct BackgroundStatusBanner: View {
         case .message(let status):
             return status
         case .chatLink:
-            // Onboarding owns the inline hint. Cancelling Add Profile can return to
-            // Chats with the link still queued, so keep its reminder dismissible there.
+            // Cancelling Add Profile can return to Chats or the profile chooser
+            // with the link still queued. Keep the reminder dismissible in both.
             guard workspace.phase == .ready, workspace.pendingDeepLinkProfileReference != nil else { return nil }
             return L10n.string("Chat link received.", locale: locale)
         case nil:
@@ -117,15 +117,14 @@ struct BackgroundStatusBanner: View {
     @ViewBuilder
     private func banner(for status: String, onDismiss: @escaping () -> Void) -> some View {
         if workspace.backgroundNotice == .chatLink {
+            let dismiss = WNCalloutAction(title: L10n.string("Dismiss", locale: locale), perform: onDismiss)
             let reminder = WNInlineCallout(
                 title: nil, message: status, intent: .primary, systemImage: "link",
-                dismiss: WNCalloutAction(title: L10n.string("Dismiss", locale: locale), perform: onDismiss),
-                alignment: .center, detailColor: .primary
+                dismiss: dismiss, alignment: .center, detailColor: .primary
             )
             // Keep Dismiss beside short translations. Longer ones wrap within the banner.
-            let maximumWidth: CGFloat = 520
             let shape = RoundedRectangle(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
-            ViewThatFits(in: .horizontal) {
+            let floating = ViewThatFits(in: .horizontal) {
                 reminder.fixedSize(horizontal: true, vertical: false)
                 reminder
             }
@@ -134,7 +133,14 @@ struct BackgroundStatusBanner: View {
             .background(.regularMaterial, in: shape)
             .overlay { shape.strokeBorder(WNColor.borderTertiary, lineWidth: 1) }
             .shadow(color: WNColor.shadow.opacity(0.08), radius: 8, y: 2)
-            .frame(maxWidth: maximumWidth)
+
+            // Measure the full banner width so even short messages use the flat notice
+            // in the chooser's narrow header. The material stays fitted to the text.
+            let bannerWidth: CGFloat = 520
+            ViewThatFits(in: .horizontal) {
+                floating.frame(width: bannerWidth)
+                OnboardingChatLinkNotice(message: status, dismiss: dismiss)
+            }
         } else {
             BackgroundStatusBannerContent(status: status, onDismiss: onDismiss)
         }
