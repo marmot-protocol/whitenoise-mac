@@ -31,6 +31,7 @@
                 ).shows(in: .card) {
                     $0.showsText("Sign in to start a chat from this link.")
                         || $0.showsText("Sign in or sign up to start a chat from this link.")
+                        || ($0.showsText("Chat Link") && $0.showsText("Sign in or sign up to start this chat."))
                 },
                 DebugScreen(
                     "offline", "No network, so neither way in can start.",
@@ -275,7 +276,8 @@
                 signUpPane("filled in", "Name and description, no photo.") { fill($0) }
                     .council("onb-signup-filled"),
                 pressed(
-                    "privacy details", "Who can see the profile and what stays public.", on: draft,
+                    "privacy details", "Check the public profile summary. Older builds open a separate explanation.",
+                    on: draft,
                     "profile.privacy-learn-more", showing: "profile.privacy-disclosure",
                     inline: "profile.privacy-summary"),
                 pressed(

@@ -49,6 +49,8 @@
         case card
         /// The card, with an alert on it.
         case cardWithAlert
+        /// The recovery confirmation can be inline or in an alert, depending on the app version.
+        case cardWithConfirmation
         /// The app's main window, with nothing over it but popovers and menus.
         case window
         /// The same, at the chats' size or the card's: going from one to the other takes the real window.

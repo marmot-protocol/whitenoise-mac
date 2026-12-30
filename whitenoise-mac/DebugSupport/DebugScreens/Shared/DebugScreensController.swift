@@ -55,6 +55,8 @@
         private var chosenAppearance: AppearancePreference
         @ObservationIgnored private var language: AppLanguage
         @ObservationIgnored private var openWindow: OpenWindowAction?
+        @ObservationIgnored private let cover = DebugFixtureCover()
+        @ObservationIgnored private var readiness: Task<Void, Never>?
         @ObservationIgnored private var opening: Task<Void, Never>?
         @ObservationIgnored private var tidying: Task<Void, Never>?
         /// Its own, because a view stops listening once its window is closed.
@@ -111,13 +113,16 @@
             selection = id
             if browser.active != id { browser.reveal(id) }
             guard selectedScreen != nil else {
-                visibleState = nil
+                resetReadiness()
                 let previous = opening
                 previous?.cancel()
                 opening = Task {
                     await previous?.value
                     await leave()
-                    if !Task.isCancelled { window?.orderOut(nil) }
+                    if !Task.isCancelled {
+                        cover.clear()
+                        window?.orderOut(nil)
+                    }
                 }
                 return
             }
@@ -127,6 +132,14 @@
         func move(_ offset: Int) {
             guard !locked else { return }
             browser.move(offset)
+        }
+
+        // Start Over may keep the same name while the old fixture is still settling.
+        private func resetReadiness() {
+            readiness?.cancel()
+            readiness = nil
+            visibleState = nil
+            presentedWindow = nil
         }
 
         /// Opens the chosen state from its beginning.
@@ -141,11 +154,19 @@
             // Moving through the list with the arrow keys: they go on moving through it.
             annotations.detach()
             let keepsPickerKey = picker?.isKeyWindow == true
-            visibleState = nil
+            resetReadiness()
             let previous = opening
             previous?.cancel()
             opening = Task {
                 await previous?.value
+                guard !Task.isCancelled else { return }
+                // Rapid arrow presses reuse the same cover. The last selection owns its removal.
+                if let window, let app {
+                    await cover.hold(window, settings: app.settingsWindow, media: app.mediaLibraryWindow)
+                    guard !Task.isCancelled else { return }
+                    setVisible(false)
+                }
+                guard !Task.isCancelled else { return }
                 await leave()
                 guard !Task.isCancelled else { return }
                 let next = DebugApp(scenario, appearance: chosenAppearance, language: language)
@@ -191,30 +212,53 @@
         private func show(_ next: DebugApp, keepingPickerKey: Bool) async {
             setVisible(false)
             app = next
-            openWindow?(id: whitenoise_macApp.mainWindowID)
+            // Reopening a visible window orders it in front of the outgoing picture.
+            if window?.isVisible != true || window?.isMiniaturized == true {
+                openWindow?(id: whitenoise_macApp.mainWindowID)
+            }
             await waitUntilSettled(next)
+            guard !Task.isCancelled, app === next else { return }
             if case .launching(failure: nil) = next.scenario.start {
-                // The app keeps its window unseen for the first second of a launch without a profile.
+                // The splash can restore its own alpha. Take the settled window off screen
+                // until the normal reveal below, so it cannot show around a smaller cover.
+                window?.orderOut(nil)
                 try? await Task.sleep(for: .seconds(1))
+                // A replacement should reuse this window without openWindow taking the picker's keys.
+                if Task.isCancelled, app === next, selectedScreen != nil {
+                    setVisible(false)
+                    window?.order(.below, relativeTo: 0)
+                }
             }
             guard !Task.isCancelled, app === next else { return }
-            setVisible(true)
-            if keepingPickerKey {
+            // Keep the messenger behind the picture until Settings opens.
+            setVisible(false)
+            if keepingPickerKey, let picker, picker.isVisible, !picker.isMiniaturized {
                 window?.orderFront(nil)
-                picker?.makeKey()
+                picker.makeKey()
             } else {
                 window?.makeKeyAndOrderFront(nil)
             }
-            if let page = next.scenario.settingsPage { next.settings.open(at: page) }
+            window?.displayIfNeeded()
+            if let page = next.scenario.settingsPage {
+                next.settings.open(at: page)
+                for _ in 0..<20 where next.settingsWindow?.isVisible != true {
+                    try? await Task.sleep(for: .milliseconds(16))
+                    guard !Task.isCancelled, app === next else { return }
+                    setVisible(false)
+                }
+            }
+            setVisible(true)
+            cover.clear()
             next.begin()
-            Task { [weak self, weak next] in
+            readiness = Task { [weak self, weak next] in
                 guard let self, let next else { return }
                 await self.waitForFixture(next)
             }
             // A sheet or Settings takes the keys as it opens, some a moment later than others.
             for _ in 0..<8 where keepingPickerKey {
                 try? await Task.sleep(for: .milliseconds(150))
-                guard !Task.isCancelled, NSApp.isActive else { return }
+                guard !Task.isCancelled, NSApp.isActive, let picker, picker.isVisible, !picker.isMiniaturized
+                else { return }
                 if let event = NSApp.currentEvent, event.window !== picker,
                     [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp].contains(event.type)
                 {
@@ -224,7 +268,7 @@
                 // filter or a search field. Taking focus back would dismiss that state.
                 guard let key = NSApp.keyWindow else { continue }
                 if key.sheetParent != nil || key === next.settingsWindow || key === next.mediaLibraryWindow {
-                    picker?.makeKey()
+                    picker.makeKey()
                 }
             }
         }
@@ -238,11 +282,14 @@
             var steady = 0
             for _ in 0..<400 {
                 try? await Task.sleep(for: .milliseconds(50))
-                guard app === next, screen.name == selection, isVisible, !next.isFinished else { return }
+                guard !Task.isCancelled, app === next, screen.name == selection, isVisible, !next.isFinished else {
+                    return
+                }
                 let presented =
                     switch check.place {
                     case .card, .window, .windowOfAnySize: window?.attachedSheet == nil
                     case .sheet, .cardWithAlert: window?.attachedSheet != nil
+                    case .cardWithConfirmation: true  // The state checks for the active confirmation control.
                     case .settings: next.settingsWindow?.isVisible == true && next.settingsWindow?.attachedSheet == nil
                     case .settingsSheet: next.settingsWindow?.attachedSheet != nil
                     }
@@ -359,12 +406,13 @@
             guard let closed else { return }
             if closed === window {
                 opening?.cancel()
+                cover.clear()
                 if let app { closeOtherWindows(of: app) }
                 app?.finish()
                 app = nil
                 selection = nil
                 browser.selected = []
-                visibleState = nil
+                resetReadiness()
             }
             guard closed === window || closed === picker else { return }
             annotations.detach()
@@ -372,7 +420,8 @@
                 // Closing has to end first. A window in the Dock isn't visible, but it is open.
                 await Task.yield()
                 let isOpen = [window, picker].contains { $0?.isVisible == true || $0?.isMiniaturized == true }
-                if !isOpen { NSApp.terminate(nil) }
+                // The selected launch window can also be ordered out briefly while it opens.
+                if !isOpen, selectedScreen == nil { NSApp.terminate(nil) }
             }
         }
 

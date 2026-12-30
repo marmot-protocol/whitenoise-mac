@@ -74,18 +74,25 @@
                 }
         }
 
+        // The draft stores a message, not a file. Use the copy shipped with the selected version.
+        static var unreadablePhotoMessage: String {
+            let key = "This photo couldn’t be opened. Choose another photo."
+            let fallback = UserFacingError.message(for: CocoaError(.fileReadCorruptFile))
+            let message = Bundle.main.localizedString(forKey: key, value: fallback, table: nil)
+            return message == fallback ? fallback : L10n.string(key)
+        }
+
         static func profilePhoto(failed: Bool) -> DebugScreen {
-            let error = UserFacingError.message(for: CocoaError(.fileReadCorruptFile))
             return DebugScreen(
                 failed ? "unreadable photo" : "photo chosen",
                 failed ? "The chosen photo couldn’t be read." : "The photo is cropped and ready to save.",
                 scenario(
                     setup: .init(
                         snapshot: DebugSetup.snapshot(at: DebugSetup.addProfile), reviewing: .profile,
-                        photo: failed ? nil : DebugFixtures.photo(), photoError: failed ? error : nil))
+                        photo: failed ? nil : DebugFixtures.photo(), hasUnreadablePhoto: failed))
             )
             .shows(in: .card) { app in
-                if failed { return app.shows(error) }
+                if failed { return app.shows(unreadablePhotoMessage) }
                 // A draft photo shows Change Photo as a menu or, in older builds, Remove Photo beside it.
                 return app.shows("Change Photo") || app.shows("Remove Photo")
             }
@@ -291,6 +298,11 @@
                     reviewing: .relays, relayMode: search ? .searching : .editing),
                 script: DebugSetupScript(refusal: refusal, holdStep: refusal == nil),
                 act: { app in
+                    if !search {
+                        // Some versions start with an empty list, others with a blank field.
+                        await app.wait { app.canPress("Add Relay") }
+                        if app.showsText("No relays added") { await app.press("Add Relay") }
+                    }
                     await app.replaceField(prompt: "wss://relay.example.com", with: address)
                     await app.wait { app.showsText(address) }
                 })

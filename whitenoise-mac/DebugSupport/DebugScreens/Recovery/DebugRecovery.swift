@@ -29,8 +29,7 @@
         private static let recoveryFailed = DebugScreen(
             "recovery failed", "Recovery stopped when the connection failed.",
             unreadableSetup(refusal: .TransportClosed).then { app in
-                await app.press("Recover Sign-In Setup?")
-                await app.onboarding?.recover(acknowledgeLatestOnlyEvidence: true)
+                await requestRecovery(in: app, confirm: true)
             }
         ).shows(in: .card) { app in
             guard let error = app.onboarding?.error else { return false }
@@ -49,33 +48,53 @@
             recoveryAction(recovering: false),
             recoveryAction(recovering: true),
             recoveryFailed,
-            DebugOnboarding.again(
+            recoveryFailed.askingAgain(
                 "recovering again", "Recovery was started again after a failure.",
-                on: recoveryFailed, pressing: ["Recover Sign-In Setup"]),
+                retainedFailure: { $0.onboarding?.error != nil },
+                asking: { app in
+                    DebugSetupScript(holdStep: true).install(on: app.runtime)
+                    await requestRecovery(in: app, confirm: true)
+                }, isAsking: { $0.onboarding?.isBusy == true && $0.runtime.onboardingRunGate.didReach }),
             DebugOnboarding.cancelling(
                 "cancelling sign-in", "Cancelling was confirmed without choosing to recover.", on: needsRecovery),
             DebugOnboarding.couldntCancel(
                 "Cancelling failed and recovery hasn’t been acknowledged.", on: needsRecovery),
         ]
 
+        // Older apps confirm with a checkbox, which stays checked after an error.
+        private static func requestRecovery(in app: DebugApp, confirm: Bool) async {
+            await app.wait { app.canPress("Recover Sign-In Setup…") || app.shows("Recover Sign-In Setup?") }
+            if app.canPress("Recover Sign-In Setup…") {
+                await app.press("Recover Sign-In Setup…")
+                if confirm { await app.press("Recover and Sign Out") }
+            } else {
+                if !app.canPress("Recover Sign-In Setup") { await app.press("Recover Sign-In Setup?") }
+                if confirm {
+                    await app.wait { app.canPress("Recover Sign-In Setup") }
+                    await app.press("Recover Sign-In Setup")
+                }
+            }
+        }
+
         private static func recoveryAction(recovering: Bool) -> DebugScreen {
             var scene = unreadableSetup()
             scene.act = { app in
                 if recovering { DebugSetupScript(holdStep: true).install(on: app.runtime) }
-                await app.press("Recover Sign-In Setup?")
-                if recovering { await app.press("Recover Sign-In Setup") }
+                await requestRecovery(in: app, confirm: recovering)
             }
             return DebugScreen(
                 recovering ? "recovering" : "ready to recover",
                 recovering
                     ? "Recovery has started and the profile is signing out."
-                    : "The risk was acknowledged and recovery can start.", scene
+                    : "Recovery is waiting for confirmation.", scene
             )
-            .shows(in: .card) { app in
+            .shows(in: recovering ? .card : .cardWithConfirmation) { app in
                 guard app.onboarding?.recoveryRequired == true else { return false }
-                return recovering
-                    ? app.runtime.onboardingRunGate.didReach && app.onboarding?.isBusy == true
-                    : app.canPress("Recover Sign-In Setup")
+                if recovering { return app.runtime.onboardingRunGate.didReach && app.onboarding?.isBusy == true }
+                guard app.onboarding?.isBusy == false else { return false }
+                if app.window?.attachedSheet != nil { return app.canPress("Recover and Sign Out") }
+                // The revised heading has the same text as the old confirmation button.
+                return app.shows("Recover Sign-In Setup?") && app.canPress("Recover Sign-In Setup")
             }
         }
 

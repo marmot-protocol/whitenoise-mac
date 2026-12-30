@@ -185,6 +185,7 @@ extension HostedDebugApp {
         return switch place {
         case .card: isCard && !showsSheet
         case .cardWithAlert: isCard && showsSheet
+        case .cardWithConfirmation: isCard
         case .window: !isCard && !showsSheet
         case .windowOfAnySize: !showsSheet
         case .sheet: !isCard && showsSheet

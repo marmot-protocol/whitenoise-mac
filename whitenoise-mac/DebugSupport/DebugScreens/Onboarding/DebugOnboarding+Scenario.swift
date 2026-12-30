@@ -18,7 +18,7 @@
             var relayMode: AccountSetupRelayStep.Mode = .overview
             var isExternalSigner = false
             var photo: SignUpProfileImage?
-            var photoError: String?
+            var hasUnreadablePhoto = false
         }
 
         static func scenario(
@@ -46,7 +46,8 @@
             scenario.arrange = { app in
                 await app.wait { app.onboarding?.snapshot != nil }
                 app.setupStepStart = .init(
-                    relayMode: setup.relayMode, photo: setup.photo, photoError: setup.photoError)
+                    relayMode: setup.relayMode, photo: setup.photo,
+                    photoError: setup.hasUnreadablePhoto ? unreadablePhotoMessage : nil)
                 app.onboarding?.review(step)
             }
             return scenario
