@@ -491,12 +491,12 @@ final class OnboardingCoordinator {
         } catch {
             self.error = UserFacingError.message(for: error)
         }
+        isBusy = false
         if !receivedCheckpoint, let step, let error {
             retryFailure = (step, error)
         } else {
             retryFailure = nil
         }
-        isBusy = false
         runAutomaticallyIfNeeded()
     }
 
