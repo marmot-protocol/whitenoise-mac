@@ -686,18 +686,20 @@ import Testing
     }
 
     @Test func onboardingDisclosesPublicFieldsAndPhotoRetentionWithoutOpeningDetails() throws {
-        let card = try Self.rasterize(appearance: .aqua) {
-            ProfilePrivacyNote()
+        let form = try Self.rasterize(appearance: .aqua) {
+            AccountSetupProfileForm(displayName: .constant("Alice"), about: .constant(""))
                 .environment(\.locale, Locale(identifier: "en"))
                 .frame(width: OnboardingLayout.contentWidth)
+                .padding(.vertical, OnboardingLayout.actionSpacing)
+                .background(Color(nsColor: .windowBackgroundColor))
         }
         for phrase in [
             "name, photo, and About", "public", "other apps", "nickname",
             "uploaded photos", "stay online", "after removal",
         ] {
-            #expect(DrawnText.contains(phrase, in: card), "Missing privacy information: \(phrase)")
+            #expect(DrawnText.contains(phrase, in: form), "Missing privacy information: \(phrase)")
         }
-        #expect(!DrawnText.contains("Learn more", in: card))
+        #expect(!DrawnText.contains("Learn more", in: form))
     }
 
     @Test func theSettingsPrivacyNoteStillExpandsInPlace() throws {
@@ -749,31 +751,21 @@ import Testing
         #expect(!DrawnText.contains("Check your connection", in: working))
     }
 
-    /// The card is gray, and stays gray: a standing sentence about privacy must not be the most
-    /// colorful thing on a form whose most colorful thing is the button that publishes it.
-    /// Sampled against a swatch rendered the same way, with a tinted callout as the control that
-    /// proves the probe can tell the two grounds apart.
-    @Test func theProfilePrivacyNoteIsDrawnOnNeutralGround() throws {
-        let ground = try Self.noticeGround { ProfilePrivacyNote() }
-        let tinted = try Self.noticeGround {
-            WNCallout(title: "Tinted", message: "A control the probe must tell apart.", intent: .info)
+    /// A second filled panel would reach the edge of the column. The explanation starts
+    /// where the user types, allowing for the first letter's side bearing.
+    @Test func onboardingPrivacyTextLinesUpWithTheFieldsWithoutAnotherPanel() throws {
+        let note = try Self.rasterize(appearance: .aqua) {
+            ProfilePrivacyNote()
+                .environment(\.locale, Locale(identifier: "en"))
+                .frame(width: OnboardingLayout.contentWidth)
         }
-        let swatchRep = try Self.rasterize(appearance: .aqua) {
-            WNColor.backgroundSecondary.frame(width: 40, height: 40)
+        let firstInk = (0..<note.pixelsWide).first { x in
+            (0..<note.pixelsHigh).contains { y in
+                (note.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.05
+            }
         }
-        let neutral = try #require(swatchRep.colorAt(x: 20, y: 20)?.usingColorSpace(.sRGB))
-        #expect(Self.channelDistance(ground, neutral) < 0.02, "the card drew on \(ground), not \(neutral)")
-        #expect(Self.channelDistance(tinted, neutral) > 0.02, "the probe cannot see a tinted ground")
-    }
-
-    /// The color the notice's box is drawn on, sampled in the padding strip left of the glyph —
-    /// the one place inside the box that no glyph or line of text can reach.
-    private static func noticeGround<Notice: View>(@ViewBuilder _ notice: () -> Notice) throws -> NSColor {
-        let rep = try Self.rasterize(appearance: .aqua) {
-            notice().frame(width: OnboardingLayout.contentWidth)
-        }
-        return try #require(
-            rep.colorAt(x: Int(7 * Self.renderScale), y: rep.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+        let leadingInset = CGFloat(try #require(firstInk)) / Self.renderScale
+        #expect(abs(leadingInset - WNInputMetrics.horizontalPadding) <= 2)
     }
 
     /// The multi-line field's height comes out of `WNInputMetrics.height(forLineLimit:)`, which multiplies a

@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-/// Sign Up and Setup show the full privacy notice under About, before any profile is published.
+/// Sign Up and Setup keep the public-profile explanation visible under About.
 struct ProfilePrivacyNote: View {
     var body: some View {
         ProfilePrivacyNoteContent(disclosure: .constant(ProfilePrivacyDisclosure()), showsContainer: true)
@@ -17,30 +17,20 @@ struct ProfilePrivacyNote: View {
 /// Settings owns the disclosure above its conditional Save and Cancel footer.
 struct ProfilePrivacyNoteContent: View {
     @Environment(\.locale) private var locale
-    @Environment(\.wnNoteFill) private var noteFill
     @Binding var disclosure: ProfilePrivacyDisclosure
+    /// Onboarding supplies the text inset here. Settings provides its own section.
     let showsContainer: Bool
 
     var body: some View {
         if showsContainer {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Image(systemName: "eye")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(WNColor.backgroundContentPrimary)
-                    .frame(width: 20)
-                    .accessibilityHidden(true)
-
-                Text(L10n.string(ProfilePrivacyNote.onboardingKey, locale: locale))
-                    .font(.callout)
-                    .foregroundStyle(WNColor.backgroundContentSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("profile.privacy-summary")
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            // Fill only: a stroked box above two stroked fields reads as one more field.
-            .background(noteFill, in: .rect(cornerRadius: 10, style: .continuous))
+            // Align with the field text and leave the filled notice for a submission failure.
+            Text(L10n.string(ProfilePrivacyNote.onboardingKey, locale: locale))
+                .font(.callout)
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, WNInputMetrics.horizontalPadding)
+                .accessibilityIdentifier("profile.privacy-summary")
         } else {
             // Settings: the content of a form card of its own, under the fields' group. The eye
             // sits in its own column, and the summary wraps to the available width.

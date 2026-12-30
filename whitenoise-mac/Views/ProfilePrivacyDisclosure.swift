@@ -8,7 +8,7 @@
 
 import SwiftUI
 
-/// The open/closed state of `ProfilePrivacyNote`, kept as a value so which control it offers
+/// The open/closed state of the Settings privacy note, kept as a value so which control it offers
 /// and what the chevron is labelled can be asserted without clicking anything — the test host builds no
 /// accessibility tree to click through.
 struct ProfilePrivacyDisclosure: Equatable {

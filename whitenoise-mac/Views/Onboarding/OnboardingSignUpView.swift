@@ -237,6 +237,7 @@ private struct OnboardingSignUpFailure: View {
             isError: true
         ) {
             Text(message)
+                .foregroundStyle(Color(nsColor: .labelColor))
         }
     }
 }
