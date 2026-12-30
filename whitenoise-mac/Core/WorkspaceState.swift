@@ -17,7 +17,7 @@ final class WorkspaceState {
         case bootstrapping
         case onboarding
         case ready
-        case failed(String)
+        case failed(UserFacingError.StartupFailure)
     }
 
     enum AuthenticationMode: Equatable {

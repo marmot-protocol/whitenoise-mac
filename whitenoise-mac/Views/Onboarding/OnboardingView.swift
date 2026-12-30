@@ -67,14 +67,14 @@ struct OnboardingView: View {
                     OnboardingWelcomeView(chatLink: chatLink(isEnteringAccount ? .received : .welcome))
                 case .login:
                     OnboardingSignInView(addProfile: addProfile)
-                        .environment(\.onboardingHeaderChatLink, chatLink(.welcome))
+                        .environment(\.onboardingHeaderChatLink, chatLink(.received))
                 case .remoteSigner:
                     OnboardingRemoteSignerView(addProfile: addProfile)
-                        .environment(\.onboardingHeaderChatLink, chatLink(.welcome))
+                        .environment(\.onboardingHeaderChatLink, chatLink(.received))
                 case .signUp:
                     let hasIdentity = workspace.signUpCreatedAccountRef != nil
                     OnboardingSignUpView()
-                        .environment(\.onboardingHeaderChatLink, chatLink(hasIdentity ? .setup : .welcome))
+                        .environment(\.onboardingHeaderChatLink, chatLink(hasIdentity ? .setup : .received))
                 }
             }
         }
@@ -91,7 +91,7 @@ struct OnboardingView: View {
     }
 
     private enum ChatLinkHint: String {
-        case welcome = "Sign in or sign up to start a chat from this link."
+        case welcome = "Sign in or sign up to start this chat."
         case setup = "Finish setup to open this link."
         case received = "Chat link received."
     }
@@ -101,6 +101,7 @@ struct OnboardingView: View {
             workspace.pendingDeepLinkProfileReference != nil
         else { return nil }
         return OnboardingChatLinkNotice(
+            title: hint == .welcome ? L10n.string("Chat Link", locale: locale) : nil,
             message: L10n.string(hint.rawValue, locale: locale),
             dismiss: WNCalloutAction(title: L10n.string("Dismiss", locale: locale)) {
                 workspace.clearBackgroundStatus()
@@ -157,12 +158,18 @@ private struct OnboardingNoticeCard<Content: View>: View {
 /// The card while a new account's checkpoint loads. It keeps the header row, with no way out yet,
 /// because that row carries the offline and chat-link notices.
 struct OnboardingLoadingPane: View {
+    @Environment(\.locale) private var locale
+
     var body: some View {
         VStack(spacing: 0) {
             OnboardingCardHeader(exit: nil)
                 .padding(.horizontal, OnboardingLayout.cardEdgeInset)
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            OnboardingActionLabel(
+                title: L10n.string("Loading Setup…", locale: locale),
+                isLoading: true, fillsWidth: false
+            )
+            .font(.body)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.top, OnboardingLayout.cardEdgeInset)
     }

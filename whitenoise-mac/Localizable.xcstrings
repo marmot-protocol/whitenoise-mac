@@ -29721,6 +29721,72 @@
         }
       }
     },
+    "Can’t Access Keychain": {
+      "comment": "Title when White Noise cannot read the keychain during startup.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein Zugriff auf den Schlüsselbund"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se puede acceder al llavero"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avainnippua ei voi käyttää"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accès au trousseau impossible"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile accedere al Portachiavi"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível acessar as Chaves"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет доступа к связке ключей"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anahtar Zincirine Erişilemiyor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法访问钥匙串"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法取用鑰匙圈"
+          }
+        }
+      }
+    },
     "Can't leave: you're the only admin": {
       "extractionState": "manual",
       "localizations": {
@@ -31489,6 +31555,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "聊天資訊"
+          }
+        }
+      }
+    },
+    "Chat Link": {
+      "comment": "Title of a reminder for a chat link received before signing in.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat-Link"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlace de chat"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keskustelulinkki"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lien de discussion"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link alla chat"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link de conversa"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ссылка на чат"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbet Bağlantısı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聊天链接"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聊天連結"
           }
         }
       }
@@ -67040,6 +67172,72 @@
         }
       }
     },
+    "Free up space on this Mac, then quit and reopen White Noise.": {
+      "comment": "How to recover from a full disk at launch.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib auf diesem Mac Speicherplatz frei, beende dann White Noise und öffne die App erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libera espacio en este Mac y, a continuación, cierra White Noise y vuelve a abrirla."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vapauta tilaa tällä Macilla, lopeta sitten White Noise ja avaa se uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libérez de l’espace sur ce Mac, puis quittez White Noise et rouvrez l’app."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libera spazio su questo Mac, poi esci da White Noise e riapri l’app."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libere espaço neste Mac, encerre o White Noise e abra-o novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Освободите место на этом Mac, затем закройте White Noise и откройте приложение снова."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Mac’te yer açın, ardından White Noise’tan çıkıp uygulamayı yeniden açın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这台 Mac 上腾出空间，然后退出并重新打开 White Noise。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在這部 Mac 上騰出空間，然後結束並重新開啟 White Noise。"
+          }
+        }
+      }
+    },
     "From": {
       "extractionState": "manual",
       "localizations": {
@@ -82822,6 +83020,72 @@
         }
       }
     },
+    "Loading Setup…": {
+      "comment": "Status while loading the saved sign-in setup.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einrichtung wird geladen…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cargando la configuración…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ladataan määritystä…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chargement de la configuration…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caricamento della configurazione…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carregando a configuração…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загрузка данных для настройки…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurulum yükleniyor…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在加载设置…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在載入設定…"
+          }
+        }
+      }
+    },
     "Loading key packages": {
       "extractionState": "manual",
       "localizations": {
@@ -84912,6 +85176,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "在卸任前，請先將另一位成員設為管理員。"
+          }
+        }
+      }
+    },
+    "Make sure your keychain is unlocked, then quit and reopen White Noise.": {
+      "comment": "How to recover from a keychain error at launch.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vergewissere dich, dass dein Schlüsselbund entsperrt ist, beende dann White Noise und öffne die App erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprueba que el llavero esté desbloqueado y, a continuación, cierra White Noise y vuelve a abrirla."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Varmista, että avainnipun lukitus on avattu, lopeta sitten White Noise ja avaa se uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez que votre trousseau est déverrouillé, puis quittez White Noise et rouvrez l’app."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assicurati che il portachiavi sia sbloccato, poi esci da White Noise e riapri l’app."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifique se as Chaves estão desbloqueadas, encerre o White Noise e abra-o novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Убедитесь, что связка ключей разблокирована, затем закройте White Noise и откройте приложение снова."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anahtar zincirinizin kilidinin açık olduğundan emin olun, ardından White Noise’tan çıkıp uygulamayı yeniden açın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确保钥匙串已解锁，然后退出并重新打开 White Noise。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認鑰匙圈已解鎖，然後結束並重新開啟 White Noise。"
           }
         }
       }
@@ -97115,6 +97445,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "未下載"
+          }
+        }
+      }
+    },
+    "Not Enough Storage": {
+      "comment": "Title when the Mac has no free storage at launch.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht genügend Speicherplatz"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espacio de almacenamiento insuficiente"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tallennustila ei riitä"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espace de stockage insuffisant"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spazio di archiviazione insufficiente"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espaço de armazenamento insuficiente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Недостаточно места на диске"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeterli Saklama Alanı Yok"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "储存空间不足"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存空間不足"
           }
         }
       }
@@ -132949,68 +133345,68 @@
         }
       }
     },
-    "Sign in or sign up to start a chat from this link.": {
-      "comment": "Welcome notice for a chat link received before signing in.",
+    "Sign in or sign up to start this chat.": {
+      "comment": "Welcome instructions below the Chat Link heading.",
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Melde dich an oder registriere dich, um über diesen Link einen Chat zu starten."
+            "value": "Melde dich an oder registriere dich, um diesen Chat zu starten."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Inicia sesión o regístrate para empezar un chat desde este enlace."
+            "value": "Inicia sesión o regístrate para empezar este chat."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kirjaudu sisään tai rekisteröidy aloittaaksesi keskustelun tästä linkistä."
+            "value": "Kirjaudu sisään tai rekisteröidy aloittaaksesi tämän keskustelun."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connectez-vous ou inscrivez-vous pour démarrer une discussion depuis ce lien."
+            "value": "Connectez-vous ou inscrivez-vous pour démarrer cette discussion."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Accedi o registrati per avviare una chat da questo link."
+            "value": "Accedi o registrati per avviare questa chat."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Entre ou cadastre-se para iniciar uma conversa a partir deste link."
+            "value": "Entre ou cadastre-se para iniciar esta conversa."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Войдите или зарегистрируйтесь, чтобы начать чат по этой ссылке."
+            "value": "Войдите или зарегистрируйтесь, чтобы начать этот чат."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu bağlantıdan sohbet başlatmak için oturum açın veya kayıt olun."
+            "value": "Bu sohbeti başlatmak için oturum açın veya kayıt olun."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "登录或注册后，即可通过此链接开始聊天。"
+            "value": "登录或注册后即可开始此聊天。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "登入或註冊後，即可透過此連結開始聊天。"
+            "value": "登入或註冊後即可開始此聊天。"
           }
         }
       }

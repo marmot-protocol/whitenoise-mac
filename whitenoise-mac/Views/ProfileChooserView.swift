@@ -27,9 +27,11 @@ struct ProfileChooserView: View {
 
     @Environment(\.locale) private var locale
 
+    private static let groupSpacing: CGFloat = 24
+
     var body: some View {
-        OnboardingCardScroll {
-            VStack(spacing: 24) {
+        let column = VStack(spacing: Self.groupSpacing) {
+            VStack(spacing: Self.groupSpacing) {
                 ProfileChooserHeader(isBusy: isBusy)
 
                 LazyVStack(spacing: 0) {
@@ -50,18 +52,28 @@ struct ProfileChooserView: View {
                 .background(WNColor.fillSecondary)
                 .clipShape(.rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous))
                 .disabled(isBusy)
-
-                Button(action: onAddProfile) {
-                    Text(L10n.string("Add Profile…", locale: locale))
-                        .frame(maxWidth: .infinity)
-                }
-                .wnSecondaryButtonStyle()
-                .onboardingPaneControls()
-                .disabled(isBusy)
             }
-            .frame(maxWidth: OnboardingLayout.contentWidth)
-            .padding(24)
+            .frame(maxHeight: .infinity)
+
+            Button(action: onAddProfile) {
+                Text(L10n.string("Add Profile…", locale: locale))
+                    .frame(maxWidth: .infinity)
+            }
+            .wnSecondaryButtonStyle()
+            .onboardingPaneControls()
+            .disabled(isBusy)
         }
+        .frame(maxWidth: OnboardingLayout.contentWidth)
+        .padding(.top, Self.groupSpacing)
+        .padding(.bottom, OnboardingLayout.cardBottomInset)
+
+        // A short roster centres above Add Profile. Once it no longer fits,
+        // scroll the whole column so every profile and the action remain reachable.
+        ViewThatFits(in: .vertical) {
+            column
+            OnboardingCardScroll { column }
+        }
+        .frame(maxWidth: .infinity, maxHeight: OnboardingLayout.cardHeight)
     }
 }
 

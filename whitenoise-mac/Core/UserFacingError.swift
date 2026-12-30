@@ -12,31 +12,56 @@ import MarmotKit
 /// here until someone decides what the user should read. Wording is shared with iOS where iOS has
 /// it, so the two apps say the same thing and reuse the same translations.
 nonisolated enum UserFacingError {
+    /// Keep the launch cause alongside the sanitized message used by lastError.
+    /// The startup screen can then name the problem without parsing localized text.
+    nonisolated struct StartupFailure: Equatable {
+        nonisolated enum Cause { case keychain, storageFull, other }
+
+        let cause: Cause
+        let message: String
+    }
+
     /// Startup has no Retry button. Give the recovery step once, even when it
     /// differs from the advice for the same error in a running app.
-    static func startupMessage(for error: Error) -> String {
-        let cause: String
+    static func startupFailure(for error: Error) -> StartupFailure {
+        func failure(_ detail: String, cause: StartupFailure.Cause = .other) -> StartupFailure {
+            let recovery = L10n.string("Quit and reopen White Noise.")
+            return StartupFailure(cause: cause, message: detail.isEmpty ? recovery : "\(detail)\n\(recovery)")
+        }
+
+        // FileManager can run out of space creating the store before MarmotKit opens it.
+        switch error as? MarmotStorageRootError {
+        case .applicationSupportUnavailable(let underlying), .createDirectoryFailed(_, let underlying):
+            let isFull =
+                (underlying as? CocoaError)?.code == .fileWriteOutOfSpace
+                || (underlying as? POSIXError)?.code == .ENOSPC
+            return failure(message(for: error), cause: isFull ? .storageFull : .other)
+        case .rootIsNotDirectory, nil:
+            break
+        }
+
         switch error as? MarmotKitError {
         case .KeystoreUnavailable:
-            cause = L10n.string("White Noise can’t access your keychain. Check that it’s unlocked.")
+            return failure(
+                L10n.string("White Noise can’t access your keychain. Check that it’s unlocked."), cause: .keychain)
         case .StorageFull:
-            cause = L10n.string("This Mac is out of storage. Free up some space.")
+            return failure(L10n.string("This Mac is out of storage. Free up some space."), cause: .storageFull)
         case .StorageBusy:
-            cause = L10n.string("White Noise is busy saving. Wait a moment.")
+            return failure(L10n.string("White Noise is busy saving. Wait a moment."))
         case .StorageClosed, .RuntimeStopping:
-            cause = L10n.string("White Noise is shutting down.")
+            return failure(L10n.string("White Noise is shutting down."))
         case .Io:
-            cause = L10n.string("White Noise couldn’t read or write a file on this Mac.")
+            return failure(L10n.string("White Noise couldn’t read or write a file on this Mac."))
         case .RuntimeBusy:
-            return L10n.string(
-                "Another copy of White Noise is using this data. Quit all copies, then reopen White Noise.")
+            return StartupFailure(
+                cause: .other,
+                message: L10n.string(
+                    "Another copy of White Noise is using this data. Quit all copies, then reopen White Noise."))
         default:
             // Suppress the generic retry fallback for core and binding errors.
             // Keep the specific, sanitized description of a macOS failure.
-            cause = message(for: error, fallback: isMarmotKitError(error) ? "" : nil)
+            return failure(message(for: error, fallback: isMarmotKitError(error) ? "" : nil))
         }
-        let recovery = L10n.string("Quit and reopen White Noise.")
-        return cause.isEmpty ? recovery : "\(cause)\n\(recovery)"
     }
 
     static func message(for error: Error) -> String {

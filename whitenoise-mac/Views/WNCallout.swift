@@ -113,8 +113,6 @@ struct WNCallout: View {
     /// The notice's dismissal. In the sidebar it is the × in the top trailing corner; elsewhere it
     /// is drawn as the callout's action button (when there is no other action).
     var dismiss: WNCalloutAction?
-    /// A standard neutral notice can match the fill of the fields around it.
-    var neutralFill: Color = WNCalloutIntent.primary.background
 
     @Environment(\.wnCalloutPlacement) private var placement
 
@@ -134,7 +132,6 @@ struct WNCallout: View {
                 title: title,
                 message: message,
                 intent: intent,
-                fill: intent == .primary ? neutralFill : intent.background,
                 systemImage: systemImage ?? intent.systemImage,
                 action: action ?? dismiss
             )
@@ -147,7 +144,6 @@ private struct WNStandardCallout: View {
     let title: String?
     let message: String
     let intent: WNCalloutIntent
-    let fill: Color
     let systemImage: String
     let action: WNCalloutAction?
 
@@ -192,7 +188,7 @@ private struct WNStandardCallout: View {
         // Fill only, with the chat rows' selection corners, so the callout reads as one of the
         // column's own surfaces rather than a bordered card.
         .background(
-            fill,
+            intent.background,
             in: .rect(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
         )
     }
@@ -214,12 +210,45 @@ struct WNSidebarCallout: View {
 
     /// The box's inner padding.
     static let padding: CGFloat = 12
-    static let glyphWidth: CGFloat = 20
-    static let glyphTextSpacing: CGFloat = 10
     /// Where the text starts inside the box, for a line set under it (the dismissal error).
-    static let textColumnLeading = padding + glyphWidth + glyphTextSpacing
+    static let textColumnLeading = padding + WNInlineCallout.glyphWidth + WNInlineCallout.glyphTextSpacing
     /// Above and below the box, so stacked notices stand apart and clear the first chat row.
     static let verticalMargin: CGFloat = 4
+
+    var body: some View {
+        WNInlineCallout(
+            title: title, message: message, intent: intent, systemImage: systemImage,
+            showsProgress: showsProgress, action: action, dismiss: dismiss
+        )
+        .padding(Self.padding)
+        .background(
+            Self.fill,
+            in: .rect(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
+        )
+        // Out to the chat rows' fills, past the list's row inset, as their fills are.
+        .padding(.horizontal, -MessagesLayout.chatRowFillOutset)
+        .padding(.vertical, Self.verticalMargin)
+    }
+
+    /// The fields' fill in Light. Dark steps one shade up: `fillSecondary` is neutral 800 there,
+    /// the sidebar's own shade, which would leave the box invisible.
+    private static let fill = Color(
+        nsColor: .wnDynamic(
+            "wn.sidebarCalloutFill", light: WNColorRamp.neutral100, dark: WNColorRamp.neutral750))
+}
+
+/// A notice with a corner dismissal. Its host supplies the surface and outer insets.
+struct WNInlineCallout: View {
+    static let glyphWidth: CGFloat = 20
+    static let glyphTextSpacing: CGFloat = 10
+
+    let title: String?
+    let message: String
+    let intent: WNCalloutIntent
+    let systemImage: String
+    var showsProgress = false
+    var action: WNCalloutAction?
+    var dismiss: WNCalloutAction?
 
     var body: some View {
         HStack(alignment: .top, spacing: Self.glyphTextSpacing) {
@@ -263,21 +292,7 @@ struct WNSidebarCallout: View {
                 WNCalloutDismissButton(dismiss: dismiss)
             }
         }
-        .padding(Self.padding)
-        .background(
-            Self.fill,
-            in: .rect(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
-        )
-        // Out to the chat rows' fills, past the list's row inset, as their fills are.
-        .padding(.horizontal, -MessagesLayout.chatRowFillOutset)
-        .padding(.vertical, Self.verticalMargin)
     }
-
-    /// The fields' fill in Light. Dark steps one shade up: `fillSecondary` is neutral 800 there,
-    /// the sidebar's own shade, which would leave the box invisible.
-    private static let fill = Color(
-        nsColor: .wnDynamic(
-            "wn.sidebarCalloutFill", light: WNColorRamp.neutral100, dark: WNColorRamp.neutral750))
 }
 
 /// A sidebar callout's action (Open Devices): a small borderless text button, monochrome.
@@ -295,7 +310,7 @@ private struct WNSidebarCalloutActionButton: View {
     }
 }
 
-/// A sidebar callout's dismissal: a small × in the box's top trailing corner, named for its action.
+/// An inline callout’s dismissal: a small × in the box's top trailing corner, named for its action.
 private struct WNCalloutDismissButton: View {
     let dismiss: WNCalloutAction
 
@@ -316,6 +331,14 @@ private struct WNCalloutDismissButton: View {
         .accessibilityLabel(dismiss.title)
         .accessibilityIdentifier(dismiss.accessibilityIdentifier ?? "")
     }
+}
+
+#Preview("Inline callout") {
+    WNInlineCallout(
+        title: "Chat Link", message: "Sign in or sign up to start this chat.",
+        intent: .primary, systemImage: "link", dismiss: WNCalloutAction(title: "Dismiss") {}
+    )
+    .padding()
 }
 
 #Preview("Callout intents") {

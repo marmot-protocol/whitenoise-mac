@@ -90,14 +90,19 @@ extension EnvironmentValues {
 }
 
 struct OnboardingChatLinkNotice: View {
+    var title: String?
     let message: String
     let dismiss: WNCalloutAction
 
     var body: some View {
-        WNCallout(message: message, systemImage: "link", dismiss: dismiss, neutralFill: WNColor.fillSecondary)
-            .clipShape(.rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous))
+        WNInlineCallout(title: title, message: message, intent: .primary, systemImage: "link", dismiss: dismiss)
+            .controlSize(.regular)
+            .padding(OnboardingLayout.actionSpacing)
             .frame(width: OnboardingLayout.contentWidth)
-            .fixedSize(horizontal: false, vertical: true)
+            .background(
+                WNColor.fillSecondary,
+                in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
+            )
     }
 }
 

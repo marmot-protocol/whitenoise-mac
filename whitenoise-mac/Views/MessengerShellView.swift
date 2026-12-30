@@ -538,20 +538,39 @@ private struct StartupView: View {
 
 private struct FailureView: View {
     @Environment(\.locale) private var locale
-    let message: String
+    let message: UserFacingError.StartupFailure
+
+    private var presentation: (title: String, symbol: String, instruction: String) {
+        switch message.cause {
+        case .keychain:
+            (
+                L10n.string("Can’t Access Keychain", locale: locale), "key",
+                L10n.string("Make sure your keychain is unlocked, then quit and reopen White Noise.", locale: locale)
+            )
+        case .storageFull:
+            (
+                L10n.string("Not Enough Storage", locale: locale), "internaldrive",
+                L10n.string("Free up space on this Mac, then quit and reopen White Noise.", locale: locale)
+            )
+        case .other:
+            (L10n.string("Startup Failed", locale: locale), "exclamationmark.triangle", message.message)
+        }
+    }
 
     var body: some View {
+        let failure = presentation
         ContentUnavailableView {
             Label {
-                Text(L10n.string("Startup Failed", locale: locale))
+                Text(failure.title)
+                    .foregroundStyle(.primary)
             } icon: {
-                Image(systemName: "exclamationmark.triangle")
+                Image(systemName: failure.symbol)
                     .foregroundStyle(WNColor.intentionErrorContent)
             }
         } description: {
-            Text(message)
-                .lineSpacing(4)
+            Text(failure.instruction)
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
                 .textSelection(.enabled)
                 .frame(maxWidth: OnboardingLayout.contentWidth)
         }
@@ -566,6 +585,6 @@ private struct FailureView: View {
 }
 
 #Preview("Startup failure") {
-    FailureView(message: "Couldn’t open local storage on this Mac.")
-        .frame(width: 480, height: 360)
+    FailureView(message: UserFacingError.startupFailure(for: MarmotKitError.StorageFull(details: "")))
+        .frame(width: OnboardingLayout.contentWidth)
 }

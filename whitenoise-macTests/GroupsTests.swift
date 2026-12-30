@@ -6151,6 +6151,11 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(state.backgroundStatus == "Sign in to start a chat from this link.")
         #expect(!state.isNewChatComposerVisible)
         #expect(activationRecorder.requests.isEmpty)
+
+        state.clearBackgroundStatus()
+        #expect(state.backgroundStatus == nil)
+        #expect(state.pendingDeepLinkProfileReference == "npub1alyce")
+        #expect(activationRecorder.requests.isEmpty)
     }
 
     @MainActor
