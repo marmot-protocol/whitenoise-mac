@@ -310,6 +310,9 @@ final class AccountScope {
         chatListSelection.isEnding = { [weak self] groupIdHex in
             self?.endingGroupIds.contains(groupIdHex) == true
         }
+        chatListSelection.chatNotificationsDidUpdate = { [weak chatNotifications] settings in
+            chatNotifications?.record(settings)
+        }
         deviceLinking.onDidEnableGroupAccountDevices = { [weak self] groupIdHex in
             await self?.groupAccountDevices[groupIdHex]?.markEnabledAndRefresh()
         }

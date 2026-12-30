@@ -221,7 +221,10 @@ struct ChatNotificationModeTests: WorkspaceTestSupport {
         #expect(controller.mode(for: "muted-group") == .directMentionsOnly)
         #expect(controller.settings(for: "muted-group")?.muted == true)
         #expect(controller.mutationError(for: "muted-group") == "Storage busy")
-        #expect(controller.failedTargetMode(for: "muted-group") == .directMentionsOnly)
+        #expect(
+            controller.failedMutation(for: "muted-group")
+                == ChatNotificationSettingsController.FailedModeMutation(
+                    mode: .directMentionsOnly, clearMuteIfNeeded: true))
         #expect(backgroundErrors == ["Storage busy"])
         #expect(muteChangedCount == 0)
 
@@ -333,14 +336,17 @@ struct ChatNotificationModeTests: WorkspaceTestSupport {
         #expect(!failed)
         #expect(controller.mode(for: "group-1") == .all)
         #expect(controller.mutationError(for: "group-1") == "Write failed")
-        #expect(controller.failedTargetMode(for: "group-1") == .directMentionsOnly)
+        #expect(
+            controller.failedMutation(for: "group-1")
+                == ChatNotificationSettingsController.FailedModeMutation(
+                    mode: .directMentionsOnly, clearMuteIfNeeded: false))
 
         runtime.setChatNotificationModeError = nil
-        let retried = await controller.setMode(.directMentionsOnly, for: "group-1")
+        let retried = await controller.retryFailedMutation(for: "group-1")
         #expect(retried)
         #expect(controller.mode(for: "group-1") == .directMentionsOnly)
         #expect(controller.mutationError(for: "group-1") == nil)
-        #expect(controller.failedTargetMode(for: "group-1") == nil)
+        #expect(controller.failedMutation(for: "group-1") == nil)
     }
 
     @Test func directMentionsStillRespectArchivedPreviewAndAccountToggleRules() async throws {
@@ -434,5 +440,156 @@ struct ChatNotificationModeTests: WorkspaceTestSupport {
         #expect(DrawnText.contains("Notifications", in: rep))
         #expect(DrawnText.contains("Only Direct Mentions", in: rep))
         #expect(DrawnText.contains("Muted", in: rep))
+    }
+
+    @Test func retryAfterPartialUnmuteFailureReplaysClearMuteIfNeeded() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installChatNotificationSettings(
+            accountRef: account.label,
+            groupIdHex: "muted-group",
+            muted: true,
+            mutedUntilMs: nil,
+            mode: .all
+        )
+        var muteChangedCalls = 0
+        let controller = ChatNotificationSettingsController(
+            accountId: account.accountIdHex,
+            accountRef: account.label,
+            runtime: runtime,
+            onMuteChanged: { muteChangedCalls += 1 }
+        )
+        await controller.load(groupIdHex: "muted-group")
+
+        // Mode write succeeds, then clearChatMuted throws: Retry must replay clearMuteIfNeeded = true.
+        runtime.clearChatMutedError = SimulatedError(errorDescription: "Unmute failed")
+        let firstAttempt = await controller.setMode(
+            .directMentionsOnly,
+            for: "muted-group",
+            clearMuteIfNeeded: true
+        )
+        #expect(!firstAttempt)
+        #expect(controller.settings(for: "muted-group")?.mode == .directMentionsOnly)
+        #expect(controller.settings(for: "muted-group")?.muted == true)
+        #expect(controller.mutationError(for: "muted-group") == "Unmute failed")
+        #expect(
+            controller.failedMutation(for: "muted-group")
+                == ChatNotificationSettingsController.FailedModeMutation(
+                    mode: .directMentionsOnly, clearMuteIfNeeded: true))
+        #expect(muteChangedCalls == 0)
+
+        runtime.clearChatMutedError = nil
+        let retried = await controller.retryFailedMutation(for: "muted-group")
+        #expect(retried)
+        #expect(controller.settings(for: "muted-group")?.mode == .directMentionsOnly)
+        #expect(controller.settings(for: "muted-group")?.muted == false)
+        #expect(controller.mutationError(for: "muted-group") == nil)
+        #expect(controller.failedMutation(for: "muted-group") == nil)
+        #expect(muteChangedCalls == 1)
+    }
+
+    @Test func failedModeMutationDuringInitialLoadTransitionsToRecoverableFailedState() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installChatNotificationSettings(
+            accountRef: account.label,
+            groupIdHex: "group-1",
+            muted: false,
+            mutedUntilMs: nil,
+            mode: .all
+        )
+        let release = DispatchSemaphore(value: 0)
+        let entered = OSAllocatedUnfairLock(initialState: false)
+        runtime.onChatNotificationSettingsRead = { _, _ in
+            let shouldBlock = entered.withLock { already -> Bool in
+                if already { return false }
+                already = true
+                return true
+            }
+            guard shouldBlock else { return }
+            _ = release.wait(timeout: .now() + .seconds(5))
+        }
+        defer { release.signal() }
+
+        let controller = ChatNotificationSettingsController(
+            accountId: account.accountIdHex,
+            accountRef: account.label,
+            runtime: runtime
+        )
+        let initialLoad = Task { await controller.load(groupIdHex: "group-1") }
+        let loadStarted = await waitFor {
+            entered.withLock { $0 } && controller.loadState(for: "group-1") == .loading
+        }
+        #expect(loadStarted)
+
+        // A failing mode mutation cancels the pending initial load; loadState must transition to
+        // `.failed` (never strand `.loading`) so Chat Info exposes Retry and a non-forced load recovers.
+        runtime.setChatNotificationModeError = SimulatedError(errorDescription: "Storage busy")
+        let mutated = await controller.setMode(.directMentionsOnly, for: "group-1")
+        release.signal()
+        await initialLoad.value
+
+        #expect(!mutated)
+        #expect(controller.loadState(for: "group-1") == .failed("Storage busy"))
+
+        // Non-forced load (e.g. reopening Chat Info or clicking Retry) recovers cleanly.
+        runtime.setChatNotificationModeError = nil
+        await controller.load(groupIdHex: "group-1")
+        #expect(controller.mode(for: "group-1") == .all)
+        #expect(controller.mutationError(for: "group-1") == nil)
+        #expect(controller.failedMutation(for: "group-1") == nil)
+    }
+
+    @Test func muteAndBulkMuteSyncControllerWithoutExtraReadAndColdStartLoadsPersistedMode() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        var group = messageGroup()
+        group.groupIdHex = "group-sync"
+        runtime.installGroups([group])
+        runtime.installChatNotificationSettings(
+            accountRef: account.label,
+            groupIdHex: "group-sync",
+            muted: false,
+            mutedUntilMs: nil,
+            mode: .directMentionsOnly
+        )
+
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let chat = try #require(state.activeChats.first { $0.id == "group-sync" })
+
+        let controller = ChatNotificationSettingsController(
+            accountId: account.accountIdHex,
+            accountRef: account.label,
+            runtime: runtime
+        )
+
+        // Cold launch: loading persisted settings surfaces `.directMentionsOnly` before any mutation.
+        await controller.load(groupIdHex: "group-sync")
+        #expect(controller.mode(for: "group-sync") == .directMentionsOnly)
+        let readsAfterInitialLoad = runtime.chatNotificationSettingsCallCount
+
+        // Single-chat mute/unmute returns updated settings directly so controller records them with no extra read.
+        let muted = try #require(await state.setChatMuted(chat, duration: 3_600))
+        controller.record(muted)
+        #expect(controller.settings(for: "group-sync")?.muted == true)
+        #expect(controller.mode(for: "group-sync") == .directMentionsOnly)
+
+        let unmuted = try #require(await state.clearChatMuted(chat))
+        controller.record(unmuted)
+        #expect(controller.settings(for: "group-sync")?.muted == false)
+        #expect(controller.mode(for: "group-sync") == .directMentionsOnly)
+        #expect(runtime.chatNotificationSettingsCallCount == readsAfterInitialLoad)
+
+        // Bulk mute via ChatListSelectionViewModel also syncs `chatNotifications` via `record(_:)`.
+        let selection = ChatListSelectionViewModel(accountRef: account.label, runtime: runtime)
+        selection.updateVisibleChats(["group-sync"])
+        selection.begin(with: "group-sync")
+        selection.chatNotificationsDidUpdate = { settings in
+            controller.record(settings)
+        }
+        await selection.setMuted(.indefinitely, groupIds: ["group-sync"])?.value
+        #expect(controller.settings(for: "group-sync")?.muted == true)
+        #expect(controller.mode(for: "group-sync") == .directMentionsOnly)
     }
 }

@@ -80,11 +80,7 @@ struct ChatNotificationModeSection: View {
                         Spacer(minLength: 0)
                         Button(L10n.string("Retry", locale: locale)) {
                             Task {
-                                if let targetMode = model.failedTargetMode(for: groupIdHex) {
-                                    await model.setMode(targetMode, for: groupIdHex)
-                                } else {
-                                    await model.load(groupIdHex: groupIdHex, force: true)
-                                }
+                                await model.retryFailedMutation(for: groupIdHex)
                             }
                         }
                         .controlSize(.small)
@@ -96,7 +92,8 @@ struct ChatNotificationModeSection: View {
         .task(id: LoadKey(accountId: model.accountId, groupIdHex: groupIdHex)) {
             await model.load(groupIdHex: groupIdHex)
         }
-        .onChange(of: isMuted) { _, _ in
+        .onChange(of: isMuted) { _, newValue in
+            guard model.settings(for: groupIdHex)?.muted != newValue else { return }
             Task { await model.load(groupIdHex: groupIdHex, force: true) }
         }
     }

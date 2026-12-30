@@ -18,6 +18,11 @@ final class ChatNotificationSettingsController {
         case failed(String)
     }
 
+    struct FailedModeMutation: Equatable {
+        let mode: ChatNotificationMode
+        let clearMuteIfNeeded: Bool
+    }
+
     let accountId: String
     @ObservationIgnored let accountRef: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
@@ -27,7 +32,7 @@ final class ChatNotificationSettingsController {
     private(set) var loadStatesByGroupId: [String: LoadState] = [:]
     private(set) var mutatingGroupIds: Set<String> = []
     private(set) var mutationErrorsByGroupId: [String: String] = [:]
-    private(set) var failedTargetModeByGroupId: [String: ChatNotificationMode] = [:]
+    private(set) var failedMutationByGroupId: [String: FailedModeMutation] = [:]
 
     @ObservationIgnored private var loadTasksByGroupId: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var mutationTasksByGroupId: [String: Task<Bool, Never>] = [:]
@@ -70,8 +75,23 @@ final class ChatNotificationSettingsController {
         mutationErrorsByGroupId[groupIdHex]
     }
 
-    func failedTargetMode(for groupIdHex: String) -> ChatNotificationMode? {
-        failedTargetModeByGroupId[groupIdHex]
+    func failedMutation(for groupIdHex: String) -> FailedModeMutation? {
+        failedMutationByGroupId[groupIdHex]
+    }
+
+    /// Retries the full previously failed mode change (preserving `clearMuteIfNeeded`), or reloads
+    /// settings if no failed mutation is recorded.
+    @discardableResult
+    func retryFailedMutation(for groupIdHex: String) async -> Bool {
+        if let failed = failedMutationByGroupId[groupIdHex] {
+            return await setMode(
+                failed.mode,
+                for: groupIdHex,
+                clearMuteIfNeeded: failed.clearMuteIfNeeded
+            )
+        }
+        await load(groupIdHex: groupIdHex, force: true)
+        return settings(for: groupIdHex) != nil
     }
 
     /// Loads MDK's current `ChatNotificationSettingsFfi` for `groupIdHex`.
@@ -86,6 +106,8 @@ final class ChatNotificationSettingsController {
                 break
             }
         }
+        let hadFailedLoad: Bool =
+            if case .failed = loadState(for: groupIdHex) { true } else { false }
         loadTasksByGroupId[groupIdHex]?.cancel()
         if settings(for: groupIdHex) == nil {
             loadStatesByGroupId[groupIdHex] = .loading
@@ -100,6 +122,10 @@ final class ChatNotificationSettingsController {
                     return
                 }
                 self.loadStatesByGroupId[groupIdHex] = .loaded(ChatNotificationSettings(ffi: ffi))
+                if hadFailedLoad {
+                    self.mutationErrorsByGroupId[groupIdHex] = nil
+                    self.failedMutationByGroupId[groupIdHex] = nil
+                }
             } catch {
                 guard let self, !Task.isCancelled, !self.isStopped, !self.mutatingGroupIds.contains(groupIdHex) else {
                     return
@@ -130,7 +156,7 @@ final class ChatNotificationSettingsController {
         loadTasksByGroupId[groupIdHex] = nil
         mutatingGroupIds.insert(groupIdHex)
         mutationErrorsByGroupId[groupIdHex] = nil
-        failedTargetModeByGroupId[groupIdHex] = nil
+        failedMutationByGroupId[groupIdHex] = nil
 
         let accountRef = accountRef
         let task = Task<Bool, Never> { [weak self] in
@@ -159,7 +185,13 @@ final class ChatNotificationSettingsController {
                 guard let self, !Task.isCancelled, !self.isStopped else { return false }
                 let message = UserFacingError.message(for: error)
                 self.mutationErrorsByGroupId[groupIdHex] = message
-                self.failedTargetModeByGroupId[groupIdHex] = mode
+                self.failedMutationByGroupId[groupIdHex] = FailedModeMutation(
+                    mode: mode,
+                    clearMuteIfNeeded: clearMuteIfNeeded
+                )
+                if self.settings(for: groupIdHex) == nil {
+                    self.loadStatesByGroupId[groupIdHex] = .failed(message)
+                }
                 self.onBackgroundError(message)
                 return false
             }
@@ -190,6 +222,6 @@ final class ChatNotificationSettingsController {
         mutatingGroupIds.removeAll()
         loadStatesByGroupId.removeAll()
         mutationErrorsByGroupId.removeAll()
-        failedTargetModeByGroupId.removeAll()
+        failedMutationByGroupId.removeAll()
     }
 }

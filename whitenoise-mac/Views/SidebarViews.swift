@@ -1587,6 +1587,9 @@ private struct ChatSidebarRow: View {
         .buttonStyle(ChatRowButtonStyle())
         .modifier(ChatListPickedRowSelection(model: selection, groupIdHex: chat.id))
         .accessibilityIdentifier(isArchived ? "chat.archived.row.\(chat.id)" : "chat.row.\(chat.id)")
+        .task(id: chatNotifications.map { "\($0.accountId):\(chat.id)" }) {
+            await chatNotifications?.load(groupIdHex: chat.id)
+        }
         .chatRowContextMenu(
             for: chat.id, menus: menus, accountID: workspace.activeAccountId,
             enabled: selection?.isBusy != true

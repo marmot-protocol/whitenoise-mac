@@ -69,6 +69,8 @@ final class ChatListSelectionViewModel {
     /// owning scope once it exists. A leave skips such a chat, as its row menu disables Leave: the
     /// disband is a commit a leave would race.
     @ObservationIgnored var isEnding: @MainActor (_ groupIdHex: String) -> Bool = { _ in false }
+    /// Keeps `AccountScope.chatNotifications` in sync whenever a bulk mute or unmute commits.
+    @ObservationIgnored var chatNotificationsDidUpdate: @MainActor (ChatNotificationSettings) -> Void = { _ in }
 
     @ObservationIgnored private let accountRef: String
     /// `nil` only in previews, where every action fails as it would with no runtime.
@@ -289,17 +291,19 @@ final class ChatListSelectionViewModel {
         let mutedUntilMs = duration?.mutedUntilMs(from: .now)
         return run(.muting, groupIds: groupIds) { runtime, accountRef, groupIdHex in
             if duration != nil {
-                _ = try await FFIExecutor.run {
+                let updated = try await FFIExecutor.run {
                     try runtime.setChatMuted(
                         accountRef: accountRef,
                         groupIdHex: groupIdHex,
                         mutedUntilMs: mutedUntilMs
                     )
                 }
+                self.chatNotificationsDidUpdate(ChatNotificationSettings(ffi: updated))
             } else {
-                _ = try await FFIExecutor.run {
+                let updated = try await FFIExecutor.run {
                     try runtime.clearChatMuted(accountRef: accountRef, groupIdHex: groupIdHex)
                 }
+                self.chatNotificationsDidUpdate(ChatNotificationSettings(ffi: updated))
             }
         } failure: { failedCount in
             ChatActionAlert(

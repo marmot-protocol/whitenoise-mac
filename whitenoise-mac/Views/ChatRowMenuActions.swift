@@ -216,8 +216,9 @@ struct ChatMuteMenu: View {
                         Button {
                             Task {
                                 guard isCurrent() else { return }
-                                await actions.workspace.clearChatMuted(actions.chat)
-                                await notifications.load(groupIdHex: actions.chat.id, force: true)
+                                if let updated = await actions.workspace.clearChatMuted(actions.chat) {
+                                    notifications.record(updated)
+                                }
                             }
                         } label: {
                             Text(L10n.string(ChatRowMenuAction.unmute.titleKey, locale: locale))
@@ -230,8 +231,11 @@ struct ChatMuteMenu: View {
                         Button {
                             Task {
                                 guard isCurrent() else { return }
-                                await actions.workspace.setChatMuted(actions.chat, duration: duration.interval)
-                                await notifications.load(groupIdHex: actions.chat.id, force: true)
+                                if let updated = await actions.workspace.setChatMuted(
+                                    actions.chat, duration: duration.interval)
+                                {
+                                    notifications.record(updated)
+                                }
                             }
                         } label: {
                             // Durations are text only; the parent Notifications item carries the symbol (M-30).
