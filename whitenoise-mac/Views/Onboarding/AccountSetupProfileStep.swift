@@ -14,7 +14,6 @@ import UniformTypeIdentifiers
 /// Save is pressed.
 struct AccountSetupProfileStep: View {
     @Environment(\.locale) private var locale
-    @Environment(\.accountSetupStepProgress) private var progress
     let model: OnboardingCoordinator
     @State private var displayName = ""
     @State private var about = ""
@@ -190,17 +189,12 @@ struct AccountSetupProfileStep: View {
         Group {
             if let challenge = model.signerAuthChallenge {
                 OnboardingCardScroll {
-                    VStack(spacing: AccountSetupStepLayoutMetrics.progressToHeroSpacing) {
-                        if let progress {
-                            AccountSetupStepProgress(guide: progress.guide, step: progress.step)
-                        }
-                        RemoteSignerAuthChallengeCard(
-                            challenge: challenge,
-                            hasAcknowledged: model.hasAcknowledgedSignerAuth,
-                            onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
-                            onCancel: { model.cancelSignerAuthChallenge() }
-                        )
-                    }
+                    RemoteSignerAuthChallengeCard(
+                        challenge: challenge,
+                        hasAcknowledged: model.hasAcknowledgedSignerAuth,
+                        onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
+                        onCancel: { model.cancelSignerAuthChallenge() }
+                    )
                     .frame(width: OnboardingLayout.contentWidth)
                     .padding(.top, OnboardingLayout.cardHeaderToHeroSpacing)
                     .padding(.bottom, OnboardingLayout.cardBottomInset)
