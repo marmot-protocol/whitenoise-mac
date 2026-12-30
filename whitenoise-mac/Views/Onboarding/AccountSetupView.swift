@@ -335,7 +335,9 @@ struct AccountSetupRecoveryButton: View {
         // When the sheet becomes key, the button swaps styles. Keep the confirmation
         // on a stable parent so replacing the button doesn't dismiss the sheet.
         VStack(spacing: 0) {
-            OnboardingActionButton(title: L10n.string(titleKey, locale: locale), isLoading: isRecovering) {
+            OnboardingActionButton(
+                title: L10n.string(titleKey, locale: locale), isLoading: model.isBusy || isRecovering
+            ) {
                 guard let attempt, attempt == Attempt(model) else { return }
                 pending = attempt
             }
