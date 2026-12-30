@@ -91,12 +91,10 @@ private struct OfflineNoticeBubbleBackground: View {
     }
 }
 
-/// Failures from background tasks — subscription listeners, observability refresh,
-/// read-marking.
+/// A queued chat link or a failure from a background task such as read-marking.
 ///
-/// Surfaced here rather than on the per-screen error view because they are not tied to anything
-/// the user just did: on a login or new-chat form they would read as a rejection of the button
-/// that was pressed.
+/// Background failures stay separate from form errors so a failure doesn't read as a
+/// rejection of the button the user just pressed.
 struct BackgroundStatusBanner: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
@@ -116,9 +114,35 @@ struct BackgroundStatusBanner: View {
         }
     }
 
+    @ViewBuilder
+    private func banner(for status: String, onDismiss: @escaping () -> Void) -> some View {
+        if workspace.backgroundNotice == .chatLink {
+            let reminder = WNInlineCallout(
+                title: nil, message: status, intent: .primary, systemImage: "link",
+                dismiss: WNCalloutAction(title: L10n.string("Dismiss", locale: locale), perform: onDismiss),
+                alignment: .center, detailColor: .primary
+            )
+            // Keep Dismiss beside short translations. Longer ones wrap within the banner.
+            let maximumWidth: CGFloat = 520
+            let shape = RoundedRectangle(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
+            ViewThatFits(in: .horizontal) {
+                reminder.fixedSize(horizontal: true, vertical: false)
+                reminder
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(.regularMaterial, in: shape)
+            .overlay { shape.strokeBorder(WNColor.borderTertiary, lineWidth: 1) }
+            .shadow(color: WNColor.shadow.opacity(0.08), radius: 8, y: 2)
+            .frame(maxWidth: maximumWidth)
+        } else {
+            BackgroundStatusBannerContent(status: status, onDismiss: onDismiss)
+        }
+    }
+
     var body: some View {
         if let status = visibleStatus {
-            BackgroundStatusBannerContent(status: status) {
+            banner(for: status) {
                 workspace.clearBackgroundStatus()
             }
             // Hung off the top of the shell's *content*, below the offline bubble's inset, so
