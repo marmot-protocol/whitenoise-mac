@@ -143,6 +143,12 @@ struct OnboardingSignInView: View {
                 isLoading: isLoading,
                 action: submit
             )
+            .transaction { [isCheckingLink] transaction in
+                // Show Checking Link immediately so Continue doesn't fade over it.
+                guard isCheckingLink else { return }
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
             .keyboardShortcut(.defaultAction)
             // Enabled while signing in, so it keeps its ink with the spinner on it; it takes no
             // clicks then (see `OnboardingActionButton`).
