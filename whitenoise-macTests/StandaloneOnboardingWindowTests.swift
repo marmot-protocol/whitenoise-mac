@@ -177,6 +177,24 @@ import Testing
         #expect(abs(scroll.maximumVisibleBottom - scroll.documentHeight) <= 1)
     }
 
+    @Test func stackedNoticesLeaveTheCentreOfTheLoadingPaneClear() throws {
+        let workspace = WorkspaceState.preview()
+        workspace.backgroundStatus = (1...100).map { "Person \($0)" }.joined(separator: ", ")
+        let header = OnboardingCardHeader(exit: nil)
+            .padding(.top, OnboardingLayout.cardEdgeInset)
+            .environment(\.onboardingStatusBanner, BackgroundStatusBanner())
+            .environment(\.onboardingCardIsOffline, true)
+            .environment(\.isStandaloneOnboarding, true)
+            .environment(workspace)
+            .frame(width: OnboardingLayout.cardWidth)
+        let size = OnboardingFixtures.hostedSize(header)
+        let spinner = OnboardingFixtures.hostedSize(ProgressView())
+        #expect(size.height + spinner.height / 2 < OnboardingLayout.minimumCardHeight / 2)
+        let scroll = try #require(OnboardingFixtures.scrollGeometry(header, size: size))
+        #expect(scroll.viewportHeight > 0 && scroll.documentHeight > scroll.viewportHeight)
+        #expect(abs(scroll.maximumVisibleBottom - scroll.documentHeight) <= 1)
+    }
+
     @Test func aShortSheetKeepsItsExitAndTheEndOfItsFormReachable() throws {
         var header: CGRect?
         let card = OnboardingCard {
@@ -461,7 +479,42 @@ import Testing
         #expect(window.styleMask.contains(.resizable))
     }
 
-    @Test func addProfileFitsTheStepAndKeepsItsHeightUntilChatsOpen() async throws {
+    @Test func welcomeAcceptsReturnOnlyAfterTheNewAccountsCheckpointReadFindsNoSetup() async throws {
+        let previous = AccountItem.samples[0]
+        let incoming = AccountItem.samples[1]
+        let workspace = WorkspaceState(accounts: [previous, incoming])
+        workspace.phase = .onboarding
+        let session = SessionState()
+        let runtime = FakeMarmotRuntime(accounts: [])
+        await session.activate(account: previous, runtime: runtime, connectivityAvailable: true)
+        try #require(await waitFor { session.accountScope?.onboarding.hasReadCheckpoint == true })
+
+        // After cancellation, a different sign-in updates the active account before
+        // the app replaces the previous account's empty checkpoint.
+        workspace.activeAccountId = incoming.id
+        let host = HostedViewWindow(
+            MessengerShellView(
+                settings: SettingsWindowCoordinator(workspace: workspace), addProfile: AddProfileSheetModel()
+            )
+            .environment(workspace)
+            .environment(session),
+            size: CGSize(width: 1000, height: 760))
+        defer { host.close() }
+
+        try Self.pressReturn(in: host.window)
+        #expect(await host.settle(timeout: .milliseconds(200)) { workspace.authenticationMode != .landing } == false)
+
+        // Only the incoming account's own empty read makes Welcome actionable again.
+        await session.activate(account: incoming, runtime: runtime, connectivityAvailable: true)
+        try #require(await host.settle { session.accountScope?.onboarding.hasReadCheckpoint == true })
+        try #require(await host.steadyDrawing() != nil)
+        try Self.pressReturn(in: host.window)
+        #expect(await host.settle { workspace.authenticationMode == .signUp })
+        await session.deactivate()
+    }
+
+    @Test(arguments: [true, false])
+    func addProfileFitsTheStepAndKeepsItsHeightUntilChatsOpen(restoresCheckpoint: Bool) async throws {
         let workspace = WorkspaceState.preview()
         let addProfile = AddProfileSheetModel()
         addProfile.begin(in: workspace)
@@ -490,6 +543,11 @@ import Testing
         let content = try #require(sheet.contentView)
         try #require(await host.settle { Self.isWelcomeSize(content.frame.size) })
         let welcome = content.frame.size
+        // Confirm that this sheet receives Return before checking the same shortcut during handoff.
+        content.layoutSubtreeIfNeeded()
+        try Self.pressReturn(in: sheet)
+        try #require(await host.settle { workspace.authenticationMode == .signUp })
+        await workspace.cancelSignUp()
         workspace.showLogin()
         try #require(
             await host.settle {
@@ -505,19 +563,50 @@ import Testing
 
         workspace.activeAccountId = AccountItem.samples[1].id
         workspace.authenticationMode = .landing
-        try #require(addProfile.didFinishSignIn(in: workspace, presentationID: id))
-        #expect(await waitFor(attempts: 20) { content.frame.size != form } == false)
+        if restoresCheckpoint {
+            try #require(addProfile.didFinishSignIn(in: workspace, presentationID: id))
+            #expect(await waitFor(attempts: 20) { content.frame.size != form } == false)
 
-        // The shell waits for its roster reload after restoring an already-ready checkpoint.
-        model.start()
-        try #require(await host.settle { model.hasReadCheckpoint && model.canEnterChats })
-        #expect(await waitFor(attempts: 20) { content.frame.size != form } == false)
+            // The shell waits for its roster reload after restoring an already-ready checkpoint.
+            model.start()
+            try #require(await host.settle { model.hasReadCheckpoint && model.canEnterChats })
+            content.layoutSubtreeIfNeeded()
+            try Self.pressReturn(in: sheet)
+            #expect(
+                await waitFor(attempts: 20) {
+                    content.frame.size != form || workspace.authenticationMode != .landing
+                } == false)
+        }
+
+        // Direct sign-in reaches Chats in the same turn. Hold the sheet through native
+        // dismissal and let SwiftUI update its key equivalents before pressing Return.
+        workspace.phase = .ready
+        #expect(
+            await waitFor(attempts: 20) {
+                content.layoutSubtreeIfNeeded()
+                return content.frame.size != form
+            } == false)
+        try Self.pressReturn(in: sheet)
+        #expect(
+            await waitFor(attempts: 20) {
+                content.layoutSubtreeIfNeeded()
+                return content.frame.size != form || workspace.authenticationMode != .landing
+            } == false)
         #expect(host.window.attachedSheet === sheet)
         #expect(host.window.frame.size == parent)
     }
 
     private static let cardSize = NSSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
     private static let windowWidth: CGFloat = 600
+
+    private static func pressReturn(in window: NSWindow) throws {
+        let event = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        _ = window.performKeyEquivalent(with: event)
+    }
 
     /// On a short display the initial position may already be the visible top left.
     private static func movedCorner(in screen: NSRect, from card: NSRect) -> NSPoint {

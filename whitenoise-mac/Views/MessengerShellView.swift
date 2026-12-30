@@ -340,6 +340,14 @@ private struct DetailPaneView: View {
         let phase = addProfile.coversOrigin(in: workspace) ? .ready : workspace.phase
         return phase == .ready && workspace.signedInAccounts.isEmpty ? .onboarding : phase
     }
+
+    /// After cancelling setup and signing in to a different account, the previous
+    /// checkpoint can still be present until the app replaces its account scope.
+    private var activeOnboarding: OnboardingCoordinator? {
+        guard let scope = session.accountScope, scope.account.id == workspace.activeAccountId else { return nil }
+        return scope.onboarding
+    }
+
     @Binding var isDeletingMessageSelection: Bool
 
     var body: some View {
@@ -353,7 +361,7 @@ private struct DetailPaneView: View {
                     // Once the origin changes, the active form or setup belongs to the sheet.
                     Color.clear
                 } else {
-                    OnboardingView(model: session.accountScope?.onboarding)
+                    OnboardingView(model: activeOnboarding)
                 }
             case .failed(let message):
                 FailureView(message: message)

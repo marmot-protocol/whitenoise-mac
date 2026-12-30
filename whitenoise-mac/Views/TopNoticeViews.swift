@@ -116,6 +116,7 @@ struct BackgroundStatusBanner: View {
 
 struct BackgroundStatusBannerContent: View {
     @Environment(\.isStandaloneOnboarding) private var isStandalone
+    @Environment(\.onboardingCardIsOffline) private var isOffline
     @Environment(\.wnNoteFill) private var noteFill
     let status: String
     let onDismiss: () -> Void
@@ -131,9 +132,10 @@ struct BackgroundStatusBannerContent: View {
                 .foregroundStyle(WNColor.intentionWarningContent)
                 .accessibilityHidden(true)
             if isStandalone {
-                // A message can list every skipped invitee. Leave room for the form and
-                // keep Dismiss beside the first line even on the shortest card.
-                FittedHeightLayout(maximumHeight: OnboardingLayout.minimumCardHeight / 4) {
+                // Long messages scroll beside Dismiss. When offline, share the space with
+                // the pill to keep both notices above the centred loading indicator.
+                let noticeHeight = OnboardingLayout.minimumCardHeight / 4
+                FittedHeightLayout(maximumHeight: isOffline ? noticeHeight / 2 : noticeHeight) {
                     ViewThatFits(in: .vertical) {
                         message
                         ScrollView {

@@ -23,6 +23,7 @@ struct OnboardingView: View {
     let model: OnboardingCoordinator?
     var addProfile: AddProfileSheetModel?
     @State private var lastPaneHeight: CGFloat?
+    @State private var sheetWasOnWelcome = true
 
     var body: some View {
         // One card, wherever it stands (M-108): the Add Profile sheet over the signed-in app; in the
@@ -43,24 +44,18 @@ struct OnboardingView: View {
 
     private var panes: some View {
         let expectsSetup = addProfile?.showsNewProfileSetup(in: workspace) == true
-        // Sign-in returns to landing while the new account's checkpoint or Chats loads.
-        // Its temporary Welcome or spinner must not shrink the window or sheet in between.
-        let enteringAccount =
-            workspace.authenticationMode == .landing
-            && (workspace.isAuthenticating || (presentation == .window && workspace.activeAccount?.signedOut == false))
-        // An already-ready checkpoint can still be waiting for the shell's roster reload.
-        let awaitingChats = model?.canEnterChats == true && model?.hasEnteredChats == false
-        let isLoading =
-            (expectsSetup || enteringAccount) && (model?.hasReadCheckpoint != true || awaitingChats)
-            && model?.error == nil && model?.recoveryRequired != true && !Self.showsAccountSetup(model)
+        let needsRecovery =
+            model?.recoveryRequired == true || (model?.hasReadCheckpoint == false && model?.error != nil)
+        let showsSetup = Self.showsAccountSetup(model) || (expectsSetup && needsRecovery)
+        // A fast sign-in can go straight from the form to Chats. On the final sheet
+        // layout, keep Welcome only if it was already there when the user cancelled.
+        let isClosing = addProfile?.isPresented(in: workspace) == false
+        let isLoading = isClosing ? !sheetWasOnWelcome : !showsSetup && isWaitingForAccount(expectsSetup: expectsSetup)
+        let showsWelcome = !showsSetup && !isLoading && workspace.authenticationMode == .landing
         return Group {
-            if let model,
-                Self.showsAccountSetup(model)
-                    || (expectsSetup && (model.recoveryRequired || (!model.hasReadCheckpoint && model.error != nil)))
-            {
+            if let model, showsSetup {
                 AccountSetupView(model: model)
-            } else if expectsSetup && model?.hasReadCheckpoint != true {
-                // The new account owns the sheet while its existing checkpoint loads.
+            } else if isLoading {
                 OnboardingLoadingPane()
             } else {
                 switch workspace.authenticationMode {
@@ -75,7 +70,10 @@ struct OnboardingView: View {
                 }
             }
         }
-        .frame(idealHeight: isLoading ? lastPaneHeight : nil)
+        .frame(idealHeight: isLoading || isClosing ? lastPaneHeight : nil)
+        .onChange(of: showsWelcome, initial: true) { _, visible in
+            if presentation == .sheet, !isClosing { sheetWasOnWelcome = visible }
+        }
         .transaction(value: workspace.authenticationMode) { transaction in
             transaction.animation = nil
             if reduceMotion { transaction.disablesAnimations = true }
@@ -99,6 +97,23 @@ struct OnboardingView: View {
             // reloading. One survivor goes straight to Chats, without a stop at the chooser.
             return workspace.activeAccount?.signedOut != false && workspace.signedInAccounts.count != 1
         }
+    }
+
+    /// Sign-in returns to landing before the new checkpoint arrives. A ready checkpoint
+    /// can still be waiting for the shell's roster reload. Keep Welcome's actions out of both.
+    private func isWaitingForAccount(expectsSetup: Bool) -> Bool {
+        guard workspace.phase == .onboarding, workspace.authenticationMode == .landing,
+            workspace.activeAccount?.signedOut == false, workspace.lastError == nil,
+            model?.recoveryRequired != true, model?.hasEnteredChats != true
+        else { return false }
+        // Chats can open Add Profile while the previous sign-in finishes reloading.
+        // Only hold a direct sign-in here once the sheet has left its original account.
+        if presentation == .sheet && !expectsSetup {
+            return workspace.isAuthenticating && addProfile?.coversOrigin(in: workspace) == false
+        }
+        // Losing the subscription after a ready read doesn't stop the shell opening Chats.
+        if model?.canEnterChats == true { return true }
+        return model?.error == nil && (workspace.isAuthenticating || model?.hasReadCheckpoint != true)
     }
 
     /// Whether the account-setup pane stands in for the sign-in panes: only for a checkpoint the
