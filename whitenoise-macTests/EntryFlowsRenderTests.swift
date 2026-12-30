@@ -18,7 +18,7 @@ import Testing
 
     // MARK: - #1106 Account setup & sign-up
 
-    @MainActor @Observable private final class RecoveryWindowState {
+    @MainActor @Observable fileprivate final class RecoveryWindowState {
         var appearsActive = true
         var renderedInactive = false
     }
