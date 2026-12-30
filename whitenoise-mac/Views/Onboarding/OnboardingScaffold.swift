@@ -69,8 +69,8 @@ extension View {
         @ViewBuilder _ actions: () -> Actions
     ) -> some View {
         OnboardingColumnLayout(spacing: spacing) {
-            // Read the scroll viewport in the same layout pass. Saving the last viewport in
-            // state would also make it the minimum height when the window next asks to shrink.
+            // Only placement reads the viewport. Its last height must never affect the
+            // ideal size the window asks for when a pane shrinks.
             Color.clear
                 .frame(height: 0)
                 .containerRelativeFrame(.vertical)
@@ -118,18 +118,21 @@ private struct OnboardingColumnLayout: Layout {
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let viewport = subviews.first, let footer = subviews.last else { return .zero }
-        let available = viewport.sizeThatFits(column).height
+        guard let footer = subviews.last else { return .zero }
         let body = layoutBody(subviews)
         let actions = footer.sizeThatFits(column).height
         let gap = body > 0 && actions > 0 ? OnboardingLayout.contentToActionsSpacing : 0
         let bottom = actions > 0 ? OnboardingLayout.cardBottomInset : top
-        let height = top + body + gap + actions + bottom
-        return CGSize(width: OnboardingLayout.contentWidth, height: max(available.isFinite ? available : 0, height))
+        return CGSize(width: OnboardingLayout.contentWidth, height: top + body + gap + actions + bottom)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let viewport = subviews.first, let footer = subviews.last else { return }
+        // OnboardingCardScroll centres a short document. Its spare space is split evenly
+        // above and below the column. A long document already has its full height.
+        let available = viewport.sizeThatFits(column).height
+        let spare = available.isFinite ? max(0, available - bounds.height) : 0
+        let bounds = bounds.insetBy(dx: 0, dy: -spare / 2)
         let body = layoutBody(subviews)
         let actions = footer.sizeThatFits(column).height
         let bottom = bounds.maxY - (actions > 0 ? OnboardingLayout.cardBottomInset : 0)

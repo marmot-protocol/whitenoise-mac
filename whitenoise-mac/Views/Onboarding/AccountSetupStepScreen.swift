@@ -278,7 +278,7 @@ struct AccountSetupCallout<Lines: View>: View {
                         )
                 }
             }
-            .frame(width: 22, height: 22)
+            .frame(width: 22)
             .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 6) {

@@ -196,6 +196,29 @@ import Testing
         #expect(abs(geometry.documentHeight - expectedHeight) <= 1)
     }
 
+    /// Collapsing a long notice should let the host shrink even while the old viewport is tall.
+    @Test func aShortStepReportsItsNaturalHeightAfterScrollingContentCollapses() {
+        func step(expanded: Bool) -> some View {
+            AccountSetupStepLayout {
+                Color.clear.frame(height: 40)
+            } content: {
+                Color.clear.frame(height: expanded ? 800 : 60)
+            } actions: {
+                Color.clear.frame(height: 40)
+            }
+            .frame(width: 480)
+        }
+
+        let host = NSHostingView(rootView: step(expanded: true))
+        host.frame.size = CGSize(width: 480, height: 680)
+        host.layoutSubtreeIfNeeded()
+        host.rootView = step(expanded: false)
+        host.layoutSubtreeIfNeeded()
+        let height = host.intrinsicContentSize.height
+        let naturalHeight: CGFloat = 8 + 40 + 24 + 60 + 24 + 40 + 40
+        #expect(height == naturalHeight)
+    }
+
     /// A short status message sits halfway between the header and the action group. Without
     /// actions the message gets the whole viewport, including the space reserved for buttons.
     @Test(arguments: [(true, 60), (false, 60), (false, 336)])
