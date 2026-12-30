@@ -18,8 +18,26 @@ import Testing
 
     // MARK: - #1106 Account setup & sign-up
 
-    /// A new unreadable checkpoint needs its own explicit confirmation, even for the same profile.
+    @MainActor @Observable private final class RecoveryWindowState {
+        var appearsActive = true
+        var renderedInactive = false
+    }
+
+    /// The sheet taking focus must leave the question open. A new unreadable checkpoint
+    /// needs its own explicit confirmation, even for the same profile.
     @Test func recoveryConfirmationClosesWhenTheAttemptChanges() async throws {
+        struct RecoveryControl: View {
+            let model: OnboardingCoordinator
+            let window: RecoveryWindowState
+
+            var body: some View {
+                AccountSetupRecoveryButton(model: model)
+                    .onboardingPaneControls()
+                    .environment(\.appearsActive, window.appearsActive)
+                    .onChange(of: window.appearsActive) { _, active in window.renderedInactive = !active }
+            }
+        }
+
         let runtime = FakeMarmotRuntime(accounts: [])
         var snapshot = F.snapshot(steps: [])
         snapshot.recoveryEpoch = "first"
@@ -30,7 +48,8 @@ import Testing
         try #require(await waitFor { model.isObserving })
         let subscription = try #require(runtime.onboardingSubscription)
         let size = CGSize(width: 480, height: 400)
-        let host = HostedViewWindow(AccountSetupRecoveryButton(model: model).onboardingPaneControls(), size: size)
+        let window = RecoveryWindowState()
+        let host = HostedViewWindow(RecoveryControl(model: model, window: window), size: size)
         defer {
             if let sheet = host.window.attachedSheet {
                 host.window.endSheet(sheet, returnCode: .cancel)
@@ -46,6 +65,17 @@ import Testing
         let cancel = try #require(controls.first { $0.keyEquivalent == "\u{1b}" })
         #expect(recover.keyEquivalent.isEmpty)
         #expect(await host.settle { sheet.firstResponder === cancel })
+
+        // An offscreen window doesn't reliably lose key status when the alert opens.
+        // Reproduce the appearance change before replacing the checkpoint.
+        window.appearsActive = false
+        try #require(await host.settle { window.renderedInactive })
+        // The original sheet disappeared about 300 ms after presentation. Keep this
+        // checkpoint unchanged long enough to distinguish that from invalidation below.
+        let lostConfirmation = await host.settle(timeout: .milliseconds(500)) {
+            host.window.attachedSheet !== sheet || host.window.sheets.count != 1
+        }
+        try #require(!lostConfirmation)
 
         snapshot.recoveryEpoch = "second"
         subscription.deliver(snapshot)

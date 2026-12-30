@@ -332,11 +332,15 @@ struct AccountSetupRecoveryButton: View {
         // Closing sign-in can also make the coordinator busy. Only a confirmed
         // recovery should change the label to “Recovering…”.
         let titleKey = isRecovering ? "Recovering…" : "Recover Sign-In Setup…"
-        OnboardingActionButton(title: L10n.string(titleKey, locale: locale), isLoading: isRecovering) {
-            guard let attempt, attempt == Attempt(model) else { return }
-            pending = attempt
+        // When the sheet becomes key, the button swaps styles. Keep the confirmation
+        // on a stable parent so replacing the button doesn't dismiss the sheet.
+        VStack(spacing: 0) {
+            OnboardingActionButton(title: L10n.string(titleKey, locale: locale), isLoading: isRecovering) {
+                guard let attempt, attempt == Attempt(model) else { return }
+                pending = attempt
+            }
+            .disabled(attempt == nil)
         }
-        .disabled(attempt == nil)
         .noDefaultConfirmation(item: $pending) { request in
             NoDefaultConfirmationContent(
                 title: L10n.string("Recover and Sign Out?", locale: locale),
