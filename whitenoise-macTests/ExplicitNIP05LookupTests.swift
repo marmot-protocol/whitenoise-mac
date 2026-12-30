@@ -309,4 +309,107 @@ struct ExplicitNIP05LookupTests: WorkspaceTestSupport {
         #expect(clicked)
         #expect(lookupClicks == 1)
     }
+
+    @Test func resolvedRecipientIsExcludedCaseInsensitivelySoKeyboardNavigationReachesLaterRows() {
+        let resolvedHex = String(repeating: "a", count: 64)
+        let otherKnownHex = String(repeating: "b", count: 64)
+        let discoveredHex = String(repeating: "c", count: 64)
+
+        let raw = MergedComposeResults(
+            known: [
+                ComposeContact(
+                    accountIdHex: otherKnownHex,
+                    npub: "npub1b",
+                    displayName: "Example Alpha",
+                    publishedDisplayName: "Example Alpha",
+                    displayNameIsPrivate: false,
+                    pictureURL: nil,
+                    lastActivity: nil
+                ),
+                ComposeContact(
+                    accountIdHex: resolvedHex.uppercased(),
+                    npub: "npub1a",
+                    displayName: "Example Team",
+                    publishedDisplayName: "Example Team",
+                    displayNameIsPrivate: false,
+                    pictureURL: nil,
+                    lastActivity: nil
+                ),
+            ],
+            discovered: [
+                DiscoveredPerson(
+                    accountIdHex: resolvedHex,
+                    npub: "npub1a",
+                    radius: 1,
+                    providerRank: nil,
+                    matchQualityRank: 0,
+                    matchedFieldRank: 0,
+                    displayName: "Example Duplicate",
+                    pictureURL: nil
+                ),
+                DiscoveredPerson(
+                    accountIdHex: discoveredHex,
+                    npub: "npub1c",
+                    radius: 2,
+                    providerRank: nil,
+                    matchQualityRank: 0,
+                    matchedFieldRank: 0,
+                    displayName: "Example Later",
+                    pictureURL: nil
+                ),
+            ]
+        )
+
+        let deduplicated = ComposeNIP05LookupSection.excludingResolvedRecipient(
+            from: raw,
+            resolvedAccountIdHex: resolvedHex
+        )
+        #expect(deduplicated.known.map(\.accountIdHex) == [otherKnownHex])
+        #expect(deduplicated.discovered.map(\.accountIdHex) == [discoveredHex])
+
+        // Keyboard traversal across [resolved, otherKnown, discovered] advances cleanly to the last row.
+        let entries = [resolvedHex, otherKnownHex, discoveredHex].map { id in
+            ComposeKeyboardEntry(id: id) {}
+        }
+        var highlighted: String?
+        #expect(ComposeKeyboardNavigation.handle(.down, entries: entries, highlighted: &highlighted))
+        #expect(highlighted == resolvedHex)
+        #expect(ComposeKeyboardNavigation.handle(.down, entries: entries, highlighted: &highlighted))
+        #expect(highlighted == otherKnownHex)
+        #expect(ComposeKeyboardNavigation.handle(.down, entries: entries, highlighted: &highlighted))
+        #expect(highlighted == discoveredHex)
+    }
+
+    @Test func blockedResolvedRecipientHidesLookUpButton() async throws {
+        let candidate = try #require(NIP05Identifier.explicitLookup(for: "example.com"))
+        let blockedRecipient = NewChatRecipient(
+            sourceQuery: "example.com",
+            memberRef: String(repeating: "d", count: 64),
+            accountIdHex: String(repeating: "d", count: 64),
+            npub: "npub1blocked",
+            displayName: "Blocked User",
+            pictureURL: nil
+        )
+        var lookupClicks = 0
+        let view = VStack(alignment: .leading, spacing: 4) {
+            ComposeNIP05LookupSection(
+                candidate: candidate,
+                isResolving: false,
+                resolvedRecipient: blockedRecipient,
+                isBlocked: true,
+                lookupError: nil,
+                onLookup: { lookupClicks += 1 },
+                onSelect: { _ in }
+            )
+        }
+        .padding(12)
+        .frame(width: 320, height: 120)
+
+        let host = HostedViewWindow(view, size: CGSize(width: 320, height: 120))
+        defer { host.close() }
+        let rep = try #require(await host.steadyDrawing(timeout: .seconds(5)))
+        #expect(DrawnText.contains("This person is blocked.", in: rep))
+        #expect(!DrawnText.contains("Look up example.com", in: rep))
+        #expect(lookupClicks == 0)
+    }
 }

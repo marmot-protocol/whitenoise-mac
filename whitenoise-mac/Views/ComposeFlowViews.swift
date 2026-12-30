@@ -93,8 +93,14 @@ struct NewChatPanelView: View {
                                 directChatChooser.choose(recipient, from: chooserSource)
                             }
                         } else {
-                            let results = workspace.composeSearchResults(matching: trimmedQuery)
                             let nip05Candidate = NIP05Identifier.explicitLookup(for: trimmedQuery)
+                            let resolvedNIP05 =
+                                nip05Candidate != nil && !workspace.isResolvingNewChat
+                                ? workspace.resolvedNewChatRecipient : nil
+                            let results = ComposeNIP05LookupSection.excludingResolvedRecipient(
+                                from: workspace.composeSearchResults(matching: trimmedQuery),
+                                resolvedAccountIdHex: resolvedNIP05?.accountIdHex
+                            )
                             if let nip05Candidate {
                                 ComposeNIP05LookupSection(
                                     candidate: nip05Candidate,
@@ -280,15 +286,20 @@ struct NewChatPanelView: View {
             else { return [] }
             return [chatEntry(id: recipient.accountIdHex, recipient: recipient)]
         }
-        let results = workspace.composeSearchResults(matching: trimmedQuery)
+        let hasNIP05Candidate = NIP05Identifier.explicitLookup(for: trimmedQuery) != nil
+        let resolvedNIP05 =
+            hasNIP05Candidate && !workspace.isResolvingNewChat ? workspace.resolvedNewChatRecipient : nil
+        let results = ComposeNIP05LookupSection.excludingResolvedRecipient(
+            from: workspace.composeSearchResults(matching: trimmedQuery),
+            resolvedAccountIdHex: resolvedNIP05?.accountIdHex
+        )
         var nip05Entries: [ComposeKeyboardEntry] = []
-        if NIP05Identifier.explicitLookup(for: trimmedQuery) != nil {
-            if !workspace.isResolvingNewChat,
-                let recipient = workspace.resolvedNewChatRecipient,
-                isAllowed(accountID: recipient.accountIdHex)
-            {
-                nip05Entries = [chatEntry(id: recipient.accountIdHex, recipient: recipient)]
-            } else if !workspace.isResolvingNewChat {
+        if hasNIP05Candidate, !workspace.isResolvingNewChat {
+            if let recipient = resolvedNIP05 {
+                if isAllowed(accountID: recipient.accountIdHex) {
+                    nip05Entries = [chatEntry(id: recipient.accountIdHex, recipient: recipient)]
+                }
+            } else {
                 nip05Entries = [
                     ComposeKeyboardEntry(id: ComposeNIP05LookupSection.lookupKeyboardID) {
                         runExplicitNIP05Lookup()
@@ -526,8 +537,14 @@ struct MemberSearchResults: View {
                             onSelect: toggle
                         )
                     } else {
-                        let results = workspace.composeSearchResults(matching: trimmedQuery)
                         let nip05Candidate = NIP05Identifier.explicitLookup(for: trimmedQuery)
+                        let resolvedNIP05 =
+                            nip05Candidate != nil && !workspace.isResolvingNewChat
+                            ? workspace.resolvedNewChatRecipient : nil
+                        let results = ComposeNIP05LookupSection.excludingResolvedRecipient(
+                            from: workspace.composeSearchResults(matching: trimmedQuery),
+                            resolvedAccountIdHex: resolvedNIP05?.accountIdHex
+                        )
                         if let nip05Candidate {
                             let resolved = workspace.resolvedNewChatRecipient
                             let resolvedIsLocked = resolved.map { isLocked($0.accountIdHex) } ?? false
@@ -606,8 +623,7 @@ struct MemberSearchResults: View {
     private var showsExplicitNIP05LookupRow: Bool {
         NIP05Identifier.explicitLookup(for: trimmedQuery) != nil
             && !workspace.isResolvingNewChat
-            && (workspace.resolvedNewChatRecipient == nil
-                || workspace.resolvedNewChatRecipient.map { !isAllowed(accountID: $0.accountIdHex) } == true)
+            && workspace.resolvedNewChatRecipient == nil
     }
 
     private var keyboardEntriesKey: KeyboardEntriesKey {
@@ -659,13 +675,16 @@ struct MemberSearchResults: View {
             guard !workspace.isResolvingNewChat, let recipient = workspace.resolvedNewChatRecipient else { return [] }
             recipients = [recipient]
         } else {
-            let results = workspace.composeSearchResults(matching: trimmedQuery)
+            let hasNIP05Candidate = NIP05Identifier.explicitLookup(for: trimmedQuery) != nil
+            let resolvedNIP05 =
+                hasNIP05Candidate && !workspace.isResolvingNewChat ? workspace.resolvedNewChatRecipient : nil
+            let results = ComposeNIP05LookupSection.excludingResolvedRecipient(
+                from: workspace.composeSearchResults(matching: trimmedQuery),
+                resolvedAccountIdHex: resolvedNIP05?.accountIdHex
+            )
             var combined: [NewChatRecipient] = []
-            if NIP05Identifier.explicitLookup(for: trimmedQuery) != nil,
-                !workspace.isResolvingNewChat,
-                let resolved = workspace.resolvedNewChatRecipient
-            {
-                combined.append(resolved)
+            if let resolvedNIP05 {
+                combined.append(resolvedNIP05)
             }
             combined.append(contentsOf: results.known.map(\.recipient))
             combined.append(contentsOf: results.discovered.map(\.recipient))
@@ -1269,6 +1288,22 @@ private struct ComposeIdentifierResults: View {
 struct ComposeNIP05LookupSection: View {
     static let lookupKeyboardID = "compose.nip05.lookup"
 
+    /// Excludes an explicitly resolved NIP-05 account (case-insensitively) from remaining
+    /// `Contacts` and `People` search results so the same person is never drawn twice or
+    /// duplicated in `ComposeKeyboardNavigation` entries.
+    static func excludingResolvedRecipient(
+        from results: MergedComposeResults,
+        resolvedAccountIdHex: String?
+    ) -> MergedComposeResults {
+        guard let excluded = resolvedAccountIdHex?.lowercased(), !excluded.isEmpty else {
+            return results
+        }
+        return MergedComposeResults(
+            known: results.known.filter { $0.accountIdHex.lowercased() != excluded },
+            discovered: results.discovered.filter { $0.accountIdHex.lowercased() != excluded }
+        )
+    }
+
     let candidate: NIP05Identifier.LookupCandidate
     let isResolving: Bool
     let resolvedRecipient: NewChatRecipient?
@@ -1299,8 +1334,16 @@ struct ComposeNIP05LookupSection: View {
             ) {
                 onSelect(recipient)
             }
+            .id(recipient.accountIdHex)
             .disabled(isDisabled)
             .accessibilityIdentifier("compose.nip05.result")
+        } else if resolvedRecipient != nil, isBlocked {
+            Text(L10n.string("This person is blocked."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+                .padding(.vertical, 4)
+                .accessibilityIdentifier("compose.nip05.blocked")
         } else {
             ComposeActionRow(
                 symbol: "globe",
@@ -1311,14 +1354,7 @@ struct ComposeNIP05LookupSection: View {
             .id(Self.lookupKeyboardID)
             .accessibilityIdentifier("compose.nip05.lookup")
 
-            if resolvedRecipient != nil, isBlocked {
-                Text(L10n.string("This person is blocked."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
-                    .padding(.vertical, 4)
-                    .accessibilityIdentifier("compose.nip05.blocked")
-            } else if let lookupError {
+            if let lookupError {
                 Text(lookupError)
                     .font(.caption)
                     .foregroundStyle(WNColor.intentionErrorContent)
