@@ -20,16 +20,22 @@
                 await base.act(app)
                 await app.wait { alternative.map(app.shows) == true || app.canPress(control) }
                 if alternative.map(app.shows) == true { return }
-                // A step that is still settling can miss the first press.
-                for _ in 0..<5 where !Task.isCancelled && !app.showsText(text()) {
-                    await app.press(control)
-                    for _ in 0..<20 where !Task.isCancelled && !app.showsText(text()) {
-                        try? await Task.sleep(for: .milliseconds(75))
-                    }
-                }
+                await pressUntilShown(control, in: app, showing: text)
             }
             return DebugScreen(title, note, scene).shows(in: place) { app in
                 alternative.map(app.shows) == true || app.showsText(text())
+            }
+        }
+
+        private static func pressUntilShown(
+            _ control: String, in app: DebugApp, showing text: @MainActor () -> String
+        ) async {
+            // A step that is still settling can miss the first press.
+            for _ in 0..<5 where !Task.isCancelled && !app.showsText(text()) {
+                await app.press(control)
+                for _ in 0..<20 where !Task.isCancelled && !app.showsText(text()) {
+                    try? await Task.sleep(for: .milliseconds(75))
+                }
             }
         }
 
@@ -191,12 +197,13 @@
                     DebugSetup.step(.relays, .needsInput, actions: [.approveRepair, .cancelRepair]),
                     proposal: DebugSetup.relayProposal(
                         .relays, writes: ["wss://relay.example.com", "wss://nos.example.net"])),
-                pressed(
-                    "save anyway", "The latest relay list couldn’t be confirmed.", on: unconfirmedRelays(),
-                    "Save Relay Changes", showing: "Save Anyway", in: .cardWithAlert),
+                DebugScreen(
+                    "save anyway", "The latest relay list couldn’t be confirmed.",
+                    unconfirmedRelays().then { await askToSaveRelays($0) }
+                ).shows(in: .cardWithAlert) { $0.canPress("Save Anyway") },
                 held(
                     "saving anyway", "Save Anyway was pressed and the list is being shared.",
-                    on: unconfirmedRelays(hold: true), pressing: ["Save Relay Changes", "Save Anyway"]),
+                    on: unconfirmedRelays(hold: true).then { await askToSaveRelays($0) }, pressing: ["Save Anyway"]),
                 failedSave,
                 failedSave.askingAgain(
                     "saving anyway again", "Save Anyway was pressed again after a failure.",
@@ -251,11 +258,19 @@
             }
         }
 
+        /// Only newer versions mark the confirmation step with an ellipsis.
+        private static func askToSaveRelays(_ app: DebugApp) async {
+            let titles = ["Save Relay Changes…", "Save Relay Changes"]
+            await app.wait { titles.contains(where: app.canPress) }
+            guard !Task.isCancelled, let title = titles.first(where: app.canPress) else { return }
+            await pressUntilShown(title, in: app) { "Save Anyway" }
+        }
+
         private static func saveAnyway(_ app: DebugApp) async {
-            for button in ["Save Relay Changes", "Save Anyway"] {
-                await app.wait { app.canPress(button) }
-                await app.press(button)
-            }
+            await askToSaveRelays(app)
+            await app.wait { app.canPress("Save Anyway") }
+            guard !Task.isCancelled else { return }
+            await app.press("Save Anyway")
         }
 
         static func unconfirmedRelays(hold: Bool = false, refusal: MarmotKitError? = nil) -> DebugScenario {
