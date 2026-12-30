@@ -352,7 +352,10 @@ final class AccountScope {
         }
         chatReplacements = ChatReplacement.announcements(from: runtime)
             .filter { $0.accountId == account.id }
-            .sink { readAloud.conversationWasReplaced(groupIdHex: $0.oldGroupIdHex, by: $0.newGroupIdHex) }
+            .sink { [translationSettings] in
+                readAloud.conversationWasReplaced(groupIdHex: $0.oldGroupIdHex, by: $0.newGroupIdHex)
+                translationSettings.chatWasReplaced($0.oldGroupIdHex, by: $0.newGroupIdHex)
+            }
         chatDeletions = DeletedChat.announcements(from: runtime)
             .filter { $0.accountId == account.id }
             .sink { readAloud.conversationWasDeleted(groupIdHex: $0.groupIdHex) }

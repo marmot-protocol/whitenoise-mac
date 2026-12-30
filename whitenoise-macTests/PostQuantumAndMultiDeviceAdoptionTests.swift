@@ -362,6 +362,44 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
         #expect(runtime.storedMessageDraft(accountRef: Self.alice.label, groupIdHex: "new") == nil)
     }
 
+    /// Only the translation settings still name the old chat, so nothing in memory moves with it. MDK can say
+    /// late where it went, when a sent message is already being edited in the new chat and the draft of that
+    /// one is still being read.
+    @Test func anEditInTheNewChatOutlivesALateMoveOfTheTranslationChoice() async throws {
+        let runtime = Self.runtimeWithTwoChats()
+        Self.replaceOldChat(in: runtime)
+        let settings = MessageTranslationSettingsFileStore(storageRootPath: runtime.storageRootPath)
+        try settings.write(
+            MessageTranslationSettingsRecord(automaticByChat: ["old": false]), forAccountId: Self.alice.label)
+        runtime.presentedChatListRowError = FakeMarmotRuntimeError.unused
+        let state = try await Self.launch(runtime, showing: "new")
+        #expect(try settings.load(forAccountId: Self.alice.label)?.automaticByChat == ["old": false])
+
+        runtime.messageDraftReadGateEnabled = true
+        defer { runtime.releaseMessageDraftReadGate() }
+        let restore = Task { @MainActor in
+            await state.restoreComposerDraftIfNeeded(accountId: Self.alice.label, groupIdHex: "new")
+        }
+        try #require(await waitFor { runtime.didReachMessageDraftReadGate })
+        state.startEditingMessage(
+            MessageItem(id: "sent", senderName: "Alice", body: "Sent text", sentAt: .now, isOutgoing: true))
+        try #require(state.editingMessageContext?.targetMessageId == "sent")
+
+        runtime.presentedChatListRowError = nil
+        await state.reloadChats(forceFreshSnapshot: true)
+
+        #expect(try settings.load(forAccountId: Self.alice.label)?.automaticByChat == ["new": false])
+        let restoreAfterMove = state.composerDraftRestores[Self.draftKey("new")]
+        #expect(restoreAfterMove != nil && restoreAfterMove != .settled)
+        #expect(state.editingMessageContext?.targetMessageId == "sent")
+        #expect(state.draftText == "Sent text")
+
+        runtime.releaseMessageDraftReadGate()
+        await restore.value
+        #expect(state.editingMessageContext?.targetMessageId == "sent")
+        #expect(state.draftText == "Sent text")
+    }
+
     /// A chat that is replaced takes the messages still going out of it along. They have to finish
     /// in the new chat: each text shows there how it ended, and the ones waiting their turn still go
     /// out, in the order they were sent.
