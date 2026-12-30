@@ -5,6 +5,7 @@
 //  One onboarding push button, tier and all.
 //
 
+import AppKit
 import SwiftUI
 
 /// Which tier an onboarding action is.
@@ -47,10 +48,20 @@ struct OnboardingActionButton: View {
     var isLoading = false
     let action: () -> Void
 
+    private var isRepeatedInput: Bool {
+        guard let event = NSApp.currentEvent else { return false }
+        switch event.type {
+        case .keyDown: return event.isARepeat
+        case .leftMouseDown, .leftMouseUp: return event.clickCount > 1
+        default: return false
+        }
+    }
+
     var body: some View {
         let shownTier: OnboardingActionTier = tier == .primary && !appearsActive ? .secondary : tier
         Button {
-            guard !isLoading else { return }
+            // A second click or held key can otherwise trigger the next step under the same button.
+            guard !isLoading, !isRepeatedInput else { return }
             action()
         } label: {
             OnboardingActionLabel(

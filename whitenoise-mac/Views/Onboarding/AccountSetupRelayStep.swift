@@ -160,8 +160,11 @@ private struct AccountSetupRelayOverview: View {
                 AccountSetupRelayIssues(issues: issues.details, expanded: $issuesExpanded)
                     .padding(.bottom, context.contextKeys.isEmpty ? 0 : OnboardingLayout.actionSpacing)
             }
-            // A session error owns the notice. Keep this check’s cause beside its guidance.
-            if showSettledDetails, !context.isInterrupted, context.error != nil, issues.cause.count > 0 {
+            // Keep the check’s cause visible when saving defaults hides its notice
+            // or when a session error takes the notice’s place.
+            if showSettledDetails, !context.isInterrupted, issues.cause.count > 0,
+                context.error != nil || active == .useDefaults
+            {
                 AccountSetupRelayIssues(issues: issues.cause, expanded: .constant(false))
             }
             guidance(context)
