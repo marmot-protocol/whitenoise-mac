@@ -55,7 +55,8 @@ struct RemoteSignerSettingsSection: View {
                     challenge: challenge,
                     hasAcknowledged: model.hasAcknowledgedAuth,
                     onAcknowledge: { model.acknowledgeAuthChallenge() },
-                    onCancel: { model.cancelAuthChallenge() }
+                    onCancel: { model.cancelAuthChallenge() },
+                    isInlineInSettings: true
                 )
                 .padding(.vertical, 4)
             }
@@ -134,8 +135,9 @@ struct RemoteSignerSettingsSection: View {
             OnboardingCard {
                 RemoteSignerFlowPane(
                     model: model.reconnectModel,
-                    titleKey: "Profile Keys",
+                    titleKey: "Reconnect Signer",
                     showsWelcomeHero: false,
+                    isSettingsSheet: true,
                     isExternalBusy: model.isBusy,
                     runtimeProvider: { model.runtime },
                     onExitFlow: { model.dismissReconnectSheet() },

@@ -31,6 +31,8 @@ final class RemoteSignerSignInModel {
         }
     }
     private(set) var step: Step = .enterLink
+    /// The public key in the submitted link, independent of edits while the session is being prepared.
+    private(set) var reviewedSignerPublicKey: String?
     private(set) var authChallenge: RemoteSignerAuthChallenge?
     private(set) var hasAcknowledgedAuth = false
     /// Inline error shown on `.enterLink` when MDK refuses the link before pairing starts.
@@ -143,6 +145,7 @@ final class RemoteSignerSignInModel {
             linkSpent = false
             authChallenge = nil
             hasAcknowledgedAuth = false
+            reviewedSignerPublicKey = URLComponents(string: uri)?.host
             step = .reviewPermissions(permissions)
         } catch {
             guard !Task.isCancelled, attemptGeneration == generation else { return }
@@ -168,6 +171,7 @@ final class RemoteSignerSignInModel {
         // starts so a subsequent cancellation, timeout, or signer rejection never leaves the
         // credential on the pasteboard.
         linkSpent = true
+        reviewedSignerPublicKey = nil
         bunkerLink = ""
         clipboardScrubber.scrubIfUnchanged()
         entryError = nil
@@ -361,6 +365,7 @@ final class RemoteSignerSignInModel {
     }
 
     private func cancelActiveSessionOnly() {
+        reviewedSignerPublicKey = nil
         let session = activeSession
         activeSession = nil
         session?.cancel()

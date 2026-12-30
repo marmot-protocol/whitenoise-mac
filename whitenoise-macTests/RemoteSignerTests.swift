@@ -66,6 +66,24 @@ import Testing
         #expect(model.draft.isSubmittable)
     }
 
+    @Test func permissionReviewShowsOnlyTheSubmittedSignerPublicKey() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.nextNip46Session = FakeNip46SessionHandle()
+        let scrubber = RemoteSignerClipboardScrubber(pasteboard: FakePasteboard(string: nil))
+        let model = RemoteSignerSignInModel(clipboardScrubber: scrubber)
+        model.bunkerLink = Self.validBunkerURI
+        await model.preparePermissionReview {
+            // Editing during preparation must never attribute this session's grants to a different signer.
+            model.bunkerLink = Self.validBunkerURI.replacingOccurrences(
+                of: Self.validSignerPubkey, with: String(repeating: "b", count: 64)
+            )
+            return runtime
+        }
+        #expect(model.reviewedSignerPublicKey == Self.validSignerPubkey)
+        #expect(model.stepBack())
+        #expect(model.reviewedSignerPublicKey == nil)
+    }
+
     // MARK: - Permission grouping
 
     @Test func permissionGroupsClassifyAllMdkV2GrantsAndUnknownGrants() {
@@ -851,6 +869,16 @@ import Testing
         #expect(registeredCompleted)
         #expect(runtime.nip46RegisteredAccountRefs == ["remote-acc"])
         #expect(runtime.nip46SessionsByAccountRef["remote-acc"] === freshSession)
+    }
+
+    @Test func genericFailureAsksForLinkReentryOnlyAfterPairingStarts() {
+        let error = MarmotKitError.Runtime(details: "Internal diagnostic")
+        let fallback = L10n.string("White Noise couldn’t finish connecting. Enter a bunker link to try again.")
+        for context in [RemoteSignerErrorCopy.Context.signIn, .reconnect] {
+            #expect(RemoteSignerErrorCopy.message(for: error, context: context) == fallback)
+            #expect(RemoteSignerErrorCopy.message(for: Nip46ErrorFfi.Unsupported, context: context) == fallback)
+        }
+        #expect(RemoteSignerErrorCopy.message(for: error, context: .linkEntry) == UserFacingError.message(for: error))
     }
 
     @Test func remoteSignerErrorCopyDistinguishesAccountBoundAndClientKeyInUseFromBusy() {

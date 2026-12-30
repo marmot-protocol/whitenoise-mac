@@ -327,10 +327,15 @@ nonisolated enum RemoteSignerErrorCopy {
                     locale: locale
                 )
             default:
-                return UserFacingError.message(for: error)
+                break
             }
         }
-        return UserFacingError.message(for: error)
+        let fallback = context.needsLinkReentry ? pairingFallback(locale: locale) : nil
+        return UserFacingError.message(for: error, fallback: fallback)
+    }
+
+    private static func pairingFallback(locale: Locale) -> String {
+        L10n.string("White Noise couldn’t finish connecting. Enter a bunker link to try again.", locale: locale)
     }
 
     private static func nip46Message(_ reason: Nip46ErrorFfi, context: Context, locale: Locale) -> String {
@@ -338,7 +343,7 @@ nonisolated enum RemoteSignerErrorCopy {
         case .Invalid:
             L10n.string(
                 context == .linkEntry
-                    ? "This bunker link is invalid or expired. Paste a new one from your signer app to continue."
+                    ? "This bunker link is invalid or expired. Try again or paste a new link from your signer app."
                     : "This bunker link is invalid or has expired. Create a new link in your signer and try again.",
                 locale: locale
             )
@@ -402,12 +407,9 @@ nonisolated enum RemoteSignerErrorCopy {
         case .Cancelled:
             L10n.string("Connection cancelled.", locale: locale)
         case .ProxyConfig, .Unsupported, .Storage, .RequestNotFound:
-            L10n.string(
-                context.needsLinkReentry
-                    ? "To try again, copy a bunker link from your signer app."
-                    : "Something went wrong with your signer. Please try again.",
-                locale: locale
-            )
+            context.needsLinkReentry
+                ? pairingFallback(locale: locale)
+                : L10n.string("Something went wrong with your signer. Please try again.", locale: locale)
         }
     }
 }
