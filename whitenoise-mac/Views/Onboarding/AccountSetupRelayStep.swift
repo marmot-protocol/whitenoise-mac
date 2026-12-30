@@ -104,6 +104,11 @@ private struct AccountSetupRelayOverview: View {
     let edit: (OnboardingRepairProposalFfi?) -> Void
     let search: () -> Void
     @State private var active: AccountSetupRelayPlan.Action?
+    /// A checkpoint can clear the error or retry context before the save finishes.
+    /// Keep the starting presentation for findings and guidance only.
+    @State private var defaultsContext: AccountSetupRelayPlan?
+    /// The signer can temporarily replace the disclosure during a save.
+    @State private var issuesExpanded = false
     /// Asking before saving a proposal built on an inconclusive check.
     @State private var confirmsInconclusive = false
 
@@ -112,8 +117,19 @@ private struct AccountSetupRelayOverview: View {
     }
 
     private var isWorking: Bool { model.isBusy || active != nil }
+    private var showSettledDetails: Bool { !isWorking || active == .approve || active == .useDefaults }
 
     var body: some View {
+        // A new checkpoint or a fresh check starts collapsed. Signer approval during a save
+        // still belongs to the same settled checkpoint.
+        content()
+            .onChange(of: showSettledDetails ? model.settledSnapshot : nil) {
+                issuesExpanded = false
+            }
+    }
+
+    @ViewBuilder
+    private func content() -> some View {
         // The proposal and in-flight action survive approval. Only the signer owns controls
         // and progress until the challenge clears.
         if let challenge = model.signerAuthChallenge {
@@ -134,27 +150,27 @@ private struct AccountSetupRelayOverview: View {
     }
 
     private func overview(_ plan: AccountSetupRelayPlan) -> some View {
-        let saving = active == .approve || active == .useDefaults
-        let issues = plan.issueLists
+        let context = defaultsContext ?? plan
+        let issues = context.issueLists
         return AccountSetupStepLayout {
             AccountSetupStepTitle(step: step, headingKey: plan.headingKey(isBusy: model.isBusy, active: active))
         } content: {
             // A disclosure belongs outside the notice, before the separate list of search destinations.
-            if !isWorking, issues.details.count > 0 {
-                AccountSetupRelayIssues(issues: issues.details)
-                    .padding(.bottom, plan.contextKeys.isEmpty ? 0 : OnboardingLayout.actionSpacing)
+            if showSettledDetails, issues.details.count > 0 {
+                AccountSetupRelayIssues(issues: issues.details, expanded: $issuesExpanded)
+                    .padding(.bottom, context.contextKeys.isEmpty ? 0 : OnboardingLayout.actionSpacing)
             }
             // A session error owns the notice. Keep this check’s cause beside its guidance.
-            if !isWorking, !plan.isInterrupted, plan.error != nil, issues.cause.count > 0 {
-                AccountSetupRelayIssues(issues: issues.cause)
+            if showSettledDetails, !context.isInterrupted, context.error != nil, issues.cause.count > 0 {
+                AccountSetupRelayIssues(issues: issues.cause, expanded: .constant(false))
             }
-            guidance(plan)
+            guidance(context)
             if let list = plan.addressList(defaultRelays: defaultRelays, searchRelays: MarmotClient.seedRelays) {
                 AccountSetupRelayAddressList(
                     headerKey: list.headerKey, entries: list.entries, isProposal: plan.proposal != nil
                 )
             }
-            if !isWorking || saving, plan.primaryAction == .approve, plan.proposal?.inconclusive == true {
+            if showSettledDetails, plan.primaryAction == .approve, plan.proposal?.inconclusive == true {
                 Text(L10n.string("The check was incomplete. Some relays may have newer settings.", locale: locale))
                     .font(.body)
                     .fixedSize(horizontal: false, vertical: true)
@@ -207,7 +223,7 @@ private struct AccountSetupRelayOverview: View {
     private func failure(_ plan: AccountSetupRelayPlan, issues: AccountSetupRelayPlan.Issues) -> some View {
         if plan.isInterrupted && plan.showsFailureNotice {
             AccountSetupCallout(titleKey: plan.statusTitleKey, symbol: "network", isError: true) {
-                AccountSetupRelayIssues(issues: issues)
+                AccountSetupRelayIssues(issues: issues, expanded: .constant(false))
                 ForEach(plan.messageKeys, id: \.self) {
                     Text(L10n.string($0, locale: locale))
                 }
@@ -219,7 +235,7 @@ private struct AccountSetupRelayOverview: View {
             }
         } else if plan.showsFailureNotice {
             AccountSetupCallout(titleKey: plan.statusTitleKey, symbol: "network", isError: true) {
-                AccountSetupRelayIssues(issues: issues)
+                AccountSetupRelayIssues(issues: issues, expanded: .constant(false))
                 if let hint = plan.checkHintKey { Text(L10n.string(hint, locale: locale)) }
             }
         }
@@ -233,8 +249,12 @@ private struct AccountSetupRelayOverview: View {
             return
         }
         active = action
+        defaultsContext = action == .useDefaults ? plan : nil
         Task {
-            defer { active = nil }
+            defer {
+                defaultsContext = nil
+                active = nil
+            }
             await perform(action, plan: plan, confirmed: confirmed)
         }
     }
@@ -265,7 +285,7 @@ private struct AccountSetupRelayOverview: View {
 private struct AccountSetupRelayIssues: View {
     @Environment(\.locale) private var locale
     let issues: AccountSetupRelayPlan.Issues
-    @State private var expanded = false
+    @Binding var expanded: Bool
 
     var body: some View {
         if issues.count > 1 {
