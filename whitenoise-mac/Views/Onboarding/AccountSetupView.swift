@@ -17,7 +17,6 @@ import SwiftUI
 /// survives termination because no progress is held only in SwiftUI state. See
 /// `AccountSetupGuide` for what is derived from it.
 struct AccountSetupView: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: OnboardingCoordinator
     @State private var acknowledgesRecoveryRisk = false
 
@@ -43,16 +42,12 @@ struct AccountSetupView: View {
                 )
             }
         }
-        .environment(\.isAccountSetupApproval, model.reconnectingStep == nil)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: model.reviewingStep)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: model.reconnectingStep)
         .accessibilityIdentifier("onboarding.account-setup")
     }
 }
 
 /// A signer request temporarily replaces the checklist and its actions on the same scaffold.
 private struct AccountSetupChecklistPane: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
     let model: OnboardingCoordinator
     let guide: AccountSetupGuide
@@ -81,21 +76,13 @@ private struct AccountSetupChecklistPane: View {
         return model.canStartSessionCommand && guide.phase != .ready
     }
 
-    var body: some View {
-        let showsApprovalHeading = model.signerAuthChallenge != nil && !model.hasAcknowledgedSignerAuth
+    private func checklist() -> some View {
         OnboardingScaffold(
             exit: exit,
-            maximumHeroToContentSpacing: showsApprovalHeading
-                ? OnboardingLayout.heroMarkToTitleSpacing : OnboardingLayout.accountSetupHeroToContentSpacing,
-            hero: {
-                if model.signerAuthChallenge != nil {
-                    OnboardingMarkHero(markWidth: OnboardingLayout.accountSetupMarkWidth)
-                } else {
-                    AccountSetupHeader(guide: guide)
-                }
-            },
+            maximumHeroToContentSpacing: OnboardingLayout.accountSetupHeroToContentSpacing,
+            hero: { AccountSetupHeader(guide: guide) },
             content: {
-                if model.signerAuthChallenge == nil {
+                Group {
                     if guide.phase == .recovery {
                         AccountSetupRecoveryCard(
                             acknowledgesRisk: $acknowledgesRecoveryRisk,
@@ -112,24 +99,37 @@ private struct AccountSetupChecklistPane: View {
                 }
             },
             actions: {
-                if let challenge = model.signerAuthChallenge {
-                    RemoteSignerAuthChallengeCard(
-                        challenge: challenge,
-                        hasAcknowledged: model.hasAcknowledgedSignerAuth,
-                        onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
-                        onCancel: { model.cancelSignerAuthChallenge() }
-                    )
-                } else {
-                    AccountSetupPaneActions(
-                        guide: guide,
-                        model: model,
-                        acknowledgesRecoveryRisk: acknowledgesRecoveryRisk,
-                        review: { model.review($0) }
-                    )
-                }
+                AccountSetupPaneActions(
+                    guide: guide,
+                    model: model,
+                    acknowledgesRecoveryRisk: acknowledgesRecoveryRisk,
+                    review: { model.review($0) }
+                )
             }
         )
-        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: guide)
+    }
+
+    var body: some View {
+        Group {
+            if let challenge = model.signerAuthChallenge {
+                OnboardingScaffold(
+                    exit: exit,
+                    maximumHeroToContentSpacing: 0,
+                    hero: {},
+                    content: {
+                        RemoteSignerAuthChallengeCard(
+                            challenge: challenge,
+                            hasAcknowledged: model.hasAcknowledgedSignerAuth,
+                            onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
+                            onCancel: { model.cancelSignerAuthChallenge() }
+                        )
+                    },
+                    actions: {}
+                )
+            } else {
+                checklist()
+            }
+        }
         // Cancelling signs the profile out and drops the setup so far, so it asks first. Neither
         // button answers Return, which must not cancel; a SwiftUI alert would make one of them the
         // default.
@@ -164,20 +164,28 @@ private struct AccountSetupChecklistPane: View {
 
 // MARK: - Header
 
-/// The pane's hero: the mark with the heading and its line under it, grouped and spaced as Sign
-/// In's are, so the gap before the checklist is the wider one. Its own type rather than an
-/// `OnboardingMarkHero` passed straight in, so its width and heading font are the setup's own.
 private struct AccountSetupHeader: View {
     @Environment(\.locale) private var locale
     let guide: AccountSetupGuide
 
     var body: some View {
-        OnboardingMarkHero(
-            markWidth: OnboardingLayout.accountSetupMarkWidth,
-            title: L10n.string(guide.titleKey, locale: locale),
-            titleFont: OnboardingLayout.paneHeadingFont,
-            subtitle: guide.subtitleKey.map { L10n.string($0, locale: locale) }
-        )
+        VStack(spacing: OnboardingLayout.heroTitleToSubtitleSpacing) {
+            HStack(spacing: 8) {
+                if guide.phase == .cancelling {
+                    ProgressView().controlSize(.small)
+                }
+                Text(L10n.string(guide.titleKey, locale: locale))
+                    .font(OnboardingLayout.paneHeadingFont)
+                    .foregroundStyle(WNColor.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            if guide.showsSubtitle, let subtitle = guide.subtitleKey {
+                Text(L10n.string(subtitle, locale: locale))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: OnboardingLayout.contentWidth)
     }
 }
@@ -216,7 +224,8 @@ struct AccountSetupChecklist: View {
 
 private struct AccountSetupChecklistRow: View {
     @Environment(\.locale) private var locale
-    // Keep the icon and title centered when an interrupted check loses its status line.
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    // Keep the row height stable as a pending check gains or loses its status line.
     @ScaledMetric(relativeTo: .headline) private var twoLineHeight: CGFloat = 32
     let step: OnboardingStepStateFfi
     let isReviewable: Bool
@@ -227,11 +236,12 @@ private struct AccountSetupChecklistRow: View {
         HStack(spacing: 12) {
             AccountSetupCheckIcon(state: state ?? .pending)
                 .frame(width: 24)
+                .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: state)
             VStack(alignment: .leading, spacing: 2) {
                 Text(L10n.string(AccountSetupGuide.titleKey(step.step), locale: locale))
                     .font(.headline)
                     .foregroundStyle(Color(nsColor: .labelColor))
-                if let state {
+                if let state, state != .pending {
                     Text(L10n.string(state.subtitleKey, locale: locale))
                         .font(.subheadline)
                         .foregroundStyle(Color(nsColor: .secondaryLabelColor))
@@ -257,6 +267,9 @@ private struct AccountSetupChecklistRow: View {
             isHovered = hovering
         }
         .accessibilityElement(children: .combine)
+        .accessibilityValue(
+            Text(L10n.string(AccountSetupGuide.CheckState.pending.subtitleKey, locale: locale)),
+            isEnabled: state == .pending)
     }
 }
 
@@ -353,31 +366,42 @@ private struct AccountSetupPaneActions: View {
     let review: (OnboardingStepFfi) -> Void
 
     var body: some View {
-        if let failure = model.visibleChecklistFailure {
-            HStack(alignment: .firstTextBaseline, spacing: OnboardingLayout.actionSpacing) {
-                Image(systemName: "exclamationmark.circle")
-                    .font(.title3)
-                    .foregroundStyle(WNCalloutIntent.error.accent)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    if failure.isCancellation {
-                        Text(L10n.string("Couldn’t Cancel Sign-In", locale: locale))
-                            .font(.headline)
-                            .foregroundStyle(WNCalloutIntent.error.accent)
-                    }
-                    Text(failure.message)
-                        .foregroundStyle(WNColor.textPrimary.opacity(0.85))
-                }
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(spacing: OnboardingLayout.accountSetupHeroToContentSpacing) {
+            if let failure = model.visibleChecklistFailure {
+                failureNotice(failure)
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                WNCalloutIntent.error.background,
-                in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
-            )
-            .accessibilityElement(children: .combine)
+            action()
         }
+    }
+
+    private func failureNotice(_ failure: OnboardingCoordinator.ChecklistFailure) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: OnboardingLayout.actionSpacing) {
+            Image(systemName: "exclamationmark.circle")
+                .font(.title3)
+                .foregroundStyle(WNCalloutIntent.error.accent)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                if failure.isCancellation {
+                    Text(L10n.string("Couldn’t Cancel Sign-In", locale: locale))
+                        .font(.headline)
+                        .foregroundStyle(WNCalloutIntent.error.accent)
+                }
+                Text(failure.message)
+                    .foregroundStyle(WNColor.textPrimary.opacity(0.85))
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            WNCalloutIntent.error.background,
+            in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
+        )
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func action() -> some View {
         if guide.phase == .recovery {
             OnboardingActionButton(
                 title: L10n.string("Recover Sign-In Setup", locale: locale),
@@ -404,14 +428,17 @@ private struct AccountSetupPaneActions: View {
             .keyboardShortcut(model.isBusy ? nil : .defaultAction)
             .accessibilityIdentifier("onboarding.review-step")
         } else if guide.phase == .stopped {
-            OnboardingActionButton(title: L10n.string("Try Again", locale: locale)) {
+            // A cancellation failure is retried from the header. This button resumes setup.
+            let title = model.visibleChecklistFailure?.isCancellation == true ? "Retry Setup" : "Try Again"
+            OnboardingActionButton(title: L10n.string(title, locale: locale)) {
                 model.start()
             }
             .disabled(model.isBusy)
             .keyboardShortcut(model.isBusy ? nil : .defaultAction)
-        } else {
+        } else if guide.phase != .cancelling {
             OnboardingActionButton(
-                title: L10n.string(guide.phase == .cancelling ? "Closing Sign-In…" : "Checking…", locale: locale),
+                title: L10n.string("Checking…", locale: locale),
+                tier: .secondary,
                 isLoading: guide.checkingStep == nil
             ) {}
             .disabled(true)

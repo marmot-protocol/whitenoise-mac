@@ -275,7 +275,17 @@ import Testing
         #expect(await waitFor { model.visibleChecklistFailure == failure })
         #expect(runtime.runOnboardingCallCount == 2)
 
-        #expect(await model.cancel())
+        let gate = AsyncFfiGate()
+        gate.isEnabled = true
+        runtime.beforeOnboardingCancel = { await gate.passIfArmed() }
+        let cancellation = Task { await model.cancel() }
+        await gate.waitUntilReached()
+        #expect(model.isClosingSignIn)
+        #expect(model.visibleChecklistFailure == nil)
+        #expect(await model.cancel() == false)
+
+        gate.release()
+        #expect(await cancellation.value)
         #expect(model.visibleChecklistFailure == nil)
         #expect(model.isClosingSignIn || model.snapshot == nil)
         #expect(await waitFor { model.snapshot == nil && !model.isClosingSignIn })
@@ -289,6 +299,7 @@ import Testing
         runtime.beforeOnboardingCancel = { throw FakeMarmotRuntimeError.unused }
 
         #expect(await model.cancel() == false)
+        #expect(!model.isClosingSignIn)
         let cancellation = try #require(model.visibleChecklistFailure)
         #expect(cancellation.isCancellation)
 

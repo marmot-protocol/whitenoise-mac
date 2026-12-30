@@ -159,7 +159,7 @@ struct AccountSetupGuide: Equatable {
         switch phase {
         case .recovery: "Sign-In Setup Needs Recovery"
         case .attention: "A Little More to Do"
-        case .cancelling: "Closing Sign-In"
+        case .cancelling: "Closing Sign-In…"
         case .ready: "You’re Ready to Chat"
         case .working: "Getting Ready to Chat"
         case .stopped: steps.isEmpty ? "Couldn’t Load Setup" : "Couldn’t Continue Setup"
@@ -169,11 +169,18 @@ struct AccountSetupGuide: Equatable {
     var subtitleKey: String? {
         switch phase {
         case .recovery: "This profile’s saved sign-in setup needs recovery."
-        case .cancelling: "Finishing cancellation. Your saved identity and completed changes will be kept."
-        case .ready, .stopped: nil
+        case .cancelling: "Your saved identity and completed changes will be kept."
+        case .ready: "Open Chats to start messaging."
+        case .stopped: nil
         case .attention: "Review the item below to continue."
         case .working: "We’re checking your profile and connection."
         }
+    }
+
+    /// Whether the header draws `subtitleKey` under the title. Not once setup is ready: the title
+    /// and the Open Chats button under it already say all there is to say.
+    var showsSubtitle: Bool {
+        phase != .ready
     }
 
     /// The step's checklist row label, in sentence case like every row label.

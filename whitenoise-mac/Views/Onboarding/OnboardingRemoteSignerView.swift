@@ -417,7 +417,6 @@ struct RemoteSignerAuthChallengeCard: View {
     @Environment(\.locale) private var locale
     @Environment(\.openURL) private var openURL
     @Environment(\.wnNoteFill) private var noteFill
-    @Environment(\.isAccountSetupApproval) private var isAccountSetup
 
     let challenge: RemoteSignerAuthChallenge
     let hasAcknowledged: Bool
@@ -425,77 +424,24 @@ struct RemoteSignerAuthChallengeCard: View {
     let onCancel: (() -> Void)?
 
     var body: some View {
-        if isAccountSetup {
-            setupApproval()
-        } else {
-            inlineApproval()
-        }
-    }
-
-    private var instructions: String {
-        let key =
-            isAccountSetup
-            ? "Approve the request on %@, then return here and click “I’ve Finished”."
-            : "Your signer asked to open an approval page on %@. Finish approval in your browser, then return here."
-        return String(format: L10n.string(key, locale: locale), locale: locale, challenge.displayHost)
-    }
-
-    @ViewBuilder
-    private func setupApproval() -> some View {
-        if hasAcknowledged {
-            VStack(spacing: OnboardingLayout.actionSpacing) {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text(L10n.string("Waiting for your signer to confirm…", locale: locale))
-                }
-                Text(verbatim: challenge.displayHost)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity)
-            .fixedSize(horizontal: false, vertical: true)
-            .multilineTextAlignment(.center)
-        } else {
-            VStack(spacing: OnboardingLayout.accountSetupHeroToContentSpacing) {
-                VStack(spacing: OnboardingLayout.heroTitleToSubtitleSpacing) {
-                    Text(L10n.string("Signer Approval Required", locale: locale))
-                        .font(OnboardingLayout.paneHeadingFont)
-                    Text(instructions)
-                        .foregroundStyle(.secondary)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-
-                VStack(spacing: OnboardingLayout.actionSpacing) {
-                    OnboardingActionButton(title: L10n.string("Open Approval Page", locale: locale)) {
-                        openURL(challenge.url)
-                    }
-                    .accessibilityIdentifier("remote-signer.open-auth-url")
-
-                    OnboardingActionButton(
-                        title: L10n.string("I’ve Finished", locale: locale), tier: .secondary, action: onAcknowledge
-                    )
-                    .accessibilityIdentifier("remote-signer.complete-auth")
-
-                    if let onCancel {
-                        OnboardingActionButton(
-                            title: L10n.string("Cancel", locale: locale), tier: .secondary, action: onCancel
-                        )
-                    }
-                }
-            }
-            .multilineTextAlignment(.center)
-        }
-    }
-
-    private func inlineApproval() -> some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(L10n.string("Signer Approval Required", locale: locale))
                     .font(.headline)
                     .foregroundStyle(Color(nsColor: .labelColor))
-                Text(instructions)
-                    .font(.subheadline)
-                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(
+                    String(
+                        format: L10n.string(
+                            "Your signer asked to open an approval page on %@. Finish approval in your browser, then return here.",
+                            locale: locale
+                        ),
+                        locale: locale,
+                        challenge.displayHost
+                    )
+                )
+                .font(.subheadline)
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .fixedSize(horizontal: false, vertical: true)
             }
 
             if hasAcknowledged {
@@ -533,11 +479,6 @@ struct RemoteSignerAuthChallengeCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(noteFill, in: .rect(cornerRadius: 10, style: .continuous))
     }
-}
-
-extension EnvironmentValues {
-    /// Only the setup checklist and its steps give approval the full action column.
-    @Entry var isAccountSetupApproval = false
 }
 
 #Preview("Enter Bunker Link") {

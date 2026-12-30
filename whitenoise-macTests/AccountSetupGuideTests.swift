@@ -484,7 +484,10 @@ import Testing
         keys += states.map(\.subtitleKey)
         let discoveries: [OnboardingDeviceDiscoveryFfi] = [.noneFound, .otherInstallationPossible, .unknown]
         keys += discoveries.flatMap { [AccountSetupGuide.deviceNoticeKey($0), AccountSetupGuide.deviceActionKey($0)] }
+        var closing = F.snapshot(steps: [F.step(.relays, .checking)])
+        closing.cancellationPending = true
         let phases: [(OnboardingSnapshotFfi?, Bool)] = [
+            (closing, false),
             (F.snapshot(steps: [F.step(.profile, .checking)]), false),
             (F.snapshot(steps: [F.step(.profile, .needsInput)]), false),
             (F.snapshot(steps: [], ready: true), false),
