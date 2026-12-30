@@ -32,11 +32,6 @@ struct OnboardingCard<Content: View>: View {
     }
 }
 
-private extension EnvironmentValues {
-    /// Sheets and the overlay keep their own size, independent of the main window.
-    @Entry var isStandaloneOnboarding = false
-}
-
 /// Ask the whole pane, including its header and insets, how tall it wants to be at the card
 /// width. An unspecified height measures the scroll view's document even when the current
 /// window is shorter. Only placement gives the scroll view its bounded viewport.
@@ -95,7 +90,9 @@ struct OnboardingCardHeader: View {
             }
 
             if let statusBanner {
-                statusBanner.frame(width: OnboardingLayout.contentWidth)
+                statusBanner
+                    .environment(\.wnNoteFill, WNColor.fillSecondary)
+                    .frame(width: OnboardingLayout.contentWidth)
             }
             if isOffline { OfflineNoticeBubble(ground: .card) }
         }
@@ -114,6 +111,9 @@ struct OnboardingCardHeader: View {
 }
 
 extension EnvironmentValues {
+    /// Only the standalone card sizes the window and lays out status messages in its header.
+    @Entry var isStandaloneOnboarding = false
+
     /// The standalone window measures its banner below Close or Back so it cannot cover the mark.
     @Entry var onboardingStatusBanner: BackgroundStatusBanner?
 
