@@ -134,18 +134,28 @@ import Testing
         await workspace.bootstrap()
         let window = Self.window(hosting: Self.shell(workspace))
         defer { window.close() }
-        try #require(await waitFor(attempts: 500) { Self.isWelcomeSize(window.frame.size) })
-        let welcome = window.frame
         let host = try #require(window.contentView)
-        host.layoutSubtreeIfNeeded()
-        let initial = try #require(OnboardingFixtures.scrollGeometry(in: host))
+        // AppKit can resize the window one layout pass before the scroll view catches up.
+        // Until the window reaches its limit, both Welcome actions should fit without scrolling.
+        func fittedViewport() -> OnboardingFixtures.ScrollGeometry? {
+            host.layoutSubtreeIfNeeded()
+            guard let geometry = OnboardingFixtures.scrollGeometry(in: host) else { return nil }
+            let canGrow = window.frame.height < Self.fittedSize(in: window).height
+            if canGrow && geometry.documentHeight > geometry.viewportHeight + 1 { return nil }
+            return geometry
+        }
+        try #require(
+            await waitFor(attempts: 500) {
+                fittedViewport() != nil && Self.isWelcomeSize(window.frame.size)
+            })
+        let welcome = window.frame
+        let initial = try #require(fittedViewport())
         let headerHeight = welcome.height - initial.viewportHeight
 
         workspace.backgroundStatus = "Couldn’t reach your relays. Check your connection and try again."
         try #require(
             await waitFor(attempts: 500) {
-                host.layoutSubtreeIfNeeded()
-                guard let current = OnboardingFixtures.scrollGeometry(in: host) else { return false }
+                guard let current = fittedViewport() else { return false }
                 return window.frame.height - current.viewportHeight > headerHeight
                     && Self.hasGrownOrFilledScreen(window, from: welcome)
             })
@@ -297,20 +307,27 @@ import Testing
         defer { window.close() }
         let screen = try #require(window.screen?.visibleFrame)
         let host = try #require(window.contentView)
-        let height = min(450, screen.height)
-        let top = screen.minY + height
-        window.setFrameTopLeftPoint(NSPoint(x: screen.minX, y: top))
-        try #require(
-            await waitFor(attempts: 500) {
+        // A low drag reduces the viewport, then moving up restores the same document's ideal height.
+        for top in [screen.minY + min(450, screen.height), screen.maxY] {
+            let height = min(680, top - screen.minY)
+            window.setFrameTopLeftPoint(NSPoint(x: screen.minX, y: top))
+            let resized = await waitFor(attempts: 500) {
                 host.layoutSubtreeIfNeeded()
-                guard window.frame.height == height, let geometry = OnboardingFixtures.scrollGeometry(in: host)
-                else { return false }
+                return window.frame.height == height
+            }
+            try #require(resized, "Expected height \(height) at top \(top), got \(window.frame) on \(screen)")
+            let fitted = await waitFor(attempts: 500) {
+                host.layoutSubtreeIfNeeded()
+                guard let geometry = OnboardingFixtures.scrollGeometry(in: host) else { return false }
                 return abs(geometry.viewportHeight - height) <= 1
-            })
-        #expect(window.frame.maxY == top)
-        let geometry = try #require(OnboardingFixtures.scrollGeometry(in: host))
-        #expect(geometry.documentHeight > geometry.viewportHeight)
-        #expect(abs(geometry.maximumVisibleBottom - geometry.documentHeight) <= 1)
+            }
+            #expect(window.frame.height == height)
+            #expect(window.frame.maxY == top)
+            let geometry = try #require(OnboardingFixtures.scrollGeometry(in: host))
+            #expect(fitted, "Viewport \(geometry.viewportHeight) in \(host.frame), window \(window.frame)")
+            #expect(geometry.documentHeight > geometry.viewportHeight)
+            #expect(abs(geometry.maximumVisibleBottom - geometry.documentHeight) <= 1)
+        }
     }
 
     /// SwiftUI makes the window resizable again when its content's size limits change, and a tiling
@@ -523,43 +540,63 @@ import Testing
         runtime.onboardingState = OnboardingFixtures.snapshot(steps: [], ready: true)
         let model = OnboardingCoordinator(accountRef: "account", runtime: runtime)
         let parent = CGSize(width: 1000, height: 760)
-        let host = HostedViewWindow(
-            Color.clear.sheet(isPresented: .constant(true)) {
-                OnboardingView(model: model, addProfile: addProfile)
-                    .environment(\.onboardingPresentation, .sheet)
-                    .environment(workspace)
-                    .environment(SessionState())
-                    .presentationSizing(.fitted)
-                    .interactiveDismissDisabled()
-            },
-            size: parent)
+        let window = OffscreenTestWindow(size: parent)
         defer {
             model.stop()
-            if let sheet = host.window.attachedSheet { host.window.endSheet(sheet) }
-            host.close()
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            window.close()
         }
-        try #require(await host.settle { host.window.attachedSheet != nil })
-        let sheet = try #require(host.window.attachedSheet)
+        // Fitting a native sheet needs a display and room below the top of its parent.
+        // OffscreenTestWindow also hides the sheet before AppKit orders it.
+        let screen = try #require(NSScreen.main?.visibleFrame)
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.setFrameTopLeftPoint(CGPoint(x: screen.midX - parent.width / 2, y: screen.maxY))
+        window.orderBack(nil)
+        let presenter = Color.clear.sheet(isPresented: .constant(true)) {
+            OnboardingView(model: model, addProfile: addProfile)
+                .environment(\.onboardingPresentation, .sheet)
+                .environment(workspace)
+                .environment(SessionState())
+                .presentationSizing(.fitted)
+                .interactiveDismissDisabled()
+        }
+        window.contentView = NSHostingView(rootView: presenter)
+
+        func settle(_ predicate: @MainActor () -> Bool) async -> Bool {
+            await waitFor(attempts: 500) {
+                window.contentView?.layoutSubtreeIfNeeded()
+                window.attachedSheet?.contentView?.layoutSubtreeIfNeeded()
+                return predicate()
+            }
+        }
+        try #require(await settle { window.attachedSheet != nil })
+        let sheet = try #require(window.attachedSheet)
         let content = try #require(sheet.contentView)
-        try #require(await host.settle { Self.isWelcomeSize(content.frame.size) })
+        try #require(await settle { Self.isWelcomeSize(content.frame.size) })
+        let display = try #require(sheet.screen?.visibleFrame, "Sheet \(sheet.frame), parent \(window.frame)")
         let welcome = content.frame.size
         // Confirm that this sheet receives Return before checking the same shortcut during handoff.
         content.layoutSubtreeIfNeeded()
         try Self.pressReturn(in: sheet)
-        try #require(await host.settle { workspace.authenticationMode == .signUp })
+        try #require(await settle { workspace.authenticationMode == .signUp })
         await workspace.cancelSignUp()
         workspace.showLogin()
+        let fitted = await settle {
+            Self.keyField(in: content) != nil && content.frame.height > welcome.height
+                && abs(content.frame.height - content.fittingSize.height) <= 1
+        }
         try #require(
-            await host.settle {
-                content.frame.height > welcome.height && abs(content.frame.height - content.fittingSize.height) <= 1
-            })
+            fitted,
+            "Welcome \(welcome), Sign In \(content.frame), ideal \(content.fittingSize), sheet \(sheet.frame) on \(display)"
+        )
         let form = content.frame.size
         #expect(form.width == 480 && form.height <= 680)
-        #expect(host.window.frame.size == parent)
+        #expect(window.frame.size == parent)
         workspace.cancelLogin()
-        try #require(await host.settle { content.frame.size == welcome })
+        try #require(await settle { Self.keyField(in: content) == nil && content.frame.size == welcome })
         workspace.showLogin()
-        try #require(await host.settle { content.frame.size == form })
+        try #require(await settle { Self.keyField(in: content) != nil && content.frame.size == form })
 
         workspace.activeAccountId = AccountItem.samples[1].id
         workspace.authenticationMode = .landing
@@ -569,7 +606,7 @@ import Testing
 
             // The shell waits for its roster reload after restoring an already-ready checkpoint.
             model.start()
-            try #require(await host.settle { model.hasReadCheckpoint && model.canEnterChats })
+            try #require(await settle { model.hasReadCheckpoint && model.canEnterChats })
             content.layoutSubtreeIfNeeded()
             try Self.pressReturn(in: sheet)
             #expect(
@@ -592,8 +629,8 @@ import Testing
                 content.layoutSubtreeIfNeeded()
                 return content.frame.size != form || workspace.authenticationMode != .landing
             } == false)
-        #expect(host.window.attachedSheet === sheet)
-        #expect(host.window.frame.size == parent)
+        #expect(window.attachedSheet === sheet)
+        #expect(window.frame.size == parent)
     }
 
     private static let cardSize = NSSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
@@ -632,7 +669,9 @@ import Testing
                 OnboardingCardScroll { Color.clear.frame(height: 2 * OnboardingLayout.cardHeight) }
             }.onboardingCardWindow(),
             autosaveName: autosaveName)
-        try #require(await waitFor(attempts: 500) { window.frame.size == fittedSize(in: window) })
+        let fitted = await waitFor(attempts: 500) { window.frame.size == fittedSize(in: window) }
+        if !fitted { window.close() }
+        try #require(fitted, "Initial card frame \(window.frame)")
         return window
     }
 

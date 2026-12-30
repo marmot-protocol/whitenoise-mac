@@ -18,11 +18,12 @@ import SwiftUI
 /// - **as a native sheet** for Add Profile or Reconnect Signer, with the sheet's own backdrop.
 struct OnboardingCard<Content: View>: View {
     @Environment(\.isStandaloneOnboarding) private var isStandalone
+    @Environment(\.onboardingWindowHeight) private var windowHeight
     @State private var sheetHeight: CGFloat = 0
     @ViewBuilder var content: Content
 
     var body: some View {
-        let card = OnboardingWindowLayout { content }
+        let card = OnboardingWindowLayout(windowHeight: isStandalone ? windowHeight : nil) { content }
         Group {
             if isStandalone {
                 card
@@ -50,6 +51,8 @@ struct OnboardingCard<Content: View>: View {
 /// width. An unspecified height measures the scroll view's document even when the current
 /// window is shorter. Only placement gives the scroll view its bounded viewport.
 private struct OnboardingWindowLayout: Layout {
+    let windowHeight: CGFloat?
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = OnboardingLayout.cardWidth
         let ideal = ProposedViewSize(width: width, height: nil)
@@ -62,9 +65,9 @@ private struct OnboardingWindowLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        // The visible window can be shorter than the requested size, including in Full
-        // Screen where AppKit owns its frame. Keep the scroll viewport inside that space.
-        let height = min(bounds.height, proposal.height ?? bounds.height)
+        // After a drag the window can shrink while the card still gets its ideal proposal.
+        // Constrain only the scroll viewport so the same document can grow again.
+        let height = min(bounds.height, windowHeight ?? proposal.height ?? bounds.height)
         let viewport = ProposedViewSize(width: bounds.width, height: height)
         for pane in subviews {
             pane.place(at: bounds.origin, proposal: viewport)
@@ -127,6 +130,8 @@ struct OnboardingCardHeader: View {
 extension EnvironmentValues {
     /// Only the standalone card sizes the window and lays out status messages in its header.
     @Entry var isStandaloneOnboarding = false
+
+    @Entry fileprivate var onboardingWindowHeight: CGFloat?
 
     /// The standalone window measures its banner below Close or Back so it cannot cover the mark.
     @Entry var onboardingStatusBanner: BackgroundStatusBanner?
@@ -200,6 +205,7 @@ private struct OnboardingCardWindowStyle: ViewModifier {
     let isStarting: Bool
     let isCovered: Bool
     @State private var cardSize: CGSize = .zero
+    @State private var windowHeight: CGFloat?
     @State private var titlebarInset: CGFloat = 0
 
     func body(content: Content) -> some View {
@@ -210,6 +216,7 @@ private struct OnboardingCardWindowStyle: ViewModifier {
         // Keep a single host (and saved messenger frame) across changes to the detail pane.
         return ZStack(alignment: .top) { content }
             .environment(\.isStandaloneOnboarding, true)
+            .environment(\.onboardingWindowHeight, windowHeight)
             .onGeometryChange(for: CGSize.self) {
                 heldSize ?? $0.size
             } action: {
@@ -219,6 +226,11 @@ private struct OnboardingCardWindowStyle: ViewModifier {
             // area in that space and keep Back at its top as panes change. In a shorter
             // window the same area stops at the bottom of the window.
             .frame(minHeight: .zero, maxHeight: OnboardingLayout.cardHeight, alignment: .top)
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.height
+            } action: {
+                windowHeight = $0
+            }
             // Under the hidden title bar: the card starts at the window's top edge, with no strip
             // of title bar above it. Pulled up by the title bar's safe area rather than ignoring
             // it, because SwiftUI sizes the window as the content plus that inset, and the window
