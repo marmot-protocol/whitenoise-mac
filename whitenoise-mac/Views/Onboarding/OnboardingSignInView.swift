@@ -99,6 +99,15 @@ struct OnboardingSignInView: View {
                 .padding(.leading, OnboardingKeyField.textInset)
             }
         } actions: {
+            let signerTitle = L10n.string("Use a Remote Signer")
+            if !isBunkerLink {
+                OnboardingActionButton(title: signerTitle, tier: .secondary) {
+                    workspace.showRemoteSigner()
+                }
+                .disabled(workspace.isAuthenticating || workspace.isOffline)
+                .accessibilityIdentifier("onboarding.use-remote-signer")
+            }
+
             OnboardingActionButton(
                 title: L10n.string(isLoggingIn ? "Signing In…" : submitTitle),
                 tier: .primary,
@@ -111,19 +120,12 @@ struct OnboardingSignInView: View {
             .disabled(!isLoggingIn && (!canSubmit || workspace.isAuthenticating))
             .accessibilityIdentifier("onboarding.submit-key")
 
-            let signerTitle = L10n.string("Use a Remote Signer")
             if isBunkerLink {
                 // Keep Paste and Clear under the pointer without offering a route that discards the link.
                 OnboardingActionButton(title: signerTitle, tier: .secondary, action: {})
                     .disabled(true)
                     .hidden()
                     .accessibilityHidden(true)
-            } else {
-                OnboardingActionButton(title: signerTitle, tier: .secondary) {
-                    workspace.showRemoteSigner()
-                }
-                .disabled(workspace.isAuthenticating || workspace.isOffline)
-                .accessibilityIdentifier("onboarding.use-remote-signer")
             }
         }
         .onExitCommand {
