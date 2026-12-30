@@ -83,8 +83,16 @@ struct OnboardingWelcomeView: View {
                 VStack(spacing: OnboardingLayout.actionSpacing) {
                     if let chatLink { chatLink }
                     if let error {
-                        WNCallout(message: error, intent: .error)
-                            .clipShape(.rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous))
+                        let intent = WNCalloutIntent.error
+                        WNInlineCallout(
+                            title: nil, message: error, intent: intent, systemImage: intent.systemImage,
+                            alignment: .firstTextBaseline, detailColor: intent.detail
+                        )
+                        .padding(OnboardingLayout.actionSpacing)
+                        .background(
+                            intent.background,
+                            in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
+                        )
                     }
                 }
                 .padding(.bottom, Self.groupSpacing - OnboardingLayout.contentToActionsSpacing)

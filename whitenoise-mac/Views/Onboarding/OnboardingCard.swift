@@ -95,14 +95,17 @@ struct OnboardingChatLinkNotice: View {
     let dismiss: WNCalloutAction
 
     var body: some View {
-        WNInlineCallout(title: title, message: message, intent: .primary, systemImage: "link", dismiss: dismiss)
-            .controlSize(.regular)
-            .padding(OnboardingLayout.actionSpacing)
-            .frame(width: OnboardingLayout.contentWidth)
-            .background(
-                WNColor.fillSecondary,
-                in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
-            )
+        WNInlineCallout(
+            title: title, message: message, intent: .primary, systemImage: "link",
+            dismiss: dismiss, alignment: title == nil ? .center : .top
+        )
+        .controlSize(.regular)
+        .padding(OnboardingLayout.actionSpacing)
+        .frame(width: OnboardingLayout.contentWidth)
+        .background(
+            WNColor.fillSecondary,
+            in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
+        )
     }
 }
 

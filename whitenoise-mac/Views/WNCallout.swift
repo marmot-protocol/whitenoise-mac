@@ -237,7 +237,7 @@ struct WNSidebarCallout: View {
             "wn.sidebarCalloutFill", light: WNColorRamp.neutral100, dark: WNColorRamp.neutral750))
 }
 
-/// A notice with a corner dismissal. Its host supplies the surface and outer insets.
+/// A notice with an optional corner dismissal. Its host supplies the surface and outer insets.
 struct WNInlineCallout: View {
     static let glyphWidth: CGFloat = 20
     static let glyphTextSpacing: CGFloat = 10
@@ -249,9 +249,11 @@ struct WNInlineCallout: View {
     var showsProgress = false
     var action: WNCalloutAction?
     var dismiss: WNCalloutAction?
+    var alignment: VerticalAlignment = .top
+    var detailColor: Color = WNColor.backgroundContentSecondary
 
     var body: some View {
-        HStack(alignment: .top, spacing: Self.glyphTextSpacing) {
+        HStack(alignment: alignment, spacing: Self.glyphTextSpacing) {
             Image(systemName: systemImage)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(intent.accent)
@@ -277,7 +279,7 @@ struct WNInlineCallout: View {
 
                 Text(message)
                     .font(.subheadline)
-                    .foregroundStyle(WNColor.backgroundContentSecondary)
+                    .foregroundStyle(detailColor)
                     .lineLimit(nil)
                     .fixedSize(horizontal: false, vertical: true)
 

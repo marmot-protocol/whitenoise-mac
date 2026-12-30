@@ -99,11 +99,25 @@ private struct OfflineNoticeBubbleBackground: View {
 /// that was pressed.
 struct BackgroundStatusBanner: View {
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var visibleStatus: String? {
+        switch workspace.backgroundNotice {
+        case .message(let status):
+            return status
+        case .chatLink:
+            // Onboarding owns the inline hint. Cancelling Add Profile can return to
+            // Chats with the link still queued, so keep its reminder dismissible there.
+            guard workspace.phase == .ready, workspace.pendingDeepLinkProfileReference != nil else { return nil }
+            return L10n.string("Chat link received.", locale: locale)
+        case nil:
+            return nil
+        }
+    }
+
     var body: some View {
-        // The active onboarding card owns the chat-link hint, including in an Add Profile sheet.
-        if case .message(let status) = workspace.backgroundNotice {
+        if let status = visibleStatus {
             BackgroundStatusBannerContent(status: status) {
                 workspace.clearBackgroundStatus()
             }
@@ -111,7 +125,7 @@ struct BackgroundStatusBanner: View {
             // the two never draw over one another.
             .padding(.top, 12)
             .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
-            .animation(reduceMotion ? .none : .smooth(duration: 0.2), value: workspace.backgroundStatus)
+            .animation(reduceMotion ? .none : .smooth(duration: 0.2), value: status)
         }
     }
 }

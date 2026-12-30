@@ -26,7 +26,7 @@ nonisolated enum UserFacingError {
     static func startupFailure(for error: Error) -> StartupFailure {
         func failure(_ detail: String, cause: StartupFailure.Cause = .other) -> StartupFailure {
             let recovery = L10n.string("Quit and reopen White Noise.")
-            return StartupFailure(cause: cause, message: detail.isEmpty ? recovery : "\(detail)\n\(recovery)")
+            return StartupFailure(cause: cause, message: detail.isEmpty ? recovery : "\(detail) \(recovery)")
         }
 
         // FileManager can run out of space creating the store before MarmotKit opens it.
@@ -36,7 +36,11 @@ nonisolated enum UserFacingError {
                 (underlying as? CocoaError)?.code == .fileWriteOutOfSpace
                 || (underlying as? POSIXError)?.code == .ENOSPC
             return failure(message(for: error), cause: isFull ? .storageFull : .other)
-        case .rootIsNotDirectory, nil:
+        case .rootIsNotDirectory:
+            // The localized description ends with a bare file path.
+            let fullStop = AppLanguage.currentLocale.language.languageCode?.identifier == "zh" ? "。" : "."
+            return failure(message(for: error) + fullStop)
+        case nil:
             break
         }
 

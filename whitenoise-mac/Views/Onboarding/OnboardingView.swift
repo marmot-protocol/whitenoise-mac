@@ -155,15 +155,18 @@ private struct OnboardingNoticeCard<Content: View>: View {
     }
 }
 
-/// The card while a new account's checkpoint loads. It keeps the header row, with no way out yet,
-/// because that row carries the offline and chat-link notices.
+/// While the new account's checkpoint loads, only a visible notice needs a header.
 struct OnboardingLoadingPane: View {
     @Environment(\.locale) private var locale
+    @Environment(\.onboardingCardIsOffline) private var isOffline
+    @Environment(\.onboardingHeaderChatLink) private var chatLink
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingCardHeader(exit: nil)
-                .padding(.horizontal, OnboardingLayout.cardEdgeInset)
+            if isOffline || chatLink != nil {
+                OnboardingCardHeader(exit: nil)
+                    .padding([.top, .horizontal], OnboardingLayout.cardEdgeInset)
+            }
             OnboardingActionLabel(
                 title: L10n.string("Loading Setup…", locale: locale),
                 isLoading: true, fillsWidth: false
@@ -171,7 +174,6 @@ struct OnboardingLoadingPane: View {
             .font(.body)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.top, OnboardingLayout.cardEdgeInset)
     }
 }
 
