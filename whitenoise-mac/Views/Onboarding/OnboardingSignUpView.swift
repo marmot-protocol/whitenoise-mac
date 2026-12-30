@@ -126,7 +126,6 @@ struct OnboardingSignUpView: View {
                 isLoading: isCreating
             ) {
                 guard canCreate else { return }
-                photoError = nil
                 Task { await workspace.completeSignUp() }
             }
             // Enabled while creating, so it keeps its ink with the spinner on it; it takes no
