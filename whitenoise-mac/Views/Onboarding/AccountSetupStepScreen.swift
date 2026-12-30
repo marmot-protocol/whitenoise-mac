@@ -187,6 +187,7 @@ struct AccountSetupStepTitle: View {
 enum AccountSetupStepLayoutMetrics {
     /// Between "Step N of M" and the heading it belongs to: close, so the two read as one label.
     static let progressToHeroSpacing: CGFloat = 4
+    static let sectionSpacing: CGFloat = 16
     /// The smallest window (`ContentView`'s minimum), which every step screen's `#Preview` draws in.
     static let previewSize = CGSize(width: 940, height: 620)
 }
@@ -228,7 +229,7 @@ struct AccountSetupStepColumn<Hero: View, Content: View, Actions: View>: View {
         Group {
             hero
 
-            VStack(alignment: .leading, spacing: OnboardingLayout.itemSpacing) {
+            VStack(alignment: .leading, spacing: AccountSetupStepLayoutMetrics.sectionSpacing) {
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)

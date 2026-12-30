@@ -177,7 +177,8 @@ import Testing
         let populatedHeight = height(showsContent: true)
         let insets: CGFloat = 8 + 40
         let expectedEmptyHeight: CGFloat = insets + 20 + 24 + 40
-        let expectedPopulatedHeight: CGFloat = insets + 20 + 24 + 16 + 12 + 16 + 24 + 40
+        // The two 16 pt sections keep their original 16 pt gap.
+        let expectedPopulatedHeight: CGFloat = insets + 20 + 24 + 16 + 16 + 16 + 24 + 40
         #expect(emptyHeight == expectedEmptyHeight)
         #expect(populatedHeight == expectedPopulatedHeight)
     }
