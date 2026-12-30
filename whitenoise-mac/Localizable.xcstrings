@@ -44889,6 +44889,71 @@
         }
       }
     },
+    "Couldn’t Review Relay Changes": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay-Änderungen konnten nicht geprüft werden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron revisar los cambios en los relays"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Releiden muutoksia ei voitu tarkistaa"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de vérifier les modifications des relais"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile verificare le modifiche ai relay"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível revisar as alterações nos relays"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось проверить изменения релеев"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Röle Değişiklikleri Gözden Geçirilemedi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法检查中继更改"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法檢查中繼變更"
+          }
+        }
+      }
+    },
     "Couldn’t Turn Off Launch at Login": {
       "extractionState": "manual",
       "localizations": {
@@ -57584,6 +57649,136 @@
           "stringUnit": {
             "state": "translated",
             "value": "時長數值"
+          }
+        }
+      }
+    },
+    "Enter a relay address you’ve used with this profile. We’ll look there for your inbox relay list.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib die Adresse eines Relays ein, das du mit diesem Profil verwendet hast. Wir suchen dort nach deiner Liste der Inbox-Relays."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introduce la dirección de un relay que hayas usado con este perfil. Allí buscaremos tu lista de relays de la bandeja de entrada."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anna tällä profiililla käyttämäsi releen osoite. Etsimme sieltä saapuvien viestien relelistaasi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisissez l’adresse d’un relais que vous avez utilisé avec ce profil. Nous y chercherons votre liste de relais de réception."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserisci l’indirizzo di un relay che hai usato con questo profilo. Cercheremo lì il tuo elenco di relay della posta in arrivo."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insira o endereço de um relay que você já usou com este perfil. Vamos procurar nele sua lista de relays da caixa de entrada."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите адрес релея, который вы использовали с этим профилем. Мы поищем там ваш список релеев для входящих сообщений."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu profille kullandığın bir rölenin adresini gir. Gelen kutusu röle listeni orada arayacağız."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入你使用此个人资料时用过的中继地址。我们会在那里查找你的收件箱中继列表。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入你使用此個人檔案時用過的中繼位址。我們會在該中繼上尋找你的收件匣中繼清單。"
+          }
+        }
+      }
+    },
+    "Enter at least one relay address.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib mindestens eine Relay-Adresse ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introduce al menos una dirección de relay."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anna vähintään yksi releen osoite."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisissez au moins une adresse de relais."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserisci almeno un indirizzo relay."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insira pelo menos um endereço de relay."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите хотя бы один адрес релея."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En az bir röle adresi gir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请至少输入一个中继地址。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請至少輸入一個中繼位址。"
           }
         }
       }
@@ -114045,6 +114240,71 @@
         }
       }
     },
+    "Relay Search Didn’t Finish": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay-Suche nicht abgeschlossen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se completó la búsqueda en el relay"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haku releestä jäi kesken"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La recherche sur le relais n’a pas abouti"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricerca sul relay non completata"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A busca no relay não foi concluída"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поиск на релее не завершён"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rölede Arama Tamamlanmadı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中继搜索未完成"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中繼搜尋未完成"
+          }
+        }
+      }
+    },
     "Relay URL": {
       "extractionState": "manual",
       "localizations": {
@@ -122746,6 +123006,71 @@
         }
       }
     },
+    "Reviewing…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird geprüft…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisando…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarkistetaan…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérification…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifica…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisando…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gözden geçiriliyor…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在檢查…"
+          }
+        }
+      }
+    },
     "Rewind restore failed": {
       "comment": "A quarantine reason when Marmot could not restore a group's live state after reading its past state.",
       "extractionState": "manual",
@@ -124144,6 +124469,136 @@
           "stringUnit": {
             "state": "translated",
             "value": "儲存會將此清單發布為你的公開中繼清單。它會取代先前的清單，移除未包含在此處的項目。"
+          }
+        }
+      }
+    },
+    "Saving replaces your inbox relay list. Relays you leave out will be removed. Nothing is published until you review and approve the list.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim Speichern wird deine Liste der Inbox-Relays ersetzt. Ausgelassene Relays werden entfernt. Die Liste wird erst veröffentlicht, wenn du sie geprüft und bestätigt hast."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al guardar, se sustituirá tu lista de relays de la bandeja de entrada. Se eliminarán los relays que omitas. No se publicará nada hasta que revises y apruebes la lista."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tallennus korvaa saapuvien viestien relelistasi. Pois jättämäsi releet poistetaan. Mitään ei julkaista ennen kuin olet tarkistanut ja hyväksynyt listan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’enregistrement remplace votre liste de relais de réception. Les relais omis seront supprimés. Rien ne sera publié avant que vous ayez vérifié et approuvé la liste."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il salvataggio sostituisce il tuo elenco di relay della posta in arrivo. I relay che ometti verranno rimossi. Non verrà pubblicato nulla finché non avrai verificato e approvato l’elenco."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ao salvar, você substitui sua lista de relays da caixa de entrada. Os relays que você deixar de fora serão removidos. Nada será publicado até que você revise e aprove a lista."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При сохранении ваш список релеев для входящих сообщений будет заменён. Релеи, которые вы не включите в список, будут удалены. Ничего не будет опубликовано, пока вы не проверите и не одобрите список."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaydettiğinde gelen kutusu röle listen değişir. Listeye eklemediğin röleler kaldırılır. Listeyi gözden geçirip onaylayana kadar hiçbir şey yayımlanmaz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存将替换你的收件箱中继列表。未列出的中继将被移除。只有在你检查并批准列表后才会发布。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存後會取代你的收件匣中繼清單。未列出的中繼將被移除。只有在你檢查並核准清單後才會發佈。"
+          }
+        }
+      }
+    },
+    "Saving replaces your public relay list. Relays you leave out will be removed. Nothing is published until you review and approve the list.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim Speichern wird deine öffentliche Relay-Liste ersetzt. Ausgelassene Relays werden entfernt. Die Liste wird erst veröffentlicht, wenn du sie geprüft und bestätigt hast."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al guardar, se sustituirá tu lista pública de relays. Se eliminarán los relays que omitas. No se publicará nada hasta que revises y apruebes la lista."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tallennus korvaa julkisen relelistasi. Pois jättämäsi releet poistetaan. Mitään ei julkaista ennen kuin olet tarkistanut ja hyväksynyt listan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’enregistrement remplace votre liste publique de relais. Les relais omis seront supprimés. Rien ne sera publié avant que vous ayez vérifié et approuvé la liste."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il salvataggio sostituisce il tuo elenco pubblico di relay. I relay che ometti verranno rimossi. Non verrà pubblicato nulla finché non avrai verificato e approvato l’elenco."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ao salvar, você substitui sua lista pública de relays. Os relays que você deixar de fora serão removidos. Nada será publicado até que você revise e aprove a lista."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При сохранении ваш общедоступный список релеев будет заменён. Релеи, которые вы не включите в список, будут удалены. Ничего не будет опубликовано, пока вы не проверите и не одобрите список."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaydettiğinde herkese açık röle listen değişir. Listeye eklemediğin röleler kaldırılır. Listeyi gözden geçirip onaylayana kadar hiçbir şey yayımlanmaz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存将替换你的公开中继列表。未列出的中继将被移除。只有在你检查并批准列表后才会发布。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存後會取代你的公開中繼清單。未列出的中繼將被移除。只有在你檢查並核准清單後才會發佈。"
           }
         }
       }
@@ -168879,6 +169334,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "你可以繼續而不變更追蹤的人。"
+          }
+        }
+      }
+    },
+    "You can have up to %lld relays.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du kannst bis zu %lld Relays verwenden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puedes tener hasta %lld relays."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voit käyttää enintään %lld relettä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous pouvez utiliser jusqu’à %lld relais."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puoi usare fino a %lld relay."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você pode usar até %lld relays."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В списке может быть до %lld релеев."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En fazla %lld röle kullanabilirsin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多可使用 %lld 个中继。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多可使用 %lld 個中繼。"
           }
         }
       }
