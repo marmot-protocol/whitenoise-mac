@@ -9,6 +9,14 @@ import AppKit
 import MarmotKit
 import SwiftUI
 
+@MainActor
+private var isRepeatedSignerClick: Bool {
+    guard let event = NSApp.currentEvent,
+        event.type == .leftMouseDown || event.type == .leftMouseUp
+    else { return false }
+    return event.clickCount > 1
+}
+
 /// Pairs a remote signer using a `bunker://` link, reviews and approves MDK's exact permission
 /// snapshot, handles `https://` `auth_url` challenges, and adopts the verified account through
 /// `beginNip46Onboarding` (falling back to `nip46Login` when checkpoints are unavailable).
@@ -538,14 +546,6 @@ private struct SignerCancelLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
-}
-
-@MainActor
-private var isRepeatedSignerClick: Bool {
-    guard let event = NSApp.currentEvent,
-        event.type == .leftMouseDown || event.type == .leftMouseUp
-    else { return false }
-    return event.clickCount > 1
 }
 
 /// Each host supplies its own Cancel action above these two browser actions.
