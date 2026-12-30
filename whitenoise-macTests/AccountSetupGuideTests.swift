@@ -241,9 +241,7 @@ import Testing
         #expect(list.flatMap { AccountSetupRelayPlan.sharedRoleKey($0.entries) } == "Read and write")
     }
 
-    /// The relays step's defaults title already says no usable list was found, so a missing list
-    /// is not listed again under it; any other finding still is. The inbox title does not say
-    /// it, so the inbox step keeps the line explaining why its defaults are shown.
+    /// Both defaults headings name the missing list. Other problems still need their own lines.
     @Test func theDefaultsCalloutDoesNotRepeatAMissingList() {
         let findings: [OnboardingFindingFfi] = [
             .preview(issue: .missing, endpoint: nil), .preview(issue: .unreachable, endpoint: "wss://a.example"),
@@ -268,7 +266,44 @@ import Testing
 
         #expect(defaults.listedFindings.map(\.issue) == [.unreachable])
         #expect(edit.listedFindings.map(\.issue) == [.missing, .unreachable])
-        #expect(inbox.listedFindings.map(\.issue) == [.missing, .unreachable])
+        #expect(inbox.statusTitleKey == "No Usable Inbox Relays Found")
+        #expect(inbox.listedFindings.map(\.issue) == [.unreachable])
+    }
+
+    @Test func anIncompleteInboxCheckDoesNotClaimTheListIsMissing() {
+        let plan = AccountSetupRelayPlan(
+            snapshot: F.snapshot(steps: [
+                F.step(.inboxRelays, .retryableFailure, actions: [.retry, .editRelays])
+            ]),
+            step: .inboxRelays
+        )
+        #expect(plan.statusTitleKey == "Couldn’t Check Your Inbox Relays")
+        #expect(plan.showsFailureNotice)
+        #expect(plan.checkHintKey == "Try again to continue.")
+    }
+
+    @Test func aCheckWithOnlyASearchAndNoFaultDoesNotOfferARetry() {
+        let answered = OnboardingFindingFfi.preview(issue: .inspectionCompleted, endpoint: "wss://a.example")
+        let plan = AccountSetupRelayPlan(
+            snapshot: F.snapshot(steps: [
+                F.step(.relays, .retryableFailure, findings: [answered], actions: [.editDiscoveryRelays])
+            ]),
+            step: .relays
+        )
+        #expect(plan.checkHintKey == nil)
+        #expect(!plan.showsFailureNotice)
+    }
+
+    @Test func onlyInconclusiveRelayProposalsSignalConfirmation() {
+        for step in [OnboardingStepFfi.relays, .inboxRelays] {
+            var snapshot = F.snapshot(steps: [F.step(step, .needsInput, actions: [.approveRepair, .cancelRepair])])
+            snapshot.proposal = F.proposal(step, reads: ["wss://a.example"], writes: ["wss://a.example"])
+            for inconclusive in [false, true] {
+                snapshot.proposal?.inconclusive = inconclusive
+                let plan = AccountSetupRelayPlan(snapshot: snapshot, step: step)
+                #expect(plan.titleKey(.approve, isPrimary: true).hasSuffix("…") == inconclusive)
+            }
+        }
     }
 
     @Test func aProposalIsReviewedThenSavedOrDiscarded() {
@@ -305,6 +340,16 @@ import Testing
         #expect(plan.isInterrupted)
         #expect(plan.primaryAction == .retry)
         #expect(plan.secondaryActions.isEmpty)
+        #expect(plan.showsFailureNotice)
+    }
+
+    @Test func interruptedPublicationWithoutActionsUsesOnlyTheSharedRecoveryNotice() {
+        var snapshot = F.snapshot(steps: [F.step(.relays, .retryableFailure)])
+        snapshot.proposal = F.proposal(.relays, reads: ["wss://a.example"], writes: ["wss://a.example"])
+        let plan = AccountSetupRelayPlan(snapshot: snapshot, step: .relays)
+
+        #expect(!plan.showsFailureNotice)
+        #expect(!AccountSetupNoActionLines.messageKeys(.relays, in: snapshot).isEmpty)
     }
 
     /// A step offering only unsupported (or no) actions says it cannot be finished here instead
@@ -315,6 +360,7 @@ import Testing
         let reconnectPlan = AccountSetupRelayPlan(snapshot: reconnectable, step: .relays)
         #expect(reconnectPlan.primaryAction == .reconnectSigner)
         #expect(reconnectPlan.secondaryActions.isEmpty)
+        #expect(reconnectPlan.checkHintKey == "This step needs a response from your signer.")
         #expect(!reconnectPlan.offersNoAction)
         #expect(AccountSetupNoActionLines.messageKeys(.relays, in: reconnectable).isEmpty)
 

@@ -174,7 +174,7 @@ import Testing
             for language in languages {
                 let column = F.hostedSize(
                     AccountSetupActionColumn {
-                        AccountSetupRelayActions(plan: plan, model: model, active: .constant(nil)) { _ in }
+                        AccountSetupRelayActions(plan: plan, model: model, active: nil) { _ in }
                     }
                     .environment(\.locale, Locale(identifier: language))
                     .controlSize(.extraLarge)
@@ -436,8 +436,7 @@ import Testing
         #expect(height([answered, unreachable], isFailure: true) == height([unreachable], isFailure: true))
     }
 
-    /// The relay step draws its divider and finding list only when there is a fault to list, so a
-    /// relay that merely answered leaves the callout as if nothing had been found.
+    /// A relay that merely answered adds no message to the overview.
     @Test func theRelayStepDrawsNoFindingsForAnAnsweredRelay() async {
         let answered = OnboardingFindingFfi.preview(issue: .inspectionCompleted, endpoint: "wss://relay.example.com")
         let withAnswer = await F.coordinator(

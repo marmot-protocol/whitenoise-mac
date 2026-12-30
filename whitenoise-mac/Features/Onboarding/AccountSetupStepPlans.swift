@@ -131,12 +131,14 @@ struct AccountSetupRelayPlan: Equatable {
     let actions: [OnboardingActionFfi]
     let proposal: OnboardingRepairProposalFfi?
     let findings: [OnboardingFindingFfi]
+    private let status: OnboardingStatusFfi?
 
     init(snapshot: OnboardingSnapshotFfi?, step: OnboardingStepFfi) {
         self.step = step
         let state = snapshot?.steps.first { $0.step == step }
         actions = state?.actions ?? []
         findings = state?.findings ?? []
+        status = state?.status
         proposal = snapshot?.proposal.flatMap { $0.step == step ? $0 : nil }
     }
 
@@ -186,7 +188,12 @@ struct AccountSetupRelayPlan: Equatable {
 
     func titleKey(_ action: Action, isPrimary: Bool) -> String {
         switch action {
-        case .approve: isInbox ? "Use These Relays" : "Save Relay Changes"
+        case .approve:
+            if proposal?.inconclusive == true {
+                isInbox ? "Use These Relays…" : "Save Relay Changes…"
+            } else {
+                isInbox ? "Use These Relays" : "Save Relay Changes"
+            }
         case .useDefaults: "Use Default Relays"
         case .retry: "Try Again"
         case .reconnectSigner: "Reconnect Signer"
@@ -198,58 +205,100 @@ struct AccountSetupRelayPlan: Equatable {
         }
     }
 
+    func progressKey(_ action: Action) -> String {
+        switch action {
+        case .approve, .useDefaults: "Saving…"
+        case .discard: "Discarding Changes…"
+        case .searchDefaults: "Searching…"
+        case .retry:
+            if isInterrupted {
+                "Finishing Relay Update…"
+            } else {
+                isInbox ? "Checking Your Inbox Relays…" : "Checking Your Relays…"
+            }
+        case .edit, .discovery, .reconnectSigner: "Loading…"
+        }
+    }
+
+    /// An incomplete lookup is not evidence that a list is missing or needs to be changed.
+    private var checkFailed: Bool {
+        proposal == nil && (status == .retryableFailure || status == .waitingForSigner)
+    }
+
+    private var hasProblem: Bool {
+        findings.contains { AccountSetupGuide.issueKey($0.issue) != nil }
+    }
+
+    var signerHintKey: String? {
+        guard status == .waitingForSigner, allows(.reconnectSigner), signerIssue == nil, !isInterrupted else {
+            return nil
+        }
+        return "This step needs a response from your signer."
+    }
+
+    /// A check can fail without a reported fault. Only offer a retry if the button is present.
+    var checkHintKey: String? {
+        if let signerHintKey { return signerHintKey }
+        if checkFailed, !hasProblem, primaryAction == .retry || secondaryActions.contains(.retry) {
+            return "Try again to continue."
+        }
+        return nil
+    }
+
+    /// Leave a result with no details in the heading. The shared no-action notice owns recovery
+    /// when there is nothing to press, even for a publication that was interrupted.
+    var showsFailureNotice: Bool {
+        guard !offersNoAction else { return false }
+        return isInterrupted || (checkFailed && (hasProblem || checkHintKey != nil))
+    }
+
     var statusTitleKey: String {
         if isInterrupted { return "Your Relay Update Didn’t Finish" }
         if proposal != nil { return "Review Your Relay Changes" }
-        if isInbox { return "Your Inbox Relays" }
-        if allows(.useRecommendedRelays) { return "No Usable Relay List Found" }
-        return allows(.editRelays) ? "Your Relays Need Attention" : "Couldn’t Find Your Relay Settings"
+        if !checkFailed {
+            if primaryAction == .useDefaults {
+                return isInbox ? "No Usable Inbox Relays Found" : "No Usable Relay List Found"
+            }
+            if canEdit { return isInbox ? "Your Inbox Relays Need Attention" : "Your Relays Need Attention" }
+        }
+        return isInbox ? "Couldn’t Check Your Inbox Relays" : "Couldn’t Check Your Relays"
     }
 
-    /// The explanation under the status title, in order.
+    private var signerIssue: OnboardingIssueFfi? {
+        findings.lazy.map(\.issue).first { $0 == .signerUnavailable || $0 == .signerRejected }
+    }
+
+    /// Only describe choices available on this step. A proposal replaces a list, while
+    /// Use Default Relays adds to it. A search never publishes either one.
     var messageKeys: [String] {
         if isInterrupted {
-            return [
-                isInbox
-                    ? "Your previous update hasn’t finished. Try again to finish publishing it."
-                    : "Your relay changes haven’t finished publishing. Try again to complete the update."
-            ]
+            var keys: [String] = []
+            if let signerIssue, let reason = AccountSetupGuide.issueKey(signerIssue) { keys.append(reason) }
+            if primaryAction == .reconnectSigner {
+                keys.append("Reconnect your signer to finish publishing your changes.")
+            } else if primaryAction == .retry {
+                keys.append("Your relay changes haven’t finished publishing. Try again to complete the update.")
+            }
+            return keys
         }
         var keys: [String] = []
-        if isInbox {
+        if isInbox, proposal != nil || primaryAction == .useDefaults {
             keys.append("Inbox relays receive invitations to new chats and groups.")
-        } else if proposal != nil {
-            keys.append("Check the addresses and their uses before saving.")
-        } else if allows(.useRecommendedRelays) {
-            // The title says nothing usable was found and the buttons offer the search, so the
-            // callout keeps to the one thing they do not say: what using the defaults publishes.
-            // MDK merges the defaults into the checked record, keeping what is already on it.
-            keys.append(
-                "Use Default Relays adds the relays below to your public relay list and keeps any relays already on it."
-            )
-            return keys
-        } else if allows(.editRelays) {
-            keys.append(
-                "Your current relay settings don’t let this profile publish information. Edit your relay list, or search another relay for your existing settings."
-            )
-        } else {
-            keys.append(
-                "We couldn’t finish checking your relay settings. Try again, or search a relay you’ve used with this profile. Searching won’t publish changes."
-            )
         }
+        if let publicationKey { keys.append(publicationKey) }
         if canSearchDefaults {
-            keys.append("Search these relays for your existing settings. This won’t publish changes to your profile.")
-        } else if let publication = publicationKey {
-            keys.append(publication)
+            keys.append(
+                "Search Default Relays checks the relays below for your settings. Find My Relays checks an address you enter. Neither search publishes changes."
+            )
+        } else if canDiscover {
+            keys.append("Find My Relays checks an address you enter for your settings without publishing changes.")
         }
         return keys
     }
 
-    /// The findings the callout lists under its message. Not a missing list where the callout's
-    /// title already says no usable list was found: the relays step with the defaults on offer.
-    /// The inbox step's title does not say it, so its list still explains why defaults are shown.
+    /// The defaults heading already explains a missing list. Keep any other findings.
     var listedFindings: [OnboardingFindingFfi] {
-        guard proposal == nil, !isInbox, allows(.useRecommendedRelays) else { return findings }
+        guard !checkFailed, primaryAction == .useDefaults else { return findings }
         return findings.filter { $0.issue != .missing }
     }
 
@@ -262,15 +311,16 @@ struct AccountSetupRelayPlan: Equatable {
         return first
     }
 
-    /// What pressing the primary publishes, said before it is pressed.
-    private var publicationKey: String? {
-        switch (isInbox, proposal == nil) {
-        case (true, true) where allows(.useRecommendedRelays):
-            "Continuing adds any of these addresses that are missing to your public profile. Relays already listed there are kept."
-        case (true, false):
-            "Saving publishes these addresses as your inbox relay list. It replaces the previous list, removing any entries not included here."
-        case (false, false):
-            "Saving publishes this as your public relay list. It replaces the previous list, removing any entries not included here."
+    var publicationKey: String? {
+        switch primaryAction {
+        case .useDefaults:
+            isInbox
+                ? "Use Default Relays adds missing addresses to your public inbox relay list and keeps those already on it."
+                : "Use Default Relays adds the relays below to your public relay list and keeps any relays already on it."
+        case .approve:
+            isInbox
+                ? "Use These Relays replaces your published inbox relay list. Relays you leave out will be removed."
+                : "Saving publishes this as your public relay list. It replaces the previous list, removing any entries not included here."
         default: nil
         }
     }

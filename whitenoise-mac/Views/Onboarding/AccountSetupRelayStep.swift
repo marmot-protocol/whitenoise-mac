@@ -103,7 +103,7 @@ private struct AccountSetupRelayOverview: View {
     /// Opens the editor, seeded with the proposal that was withdrawn to edit it, if any.
     let edit: (OnboardingRepairProposalFfi?) -> Void
     let search: () -> Void
-    @State private var active: String?
+    @State private var active: AccountSetupRelayPlan.Action?
     /// Asking before saving a proposal built on an inconclusive check.
     @State private var confirmsInconclusive = false
 
@@ -111,48 +111,58 @@ private struct AccountSetupRelayOverview: View {
         step == .inboxRelays ? MarmotClient.seedRelays : MarmotClient.accountRelays
     }
 
+    private var isWorking: Bool { model.isBusy || active != nil }
+
     var body: some View {
-        let plan = AccountSetupRelayPlan(snapshot: model.settledSnapshot, step: step)
-
-        AccountSetupStepLayout(step: step) {
-            AccountSetupCallout(
-                titleKey: plan.statusTitleKey,
-                symbol: "network",
-                isError: plan.isInterrupted || model.error != nil,
-                isLoading: model.isBusy && active == nil
-            ) {
-                ForEach(plan.messageKeys, id: \.self) { Text(L10n.string($0, locale: locale)) }
-                if plan.proposal == nil, !AccountSetupFindingLines.problems(in: plan.listedFindings).isEmpty {
-                    Divider()
-                    AccountSetupFindingLines(findings: plan.listedFindings)
-                }
-            }
-
-            if let list = plan.addressList(defaultRelays: defaultRelays, searchRelays: MarmotClient.seedRelays) {
-                AccountSetupRelayAddressList(
-                    headerKey: list.headerKey, entries: list.entries, isProposal: plan.proposal != nil
-                )
-            }
-
-            if let challenge = model.signerAuthChallenge {
+        // The proposal and in-flight action survive approval. Only the signer owns controls
+        // and progress until the challenge clears.
+        if let challenge = model.signerAuthChallenge {
+            OnboardingCardScroll {
                 RemoteSignerAuthChallengeCard(
                     challenge: challenge,
                     hasAcknowledged: model.hasAcknowledgedSignerAuth,
                     onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
                     onCancel: { model.cancelSignerAuthChallenge() }
                 )
+                .frame(width: OnboardingLayout.contentWidth)
+                .padding(.top, OnboardingLayout.cardHeaderToHeroSpacing)
+                .padding(.bottom, OnboardingLayout.cardBottomInset)
             }
+        } else {
+            overview(AccountSetupRelayPlan(snapshot: model.settledSnapshot, step: step))
+        }
+    }
 
-            AccountSetupNoActionLines(step: step, snapshot: model.settledSnapshot)
-            AccountSetupErrorLine(message: model.error)
+    private func overview(_ plan: AccountSetupRelayPlan) -> some View {
+        let showsResult = !isWorking && !plan.showsFailureNotice && (!plan.offersNoAction || plan.isInterrupted)
+        return AccountSetupStepLayout {
+            AccountSetupStepTitle(step: step, headingKey: showsResult ? plan.statusTitleKey : nil)
+        } content: {
+            guidance(plan)
+            if let list = plan.addressList(defaultRelays: defaultRelays, searchRelays: MarmotClient.seedRelays) {
+                AccountSetupRelayAddressList(
+                    headerKey: list.headerKey, entries: list.entries, isProposal: plan.proposal != nil
+                )
+            }
+            if !isWorking {
+                if plan.primaryAction == .approve, plan.proposal?.inconclusive == true {
+                    Text(L10n.string("Some relays didn’t answer. They may have newer settings.", locale: locale))
+                        .font(.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                AccountSetupNoActionLines(step: step, snapshot: model.settledSnapshot)
+            }
         } actions: {
-            AccountSetupRelayActions(plan: plan, model: model, active: $active) { action in
-                await perform(action, plan: plan)
+            if !isWorking {
+                failure(plan)
+            }
+            AccountSetupRelayActions(plan: plan, model: model, active: active) { action in
+                start(action, plan: plan)
             }
         }
         .alert(L10n.string("Save Relays Anyway?", locale: locale), isPresented: $confirmsInconclusive) {
             Button(L10n.string("Save Anyway", locale: locale), role: .destructive) {
-                Task { await model.approveRepair(acceptingInconclusiveCheck: true) }
+                start(.approve, plan: plan, confirmed: true)
             }
             Button(L10n.string("Cancel", locale: locale), role: .cancel) {}
         } message: {
@@ -163,16 +173,72 @@ private struct AccountSetupRelayOverview: View {
         }
     }
 
-    private func perform(_ action: AccountSetupRelayPlan.Action, plan: AccountSetupRelayPlan) async {
-        switch action {
-        case .approve:
-            // MDK asks for an at-your-own-risk confirmation before a proposal built on an
-            // inconclusive check is saved.
-            if plan.proposal?.inconclusive == true {
-                confirmsInconclusive = true
-            } else {
-                await model.approveRepair()
+    private func guidance(_ plan: AccountSetupRelayPlan) -> some View {
+        Group {
+            if model.isBusy, active == nil {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text(L10n.string(plan.progressKey(.retry), locale: locale))
+                }
+            } else if active == .discard || (active == .edit && plan.proposal != nil) {
+                Text(L10n.string("These changes haven’t been shared yet.", locale: locale))
+            } else if active == .approve || active == .useDefaults {
+                if let key = plan.publicationKey { Text(L10n.string(key, locale: locale)) }
+            } else if !isWorking, !plan.isInterrupted || plan.offersNoAction {
+                let showDetails = !plan.showsFailureNotice || model.error != nil
+                let hint = showDetails ? plan.signerHintKey : nil
+                let findings = showDetails && plan.proposal == nil ? plan.listedFindings : []
+                let messages = plan.messageKeys
+                if hint != nil || !messages.isEmpty || !AccountSetupFindingLines.problems(in: findings).isEmpty {
+                    VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
+                        if let hint { Text(L10n.string(hint, locale: locale)) }
+                        AccountSetupFindingLines(findings: findings)
+                        ForEach(messages, id: \.self) { Text(L10n.string($0, locale: locale)) }
+                    }
+                }
             }
+        }
+        .font(.body)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private func failure(_ plan: AccountSetupRelayPlan) -> some View {
+        if plan.isInterrupted && plan.showsFailureNotice {
+            AccountSetupCallout(titleKey: plan.statusTitleKey, symbol: "network", isError: true) {
+                ForEach(plan.messageKeys, id: \.self) { Text(L10n.string($0, locale: locale)) }
+                if let error = model.error { Text(error) }
+            }
+        } else if let error = model.error {
+            AccountSetupCallout(titleKey: "Couldn’t Finish Relay Setup", symbol: "network", isError: true) {
+                Text(error)
+            }
+        } else if plan.showsFailureNotice {
+            AccountSetupCallout(titleKey: plan.statusTitleKey, symbol: "network", isError: true) {
+                if let hint = plan.checkHintKey { Text(L10n.string(hint, locale: locale)) }
+                AccountSetupFindingLines(findings: plan.listedFindings)
+            }
+        }
+    }
+
+    private func start(_ action: AccountSetupRelayPlan.Action, plan: AccountSetupRelayPlan, confirmed: Bool = false) {
+        guard !isWorking else { return }
+        // Opening the alert is not a save. Only Save Anyway starts the confirmed operation.
+        if action == .approve, plan.proposal?.inconclusive == true, !confirmed {
+            confirmsInconclusive = true
+            return
+        }
+        active = action
+        Task {
+            defer { active = nil }
+            await perform(action, plan: plan, confirmed: confirmed)
+        }
+    }
+
+    private func perform(_ action: AccountSetupRelayPlan.Action, plan: AccountSetupRelayPlan, confirmed: Bool) async {
+        switch action {
+        case .approve: await model.approveRepair(acceptingInconclusiveCheck: confirmed)
         case .useDefaults: await model.useRecommendedRelays(step: step)
         case .retry: await model.retry(step)
         case .reconnectSigner: model.beginReconnectSigner(for: step)
@@ -194,41 +260,34 @@ private struct AccountSetupRelayOverview: View {
 /// A relay step's buttons, stacked at the card's focused width: the alternatives first, and the
 /// primary action — usually Use Default Relays — at the bottom, where the eye ends (M-108).
 struct AccountSetupRelayActions: View {
+    @Environment(\.locale) private var locale
     let plan: AccountSetupRelayPlan
     let model: OnboardingCoordinator
-    @Binding var active: String?
-    let perform: (AccountSetupRelayPlan.Action) async -> Void
+    let active: AccountSetupRelayPlan.Action?
+    let perform: (AccountSetupRelayPlan.Action) -> Void
+
+    private var canRun: Bool { !model.isBusy && active == nil }
 
     var body: some View {
-        AccountSetupRelaySecondaryButtons(
-            plan: plan, actions: plan.secondaryActions, model: model, active: $active, perform: perform)
+        ForEach(plan.secondaryActions, id: \.self) { action in
+            button(action, primary: false)
+        }
         if let primary = plan.primaryAction {
-            AccountSetupStepButton(
-                titleKey: plan.titleKey(primary, isPrimary: true), model: model, active: $active, isDefault: true
-            ) {
-                await perform(primary)
-            }
+            button(primary, primary: true)
         }
     }
-}
 
-/// The secondary buttons themselves, laid out by whatever contains them.
-private struct AccountSetupRelaySecondaryButtons: View {
-    let plan: AccountSetupRelayPlan
-    let actions: [AccountSetupRelayPlan.Action]
-    let model: OnboardingCoordinator
-    @Binding var active: String?
-    let perform: (AccountSetupRelayPlan.Action) async -> Void
-
-    var body: some View {
-        ForEach(actions, id: \.self) { action in
-            AccountSetupStepButton(
-                titleKey: plan.titleKey(action, isPrimary: false),
-                tier: .secondary,
-                model: model,
-                active: $active
-            ) { await perform(action) }
+    private func button(_ action: AccountSetupRelayPlan.Action, primary: Bool) -> some View {
+        let loading = active == action
+        let key = loading ? plan.progressKey(action) : plan.titleKey(action, isPrimary: primary)
+        return OnboardingActionButton(
+            title: L10n.string(key, locale: locale), tier: primary ? .primary : .secondary, isLoading: loading
+        ) {
+            guard canRun else { return }
+            perform(action)
         }
+        .disabled(!canRun)
+        .keyboardShortcut(canRun && primary ? .defaultAction : nil)
     }
 }
 
@@ -401,14 +460,15 @@ private struct AccountSetupRelaySearchPane: View {
 /// proposal heading; mixed roles appear beside their addresses.
 struct AccountSetupRelayAddressList: View {
     @Environment(\.locale) private var locale
+    @Environment(\.wnNoteFill) private var noteFill
     let headerKey: String
     let entries: [AccountSetupRelayPlan.Entry]
     let isProposal: Bool
 
     var body: some View {
         let sharedRoleKey = AccountSetupRelayPlan.sharedRoleKey(entries)
-        VStack(alignment: .leading, spacing: 6) {
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(L10n.string(headerKey, locale: locale))
                     .font(.subheadline.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
@@ -423,7 +483,7 @@ struct AccountSetupRelayAddressList: View {
                 ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                     // Inset at the leading edge only, as the checklist's are, under the addresses.
                     if index > 0 { Divider().padding(.leading, 12) }
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 4) {
                         // The text face Settings → Relays lists addresses in, not a code face.
                         Text(verbatim: entry.address)
                             .font(.body)
@@ -450,7 +510,7 @@ struct AccountSetupRelayAddressList: View {
                     .accessibilityElement(children: .combine)
                 }
             }
-            .modifier(AccountSetupCardChrome(padding: 0))
+            .background(noteFill, in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous))
         }
     }
 }

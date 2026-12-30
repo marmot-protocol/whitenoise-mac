@@ -219,7 +219,7 @@ struct AccountSetupGuide: Equatable {
         switch issue {
         case .missing: "No published settings were found."
         case .malformed: "The published settings could not be read."
-        case .futureDated: "The published settings have a future date. Check your device clock and retry."
+        case .futureDated: "The published settings have a future date. Check the date and time on this Mac."
         case .invalidRelay: "A relay address is invalid."
         case .retiredRelay: "A relay is no longer supported."
         case .unsafeRelay: "A relay address is not safe to connect to."
@@ -228,7 +228,7 @@ struct AccountSetupGuide: Equatable {
         case .authenticationRequired: "A relay requires authentication."
         case .paymentRequired: "A relay requires payment."
         case .accessRestricted: "A relay restricted access."
-        case .rateLimited: "A relay is limiting requests. Retry in a moment."
+        case .rateLimited: "A relay is limiting requests. Try again in a moment."
         case .noUsableRoute: "No usable relay route was found."
         case .publicationFailed: "Publishing did not finish. Retry to continue from the saved progress."
         case .signerUnavailable: "Your signer is unavailable."

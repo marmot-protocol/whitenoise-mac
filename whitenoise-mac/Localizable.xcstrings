@@ -15823,6 +15823,71 @@
         }
       }
     },
+    "A relay is limiting requests. Try again in a moment.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Relay begrenzt Anfragen. Versuche es gleich noch einmal."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relé está limitando las solicitudes. Vuelve a intentarlo en un momento."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Välitin rajoittaa pyyntöjä. Yritä hetken kuluttua uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relais limite les requêtes. Réessayez dans un instant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relay sta limitando le richieste. Riprova tra poco."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um relay está limitando as solicitações. Tente novamente em instantes."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ретранслятор ограничивает запросы. Повторите попытку через несколько секунд."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir röle istekleri sınırlıyor. Birazdan tekrar deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "某个中继正在限制请求。请稍后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "某個中繼正在限制請求。請稍後重試。"
+          }
+        }
+      }
+    },
     "A relay is no longer supported.": {
       "extractionState": "manual",
       "localizations": {
@@ -33944,6 +34009,136 @@
         }
       }
     },
+    "Checking Your Inbox Relays…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inbox-Relays werden geprüft…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprobando relays de tu bandeja de entrada…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarkistetaan saapuvien viestien releitä…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérification de vos relais de réception…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifico i relay della posta in arrivo…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificando relays da caixa de entrada…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка релеев входящих сообщений…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gelen Kutusu Rölelerin Kontrol Ediliyor…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查你的收件箱中继…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在檢查你的收件匣中繼…"
+          }
+        }
+      }
+    },
+    "Checking Your Relays…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Relays werden geprüft…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprobando tus relays…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarkistetaan releitäsi…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérification de vos relais…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifico i tuoi relay…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificando seus relays…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка ваших релеев…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rölelerin Kontrol Ediliyor…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查你的中继…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在檢查你的中繼…"
+          }
+        }
+      }
+    },
     "Checking…": {
       "extractionState": "manual",
       "localizations": {
@@ -45495,6 +45690,136 @@
         }
       }
     },
+    "Couldn’t Check Your Inbox Relays": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Inbox-Relays konnten nicht geprüft werden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron comprobar los relays de tu bandeja de entrada"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saapuvien viestien releitäsi ei voitu tarkistaa"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de vérifier vos relais de réception"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile verificare i relay della posta in arrivo"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível verificar os relays da sua caixa de entrada"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось проверить ваши релеи входящих сообщений"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gelen Kutusu Rölelerin Kontrol Edilemedi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法检查你的收件箱中继"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法檢查你的收件匣中繼"
+          }
+        }
+      }
+    },
+    "Couldn’t Check Your Relays": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Relays konnten nicht geprüft werden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron comprobar tus relays"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Releitäsi ei voitu tarkistaa"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de vérifier vos relais"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile verificare i tuoi relay"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível verificar seus relays"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось проверить ваши релеи"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rölelerin Kontrol Edilemedi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法检查你的中继"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法檢查你的中繼"
+          }
+        }
+      }
+    },
     "Couldn’t check your relays for emoji sets.": {
       "comment": "Discovery failure for emoji sets.",
       "extractionState": "manual",
@@ -46080,6 +46405,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "找不到你的設定。請嘗試其他中繼站。"
+          }
+        }
+      }
+    },
+    "Couldn’t Finish Relay Setup": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay-Einrichtung konnte nicht abgeschlossen werden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo completar la configuración de los relays"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Releiden määritystä ei voitu viimeistellä"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de terminer la configuration des relais"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile completare la configurazione dei relay"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível concluir a configuração dos relays"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось завершить настройку релеев"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Röle Kurulumu Tamamlanamadı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法完成中继设置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法完成中繼設定"
           }
         }
       }
@@ -55282,6 +55672,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "捨棄並略過"
+          }
+        }
+      }
+    },
+    "Discarding Changes…": {
+      "comment": "Discarding the unpublished profile changes.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Änderungen werden verworfen…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartando cambios…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hylätään muutoksia…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abandon des modifications…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scarto le modifiche…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartando alterações…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отмена изменений…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Değişiklikler iptal ediliyor…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在舍弃更改…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在捨棄變更…"
           }
         }
       }
@@ -64546,6 +65002,71 @@
         }
       }
     },
+    "Find My Relays checks an address you enter for your settings without publishing changes.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Meine Relays finden“ sucht an der eingegebenen Adresse nach deinen Einstellungen, ohne Änderungen zu veröffentlichen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Buscar mis relays» busca tus ajustes en una dirección que introduzcas sin publicar cambios."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "”Etsi releeni” etsii asetuksiasi syöttämästäsi osoitteesta julkaisematta muutoksia."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Trouver mes relais » recherche vos réglages à l’adresse que vous saisissez sans publier de modifications."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Trova i miei relay” cerca le impostazioni all’indirizzo che inserisci senza pubblicare modifiche."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Encontrar meus relays” procura suas configurações em um endereço que você digita sem publicar alterações."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Найти мои релеи» ищет ваши настройки по введённому вами адресу, не публикуя изменения."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Rölelerimi Bul” girdiğin adreste ayarlarını arar ve değişiklik yayımlamaz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“查找我的中继”会在你输入的地址查找设置，不会发布更改。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「尋找我的中繼」會在你輸入的位址尋找設定，不會發佈更改。"
+          }
+        }
+      }
+    },
     "Find Next": {
       "extractionState": "manual",
       "localizations": {
@@ -65599,6 +66120,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在完成取消。已儲存的身分和已完成的變更將被保留。"
+          }
+        }
+      }
+    },
+    "Finishing Relay Update…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay-Aktualisierung wird abgeschlossen…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finalizando la actualización de relays…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viimeistellään releiden päivitystä…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finalisation de la mise à jour des relais…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completo l’aggiornamento dei relay…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Concluindo a atualização dos relays…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завершение обновления релеев…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Röle Güncellemesi Tamamlanıyor…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在完成中继更新…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在完成中繼更新…"
           }
         }
       }
@@ -93366,6 +93952,71 @@
         }
       }
     },
+    "No Usable Inbox Relays Found": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine verwendbaren Inbox-Relays gefunden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontraron relays de bandeja de entrada utilizables"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Käyttökelpoisia saapuvien viestien releitä ei löytynyt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun relais de réception utilisable trouvé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun relay utilizzabile per la posta in arrivo"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum relay utilizável na caixa de entrada"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подходящие релеи входящих сообщений не найдены"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kullanılabilir Gelen Kutusu Rölesi Bulunamadı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到可用的收件箱中继"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到可用的收件匣中繼"
+          }
+        }
+      }
+    },
     "No Usable Relay List Found": {
       "extractionState": "manual",
       "localizations": {
@@ -113506,6 +114157,72 @@
         }
       }
     },
+    "Reconnect your signer to finish publishing your changes.": {
+      "comment": "Reconnecting the signer is the only action available for an interrupted profile update.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinde deinen Signer erneut, um die Veröffentlichung deiner Änderungen abzuschließen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a conectar tu firmante para terminar de publicar los cambios."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viimeistele muutosten julkaisu yhdistämällä allekirjoittaja uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnectez votre signataire pour terminer la publication de vos modifications."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riconnetti il tuo firmatario per completare la pubblicazione delle modifiche."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconecte seu assinador para concluir a publicação das alterações."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы завершить публикацию изменений, снова подключитесь к подписанту."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Değişikliklerinizi yayımlamayı tamamlamak için imzalayıcınızı yeniden bağlayın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请重新连接签名器以完成更改的发布。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請重新連線到簽章器，以完成變更的發佈。"
+          }
+        }
+      }
+    },
     "Recording": {
       "extractionState": "manual",
       "localizations": {
@@ -123278,6 +123995,71 @@
         }
       }
     },
+    "Save Relay Changes…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay-Änderungen speichern…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar cambios de relays…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tallenna relemuutokset…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer les modifications de relais…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva modifiche ai relay…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar alterações nos relays…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранить изменения релеев…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Röle Değişikliklerini Kaydet…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存中继更改…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存中繼變更…"
+          }
+        }
+      }
+    },
     "Save Relays Anyway?": {
       "extractionState": "manual",
       "localizations": {
@@ -124865,6 +125647,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "搜尋預設中繼"
+          }
+        }
+      }
+    },
+    "Search Default Relays checks the relays below for your settings. Find My Relays checks an address you enter. Neither search publishes changes.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Standard-Relays durchsuchen“ sucht auf den folgenden Relays nach deinen Einstellungen. „Meine Relays finden“ prüft eine von dir eingegebene Adresse. Keine der Suchen veröffentlicht Änderungen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Buscar en relays predeterminados» busca tus ajustes en los relays de abajo. «Buscar mis relays» comprueba una dirección que introduzcas. Ninguna búsqueda publica cambios."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "”Hae oletusreleistä” etsii asetuksiasi alla olevista releistä. ”Etsi releeni” tarkistaa syöttämäsi osoitteen. Kumpikaan haku ei julkaise muutoksia."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Rechercher sur les relais par défaut » recherche vos réglages sur les relais ci-dessous. « Trouver mes relais » vérifie une adresse que vous saisissez. Aucune des deux recherches ne publie de modifications."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Cerca sui relay predefiniti” cerca le impostazioni sui relay qui sotto. “Trova i miei relay” verifica un indirizzo che inserisci. Nessuna delle due ricerche pubblica modifiche."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Buscar nos relays padrão” procura suas configurações nos relays abaixo. “Encontrar meus relays” verifica um endereço que você digita. Nenhuma das buscas publica alterações."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Поиск на релеях по умолчанию» ищет ваши настройки на релеях ниже. «Найти мои релеи» проверяет введённый вами адрес. Ни один из этих вариантов не публикует изменения."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Varsayılan Rölelerde Ara” aşağıdaki rölelerde ayarlarını arar. “Rölelerimi Bul” girdiğin adresi kontrol eder. İki arama da değişiklik yayımlamaz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“搜索默认中继”会在下方的中继中查找你的设置。“查找我的中继”会检查你输入的地址。两种搜索都不会发布更改。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「搜尋預設中繼」會在下方的中繼中尋找你的設定。「尋找我的中繼」會檢查你輸入的位址。兩種搜尋都不會發佈更改。"
           }
         }
       }
@@ -135385,6 +136232,71 @@
         }
       }
     },
+    "Some relays didn’t answer. They may have newer settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einige Relays haben nicht geantwortet. Sie enthalten möglicherweise neuere Einstellungen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algunos relays no respondieron. Podrían tener ajustes más recientes."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jotkin releet eivät vastanneet. Niissä voi olla uudempia asetuksia."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certains relais n’ont pas répondu. Ils peuvent contenir des réglages plus récents."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alcuni relay non hanno risposto. Potrebbero avere impostazioni più recenti."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alguns relays não responderam. Eles podem ter configurações mais recentes."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Некоторые релеи не ответили. На них могут быть более новые настройки."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bazı röleler yanıt vermedi. Bu rölelerde daha yeni ayarlar olabilir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分中继未响应，其中可能有更新的设置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分中繼沒有回應，其中可能有較新的設定。"
+          }
+        }
+      }
+    },
     "Some results may be missing.": {
       "extractionState": "manual",
       "localizations": {
@@ -145174,6 +146086,71 @@
         }
       }
     },
+    "The published settings have a future date. Check the date and time on this Mac.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die veröffentlichten Einstellungen haben ein zukünftiges Datum. Prüfe Datum und Uhrzeit auf diesem Mac."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los ajustes publicados tienen una fecha futura. Comprueba la fecha y la hora de este Mac."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Julkaistuissa asetuksissa on tuleva päivämäärä. Tarkista tämän Macin päivämäärä ja kellonaika."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les réglages publiés sont datés dans le futur. Vérifiez la date et l’heure de ce Mac."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le impostazioni pubblicate hanno una data futura. Controlla la data e l’ora su questo Mac."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As configurações publicadas têm uma data futura. Verifique a data e a hora deste Mac."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Опубликованные настройки датированы будущим. Проверьте дату и время на этом Mac."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yayımlanan ayarların tarihi gelecekte. Bu Mac’teki tarih ve saati kontrol et."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已发布的设置日期在未来。请检查这台 Mac 的日期和时间。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已發佈的設定日期在未來。請檢查這部 Mac 的日期和時間。"
+          }
+        }
+      }
+    },
     "The published settings have a future date. Check your device clock and retry.": {
       "extractionState": "manual",
       "localizations": {
@@ -146308,6 +147285,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "這些附件過大，無法一起傳送。"
+          }
+        }
+      }
+    },
+    "These changes haven’t been shared yet.": {
+      "comment": "Profile edits awaiting publication.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Änderungen wurden noch nicht veröffentlicht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estos cambios aún no se han compartido."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Näitä muutoksia ei ole vielä jaettu."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ces modifications n’ont pas encore été partagées."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Queste modifiche non sono ancora state condivise."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essas alterações ainda não foram compartilhadas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эти изменения ещё не опубликованы."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu değişiklikler henüz paylaşılmadı."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些更改尚未分享。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這些變更尚未分享。"
           }
         }
       }
@@ -147828,6 +148871,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "尚不支援此類 Nostr 連結。"
+          }
+        }
+      }
+    },
+    "This step needs a response from your signer.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für diesen Schritt ist eine Antwort deines Signers erforderlich."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este paso requiere una respuesta de tu firmante."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä vaihe vaatii vastauksen allekirjoittajaltasi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette étape nécessite une réponse de votre signataire."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per questo passaggio serve una risposta dal tuo firmatario."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta etapa requer uma resposta do seu assinador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для этого шага нужен ответ от вашего подписанта."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu adım için imzalayıcının yanıt vermesi gerekiyor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这一步需要你的签名器响应。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這個步驟需要你的簽署器回應。"
           }
         }
       }
@@ -162123,6 +163231,71 @@
         }
       }
     },
+    "Use Default Relays adds missing addresses to your public inbox relay list and keeps those already on it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Standard-Relays verwenden“ ergänzt fehlende Adressen in deiner öffentlichen Liste der Inbox-Relays und behält vorhandene bei."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Usar relays predeterminados» añade las direcciones que faltan a tu lista pública de relays de la bandeja de entrada y conserva las que ya figuran en ella."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "”Käytä oletusreleitä” lisää puuttuvat osoitteet julkiseen saapuvien viestien relelistaasi ja säilyttää nykyiset osoitteet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Utiliser les relais par défaut » ajoute les adresses manquantes à votre liste publique de relais de réception et conserve les adresses existantes."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Usa i relay predefiniti” aggiunge gli indirizzi mancanti all’elenco pubblico dei relay della posta in arrivo e mantiene quelli esistenti."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Usar relays padrão” adiciona os endereços que faltam à lista pública de relays da caixa de entrada e mantém os existentes."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Использовать ретрансляторы по умолчанию» добавит недостающие адреса в ваш публичный список релеев входящих сообщений и сохранит имеющиеся."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Varsayılan Aktarıcıları Kullan” herkese açık gelen kutusu röle listene eksik adresleri ekler ve mevcut adresleri korur."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“使用默认中继”会将缺少的地址添加到你的公开收件箱中继列表，并保留已有地址。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「使用預設中繼站」會將缺少的位址加入你的公開收件匣中繼清單，並保留現有位址。"
+          }
+        }
+      }
+    },
     "Use Default Relays adds the relays below to your public relay list and keeps any relays already on it.": {
       "extractionState": "manual",
       "localizations": {
@@ -162379,6 +163552,136 @@
           "stringUnit": {
             "state": "translated",
             "value": "使用這些中繼站"
+          }
+        }
+      }
+    },
+    "Use These Relays replaces your published inbox relay list. Relays you leave out will be removed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Diese Relays verwenden“ ersetzt deine veröffentlichte Liste der Inbox-Relays. Nicht aufgeführte Relays werden entfernt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Usar estos relays» reemplaza tu lista publicada de relays de la bandeja de entrada. Los relays que omitas se eliminarán."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "”Käytä näitä releitä” korvaa julkaisemasi saapuvien viestien relelistan. Pois jättämäsi releet poistetaan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Utiliser ces relais » remplace votre liste publiée de relais de réception. Les relais omis seront supprimés."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Usa questi relay” sostituisce l’elenco pubblicato dei relay della posta in arrivo. I relay esclusi verranno rimossi."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Usar estes relays” substitui a lista publicada de relays da caixa de entrada. Os relays que você omitir serão removidos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Использовать эти релеи» заменит опубликованный список релеев входящих сообщений. Релеи, не вошедшие в список, будут удалены."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Bu Aktarıcıları Kullan” yayımladığın gelen kutusu röle listesini değiştirir. Listeye eklemediğin röleler kaldırılır."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“使用这些中继”会替换你已发布的收件箱中继列表。未列出的中继将被移除。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「使用這些中繼站」會取代你已發佈的收件匣中繼清單。未列出的中繼會被移除。"
+          }
+        }
+      }
+    },
+    "Use These Relays…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Relays verwenden…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar estos relays…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Käytä näitä releitä…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser ces relais…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa questi relay…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar estes relays…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Использовать эти релеи…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Aktarıcıları Kullan…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用这些中继…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用這些中繼站…"
           }
         }
       }
@@ -172960,6 +174263,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "你的收件匣中繼"
+          }
+        }
+      }
+    },
+    "Your Inbox Relays Need Attention": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Inbox-Relays benötigen Aufmerksamkeit"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los relays de tu bandeja de entrada requieren atención"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saapuvien viestien releesi vaativat huomiota"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vos relais de réception nécessitent votre attention"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I relay della posta in arrivo richiedono attenzione"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os relays da sua caixa de entrada precisam de atenção"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваши релеи входящих сообщений требуют внимания"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gelen Kutusu Rölelerin İlgilenmeni Gerektiriyor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的收件箱中继需要处理"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的收件匣中繼需要處理"
           }
         }
       }
