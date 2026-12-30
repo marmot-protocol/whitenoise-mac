@@ -576,7 +576,7 @@ struct AccountSetupRelayDraftEditor: View {
     var isEnabled = true
     var rowProblems: [UUID: AccountSetupRelayDraft.Problem] = [:]
     var listProblem: AccountSetupRelayDraft.Problem?
-    @FocusState private var focusedID: UUID?
+    @State private var pendingFocusID: UUID?
 
     var body: some View {
         let needsAddress = !draft.hasAddress
@@ -594,9 +594,10 @@ struct AccountSetupRelayDraftEditor: View {
                         ForEach($draft.entries) { $entry in
                             let id = entry.id
                             AccountSetupRelayDraftRow(
-                                entry: $entry, focusedID: $focusedID, showsRoles: showsRoles,
+                                entry: $entry, pendingFocusID: $pendingFocusID, showsRoles: showsRoles,
                                 showHint: needsAddress && id == draft.entries.first?.id, problem: rowProblems[id]
                             ) {
+                                if pendingFocusID == id { pendingFocusID = nil }
                                 draft.entries.removeAll { $0.id == id }
                             }
                             .id(id)
@@ -619,13 +620,15 @@ struct AccountSetupRelayDraftEditor: View {
                 .padding(.leading, WNInputMetrics.horizontalPadding)
             } else {
                 OnboardingActionButton(title: L10n.string("Add Relay", locale: locale), tier: .secondary) {
-                    draft.entries.append(AccountSetupRelayDraft.Entry())
+                    let entry = AccountSetupRelayDraft.Entry()
+                    draft.entries.append(entry)
+                    pendingFocusID = entry.id
                 }
             }
         }
         .disabled(!isEnabled)
-        .onChange(of: draft.entries.count) { previous, current in
-            if current > previous { focusedID = draft.entries.last?.id }
+        .onChange(of: isEnabled) { _, enabled in
+            if !enabled { pendingFocusID = nil }
         }
     }
 }
@@ -637,12 +640,13 @@ private struct AccountSetupRelayDraftRow: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.wnButtonShape) private var buttonShape
     @Binding var entry: AccountSetupRelayDraft.Entry
-    let focusedID: FocusState<UUID?>.Binding
+    @Binding var pendingFocusID: UUID?
     let showsRoles: Bool
     let showHint: Bool
     let problem: AccountSetupRelayDraft.Problem?
     let remove: () -> Void
     @State private var hasShownRoles = false
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         let shape = WNButtonMetrics.backgroundShape(buttonShape, for: .large)
@@ -660,7 +664,23 @@ private struct AccountSetupRelayDraftRow: View {
                     .lineLimit(1)
                     .tint(WNColor.textPrimary)
                     .autocorrectionDisabled()
-                    .focused(focusedID, equals: entry.id)
+                    .focused($isFocused)
+                    // The new field can join the window after the draft changes. As in WNInput,
+                    // let AppKit take focus once the field is attached.
+                    .background {
+                        if isEnabled, let request = pendingFocusID, request == entry.id {
+                            SearchFieldFirstResponderBridge(
+                                wantsInitialFocus: false,
+                                focusRequest: request,
+                                onFocusRequestHandled: { handled in
+                                    if pendingFocusID == handled { pendingFocusID = nil }
+                                },
+                                onEditingChanged: { editing in
+                                    if editing { isFocused = true }
+                                }
+                            )
+                        }
+                    }
                     .accessibilityValue(Text(entry.address))
 
                     Button(action: remove) {
@@ -678,7 +698,7 @@ private struct AccountSetupRelayDraftRow: View {
                 .padding(.leading, WNInputMetrics.horizontalPadding)
                 .background { shape.fill(WNColor.fillSecondary) }
                 .clipShape(shape)
-                .wnInputFocusIndicator(shape, isFocused: focusedID.wrappedValue == entry.id)
+                .wnInputFocusIndicator(shape, isFocused: isFocused)
 
                 if showHint {
                     OnboardingMessageLine(
@@ -713,9 +733,8 @@ private struct AccountSetupRelayDraftRow: View {
 
 #Preview("Relay draft row") {
     @Previewable @State var entry = AccountSetupRelayDraft.Entry(address: "wss://relay.example.com")
-    @Previewable @FocusState var focusedID: UUID?
     AccountSetupRelayDraftRow(
-        entry: $entry, focusedID: $focusedID, showsRoles: true, showHint: false, problem: nil, remove: {}
+        entry: $entry, pendingFocusID: .constant(nil), showsRoles: true, showHint: false, problem: nil, remove: {}
     )
     .frame(width: OnboardingLayout.contentWidth)
 }
