@@ -155,6 +155,32 @@ import Testing
         }
     }
 
+    @Test func aStepWithoutContentLeavesOneGapBetweenItsHeadingAndActions() {
+        func height(showsContent: Bool) -> CGFloat {
+            let column = AccountSetupStepColumn {
+                Color.clear.frame(height: 20)
+            } content: {
+                if showsContent {
+                    Color.clear.frame(height: 16)
+                    Color.clear.frame(height: 16)
+                }
+                // The profile step still supplies these views while both messages are absent.
+                AccountSetupNoActionLines(step: .profile, snapshot: nil)
+                AccountSetupErrorLine(message: nil)
+            } actions: {
+                Color.clear.frame(height: 40)
+            }
+            return F.hostedSize(column).height
+        }
+
+        let emptyHeight = height(showsContent: false)
+        let populatedHeight = height(showsContent: true)
+        let expectedEmptyHeight: CGFloat = 20 + 24 + 40
+        let expectedPopulatedHeight: CGFloat = 20 + 24 + 16 + 12 + 16 + 24 + 40
+        #expect(emptyHeight == expectedEmptyHeight)
+        #expect(populatedHeight == expectedPopulatedHeight)
+    }
+
     /// A relay screen can stack four of the biggest buttons under its content. In every language
     /// they stay one button tall each — inside the onboarding column, not wrapped onto two lines.
     @Test func theRelayActionColumnStaysInTheOnboardingColumnInEveryLanguage() throws {

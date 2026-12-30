@@ -201,14 +201,16 @@ struct AccountSetupStepColumn<Hero: View, Content: View, Actions: View>: View {
             hero
                 .padding(.bottom, OnboardingLayout.groupSpacing)
 
-            VStack(spacing: OnboardingLayout.contentToActionsSpacing) {
+            // During a retry every message can disappear, leaving only the gap below the hero.
+            Group(subviews: content) { rows in
                 VStack(alignment: .leading, spacing: OnboardingLayout.itemSpacing) {
-                    content
+                    rows
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-
-                AccountSetupActionColumn { actions }
+                .padding(.bottom, rows.isEmpty ? 0 : OnboardingLayout.contentToActionsSpacing)
             }
+
+            AccountSetupActionColumn { actions }
         }
         .frame(width: OnboardingLayout.contentWidth)
     }
