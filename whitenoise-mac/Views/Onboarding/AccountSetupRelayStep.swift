@@ -165,7 +165,8 @@ private struct AccountSetupRelayOverview: View {
             // A disclosure belongs outside the notice, before the separate list of search destinations.
             if showSettledDetails, issues.details.count > 0 {
                 AccountSetupRelayIssues(issues: issues.details, expanded: $issuesExpanded)
-                    .padding(.bottom, context.contextKeys.isEmpty ? 0 : OnboardingLayout.actionSpacing)
+                    // The step column supplies 16 pt of the 24 pt gap before guidance.
+                    .padding(.bottom, context.contextKeys.isEmpty ? 0 : 8)
             }
             if showCause, !belowDefaults { cause }
             guidance(context)
