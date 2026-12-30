@@ -55,6 +55,12 @@ struct AccountSetupProfileStep: View {
 
     private func profileLayout(_ model: ProfilePresentation) -> some View {
         let plan = model.plan
+        let hasEdits = hasUnsavedEdits
+        // Discard and Skip on a new draft adds a warning above the form. Let it use the
+        // space freed by the old error. A proposal already has an introduction there.
+        let holdFormHeight =
+            active == Self.savingKey || active == Self.discardingKey
+            || (active == Self.skippingKey && (!hasEdits || plan.profile != nil))
         return AccountSetupStepLayout {
             if plan.canEdit {
                 VStack(spacing: AccountSetupProfileAvatar.headingSpacing) {
@@ -75,24 +81,19 @@ struct AccountSetupProfileStep: View {
                             photoError = nil
                         }
                     )
+                    .modifier(ProfileActionHeight(holding: holdFormHeight))
                 }
             } else {
                 AccountSetupStepTitle(step: .profile)
             }
         } content: {
-            let introKeys = model.introKeys(hasEdits: hasUnsavedEdits, locale: locale)
+            let introKeys = model.introKeys(hasEdits: hasEdits, locale: locale)
             let intro = AccountSetupProfileIntro(messageKeys: introKeys, isLoading: model.showsProgress)
             if plan.canEdit {
-                VStack(alignment: .leading, spacing: OnboardingLayout.accountSetupHeroToContentSpacing) {
-                    if !introKeys.isEmpty { intro }
-                    AccountSetupProfileForm(
-                        displayName: $displayName, about: $about, isEnabled: isEnabled,
-                        hasPrefilledName: !(plan.profile?.displayName ?? plan.profile?.name ?? "").isEmpty,
-                        isAboutFocused: $isAboutFocused
-                    )
-                }
+                editableProfile(model, intro: intro, holding: holdFormHeight)
             } else if !introKeys.isEmpty {
-                intro
+                // While skipping, keep the lookup result in the space its notice occupied.
+                intro.frame(minHeight: active == Self.skippingKey ? noticeHeight : nil)
             } else if model.isRetrying {
                 // A checkpoint can clear the error mid-retry. Reserve the old notice's
                 // height so the pressed button stays in place as its spinner runs.
@@ -118,6 +119,43 @@ struct AccountSetupProfileStep: View {
             AccountSetupErrorLine(message: model.error)
         } actions: {
             if model.showsActions { profileActions(plan) }
+        }
+    }
+
+    private func editableProfile(
+        _ model: ProfilePresentation, intro: AccountSetupProfileIntro, holding: Bool
+    ) -> some View {
+        let profile = model.plan.profile
+        return VStack(alignment: .leading, spacing: OnboardingLayout.accountSetupHeroToContentSpacing) {
+            if !intro.messageKeys.isEmpty {
+                intro.modifier(ProfileActionHeight(holding: holding))
+            }
+            VStack(alignment: .leading, spacing: AccountSetupStepLayoutMetrics.sectionSpacing) {
+                AccountSetupProfileForm(
+                    displayName: $displayName, about: $about, isEnabled: isEnabled,
+                    hasPrefilledName: !(profile?.displayName ?? profile?.name ?? "").isEmpty,
+                    isAboutFocused: $isAboutFocused
+                )
+                AccountSetupErrorLine(message: model.formError)
+            }
+            .modifier(ProfileActionHeight(holding: holding))
+        }
+    }
+
+    /// Keep the fields and pressed button in place when instructions shorten or a failure
+    /// clears. Measure the idle layout only, so a new result can grow or shrink naturally.
+    private struct ProfileActionHeight: ViewModifier {
+        let holding: Bool
+        @State private var idleHeight: CGFloat?
+
+        func body(content: Content) -> some View {
+            content
+                .onGeometryChange(for: CGFloat?.self) { [holding] proxy in
+                    holding ? nil : proxy.size.height
+                } action: { height in
+                    if let height { idleHeight = height }
+                }
+                .frame(minHeight: holding ? idleHeight : nil, alignment: .top)
         }
     }
 
@@ -150,7 +188,7 @@ struct AccountSetupProfileStep: View {
             .disabled(!isEnabled)
         }
         if plan.canCancelRepair {
-            profileButton("Discard Changes", working: "Discarding Changes…", tier: .secondary) {
+            profileButton("Discard Changes", working: Self.discardingKey, tier: .secondary) {
                 photoError = nil
                 await model.cancelRepair()
             }
@@ -158,7 +196,7 @@ struct AccountSetupProfileStep: View {
         switch plan.primaryAction {
         case .save:
             profileButton(
-                "Save", working: "Saving…",
+                "Save", working: Self.savingKey,
                 isEnabled: hasSomethingToSave,
                 isDefault: !isAboutFocused
             ) {
@@ -283,7 +321,10 @@ struct AccountSetupProfileStep: View {
             actionError = retryError ?? coordinator.error
         }
 
-        var error: String? { !isWorking && (plan.canEdit || plan.offersNoAction) ? actionError : nil }
+        // Only the editable form keeps its failure's space during submission. An unavailable
+        // step still presents the error below its recovery instructions.
+        var formError: String? { !isWorking && plan.canEdit ? actionError : nil }
+        var error: String? { !isWorking && plan.offersNoAction ? actionError : nil }
         var isRetrying: Bool { active == plan.retryProgressKey }
         var showsProgress: Bool { isWorking && active == nil }
 
@@ -336,6 +377,8 @@ struct AccountSetupProfileStep: View {
     private enum PendingConfirmation: Equatable { case discard, skip }
 
     private static let skippingKey = "Skipping…"
+    private static let savingKey = "Saving…"
+    private static let discardingKey = "Discarding Changes…"
 
     /// Whether the confirmation on screen still asks something that can be answered.
     private var canKeepConfirmation: Bool {
