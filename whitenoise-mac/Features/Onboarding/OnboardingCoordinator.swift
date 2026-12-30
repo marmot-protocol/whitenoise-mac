@@ -38,6 +38,14 @@ final class OnboardingCoordinator {
     private(set) var reviewingStep: OnboardingStepFfi?
     /// Non-nil when the user chose Reconnect Signer on a step waiting for a remote signer.
     private(set) var reconnectingStep: OnboardingStepFfi?
+    /// The step can outlive its view during signer reconnection. Keep the retry message for
+    /// that step across a repeat delivery of the same checkpoint, separate from session errors.
+    private var retryFailure: (step: OnboardingStepFfi, message: String)?
+
+    func retryError(for step: OnboardingStepFfi) -> String? {
+        retryFailure?.step == step ? retryFailure?.message : nil
+    }
+
     /// Active `https://` `auth_url` challenge observed from `nip46Resume` while an onboarding
     /// command is waiting on the remote signer.
     private(set) var signerAuthChallenge: RemoteSignerAuthChallenge?
@@ -114,6 +122,7 @@ final class OnboardingCoordinator {
     func start() {
         stop()
         reviewingStep = nil
+        retryFailure = nil
         // A new session may send an automatic command once more on the same revision: Try Again
         // after an automatic acknowledgement threw would otherwise find it already spent.
         lastAutomaticRevision = nil
@@ -258,7 +267,7 @@ final class OnboardingCoordinator {
     func run() async { await update { try await $0.runOnboarding(accountRef: $1) } }
 
     func retry(_ step: OnboardingStepFfi) async {
-        await update { try await $0.retryOnboardingStep(accountRef: $1, step: step) }
+        await update(retrying: step) { try await $0.retryOnboardingStep(accountRef: $1, step: step) }
     }
 
     func skip(_ step: OnboardingStepFfi) async {
@@ -377,6 +386,7 @@ final class OnboardingCoordinator {
         } catch is CancellationError {
             isBusy = false
         } catch {
+            retryFailure = nil
             isBusy = false
             self.error = UserFacingError.message(for: error)
         }
@@ -397,6 +407,7 @@ final class OnboardingCoordinator {
             start()
             return true
         } catch {
+            if !(error is CancellationError) { retryFailure = nil }
             isBusy = false
             if !(error is CancellationError) { self.error = UserFacingError.message(for: error) }
             return false
@@ -451,6 +462,7 @@ final class OnboardingCoordinator {
         } catch is CancellationError {
             return
         } catch {
+            if !Task.isCancelled { retryFailure = nil }
             guard !Task.isCancelled else { return }
             isObserving = false
             self.error = UserFacingError.message(for: error)
@@ -458,6 +470,7 @@ final class OnboardingCoordinator {
     }
 
     private func update(
+        retrying step: OnboardingStepFfi? = nil,
         _ operation: (any MarmotRuntime, String) async throws -> OnboardingSnapshotFfi
     ) async {
         guard !isBusy, let runtime else { return }
@@ -468,8 +481,10 @@ final class OnboardingCoordinator {
         defer {
             stopSignerMonitor()
         }
+        var receivedCheckpoint = false
         do {
             install(try await operation(runtime, accountRef))
+            receivedCheckpoint = true
         } catch is CancellationError {
             isBusy = false
             return
@@ -477,6 +492,11 @@ final class OnboardingCoordinator {
             self.error = UserFacingError.message(for: error)
         }
         isBusy = false
+        if !receivedCheckpoint, let step, let error {
+            retryFailure = (step, error)
+        } else {
+            retryFailure = nil
+        }
         runAutomaticallyIfNeeded()
     }
 
@@ -521,6 +541,7 @@ final class OnboardingCoordinator {
     /// recovery may carry a lower revision than the one it replaces.
     private func install(_ replacement: OnboardingSnapshotFfi, restoring: Bool = false) {
         if !restoring, let snapshot, replacement.revision < snapshot.revision { return }
+        if retryFailure != nil, replacement != snapshot { retryFailure = nil }
         snapshot = replacement
         if !replacement.ready { hasShownIncompleteSetup = true }
         recoveryRequired = replacement.recoveryEpoch != nil

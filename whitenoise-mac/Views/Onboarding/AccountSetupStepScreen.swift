@@ -637,15 +637,16 @@ struct AccountSetupCheckStep: View {
     }
 
     @ViewBuilder private func result(_ state: OnboardingStepStateFfi) -> some View {
+        let error = model.retryError(for: check.step) ?? model.error
         let choice = choiceKey(state.actions)
         let problems = AccountSetupFindingLines.problems(in: state.findings, step: check.step)
         let hasReason = !problems.isEmpty
         let failed =
             state.status == .retryableFailure || state.status == .waitingForSigner
             || (check.step == .follows && hasReason)
-        let showFailure = !isWorking && (failed || model.error != nil)
+        let showFailure = !isWorking && (failed || error != nil)
         // When a check supplied no reason, explain the available choice in the notice itself.
-        let explainChoice = showFailure && !hasReason && model.error == nil && choice != nil
+        let explainChoice = showFailure && !hasReason && error == nil && choice != nil
         // Keep the finding and its relay when the notice already explains the choice.
         let choiceInFindings = showFailure && problems.contains { $0.key == choice }
         if let choice, !explainChoice, !choiceInFindings {
@@ -656,10 +657,10 @@ struct AccountSetupCheckStep: View {
             let canRetry = state.actions.contains(.retry) && !state.actions.contains(.continueAnyway)
             AccountSetupCallout(titleKey: title, symbol: "exclamationmark.circle", isError: true) {
                 AccountSetupFindingLines(
-                    findings: state.findings, canResumePublication: canRetry, actionError: model.error)
+                    findings: state.findings, canResumePublication: canRetry, actionError: error)
                 if let choice, explainChoice {
                     Text(L10n.string(choice, locale: locale))
-                } else if model.error == nil, !hasReason || (check.step == .follows && choice == nil) {
+                } else if error == nil, !hasReason || (check.step == .follows && choice == nil) {
                     if state.actions.contains(.reconnectSigner) {
                         let key =
                             canRetry ? "Reconnect your signer or try again." : "Reconnect your signer to continue."
