@@ -93,7 +93,9 @@ final class SessionState {
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
         globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
         openAttachmentSource: (@MainActor (_ groupIdHex: String, _ messageIdHex: String) async -> Void)? = nil,
-        isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false }
+        isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false },
+        chatNotificationsMuteDidChange: @escaping @MainActor () async -> Void = {},
+        chatNotificationsErrorDidOccur: @escaping @MainActor (String) -> Void = { _ in }
     ) async {
         guard let account, let runtime else {
             await deactivate()
@@ -121,7 +123,9 @@ final class SessionState {
             globalMessageSearchScopes: globalMessageSearchScopes,
             globalMessageSearchNicknames: globalMessageSearchNicknames,
             openAttachmentSource: openAttachmentSource,
-            isRecordingVoiceMessage: isRecordingVoiceMessage
+            isRecordingVoiceMessage: isRecordingVoiceMessage,
+            chatNotificationsMuteDidChange: chatNotificationsMuteDidChange,
+            chatNotificationsErrorDidOccur: chatNotificationsErrorDidOccur
         )
         accountScope = scope
         let pendingAction = pendingLinkPromptAction

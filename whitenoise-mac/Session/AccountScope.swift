@@ -57,6 +57,8 @@ final class AccountScope {
     let translationSettings: MessageTranslationSettingsViewModel
     /// The languages being downloaded for this account's translations, and their toast.
     let translationDownloads: TranslationDownloadsViewModel
+    /// Per-chat MDK notification mode (`All` / `Only Direct Mentions`) and mute state.
+    let chatNotifications: ChatNotificationSettingsController
     /// Dictations still settling into the draft of a chat this account has left.
     let dictationSettlements = DictationSettlements()
     private(set) var selectedConversationModel: ConversationViewModel?
@@ -97,7 +99,9 @@ final class AccountScope {
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
         globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
         openAttachmentSource: (@MainActor (_ groupIdHex: String, _ messageIdHex: String) async -> Void)? = nil,
-        isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false }
+        isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false },
+        chatNotificationsMuteDidChange: @escaping @MainActor () async -> Void = {},
+        chatNotificationsErrorDidOccur: @escaping @MainActor (String) -> Void = { _ in }
     ) {
         self.isRecordingVoiceMessage = isRecordingVoiceMessage
         let resolvedPreferences = preferences ?? AppPreferencesStore.makeDefaultForCurrentProcess()
@@ -284,6 +288,13 @@ final class AccountScope {
                 await translationSettings.isInstalled(language, with: other)
             })
         )
+        self.chatNotifications = ChatNotificationSettingsController(
+            accountId: account.id,
+            accountRef: account.accountRef,
+            runtime: runtime,
+            onMuteChanged: chatNotificationsMuteDidChange,
+            onBackgroundError: chatNotificationsErrorDidOccur
+        )
         translationSettings.targetDidChange = { [weak self] target in
             guard let self else { return }
             for owned in conversations.values {
@@ -357,12 +368,13 @@ final class AccountScope {
                 groupChangeAdvisory,
                 moderationReporter, stickers,
                 emojiSets, chatListSelection, chatListSearch, globalMessageSearch, deviceLinking, agentRequests,
-                translationSettings, translationDownloads, attachmentLibrary, lockdownAvatarReveals
+                translationSettings, translationDownloads, chatNotifications, attachmentLibrary, lockdownAvatarReveals
             ] in
             LockdownModeMonitor.shared.removeObserver(lockdownObserverID)
             lockdownAvatarReveals.reset()
             translationSettings.stop()
             translationDownloads.stop()
+            chatNotifications.stop()
             agentRequests.stop()
             attachmentLibrary.stop()
             peerPqKeyAlerts.stop()

@@ -64,6 +64,28 @@ extension WorkspaceState {
 
         guard settings.localNotificationsEnabled else { return }
 
+        // MDK applies per-chat mute and notification mode when building notification updates;
+        // re-checking MDK's current per-chat settings for `.newMessage` here also closes the
+        // race where the mode or mute changed while an update was already queued on the stream.
+        // An unreadable chat setting falls through to `notificationChatVerdict(for:)` so a
+        // transient read failure never drops a wanted alert.
+        if update.trigger == .newMessage, let client {
+            let chatSettings = try? await FFIExecutor.run {
+                try client.chatNotificationSettings(
+                    accountRef: update.accountRef,
+                    groupIdHex: update.groupIdHex
+                )
+            }
+            if let chatSettings {
+                if chatSettings.muted {
+                    return
+                }
+                if chatSettings.mode == .directMentionsOnly, !update.isMention {
+                    return
+                }
+            }
+        }
+
         // The preview is the message's plaintext, where a mention is still `@npub1…`. Name the
         // people it mentions from the group's roster, read only when a full preview may show them;
         // anyone the roster does not name still reads as a shortened key, not the whole one. Read

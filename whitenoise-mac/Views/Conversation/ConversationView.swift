@@ -241,6 +241,7 @@ struct ConversationView: View {
         MessengerCommandContext(
             workspace: workspace,
             accountID: workspace.activeAccountId ?? "",
+            chatNotifications: session.accountScope?.chatNotifications,
             selectedConversation: { model },
             isMessengerWindowTarget: { true }
         )

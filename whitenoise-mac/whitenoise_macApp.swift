@@ -516,6 +516,18 @@ struct whitenoise_macApp: App {
             isRecordingVoiceMessage: { [weak workspace] in
                 guard let workspace else { return false }
                 return workspace.isRecordingVoiceMessage || workspace.isPreparingVoiceRecording
+            },
+            chatNotificationsMuteDidChange: { [weak workspace] in
+                guard let workspace, let accountID = activatingAccountID,
+                    workspace.activeAccountId == accountID
+                else { return }
+                await workspace.reloadChats(forceFreshSnapshot: true)
+            },
+            chatNotificationsErrorDidOccur: { [weak workspace] message in
+                guard let workspace, let accountID = activatingAccountID,
+                    workspace.activeAccountId == accountID
+                else { return }
+                workspace.setBackgroundStatus(message)
             }
         )
         guard let scope = session.accountScope else { return }

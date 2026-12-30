@@ -643,6 +643,8 @@ nonisolated protocol MarmotRuntime: Sendable {
     func setChatMuted(accountRef: String, groupIdHex: String, mutedUntilMs: Int64?) throws
         -> ChatNotificationSettingsFfi
     func clearChatMuted(accountRef: String, groupIdHex: String) throws -> ChatNotificationSettingsFfi
+    func setChatNotificationMode(accountRef: String, groupIdHex: String, mode: ChatNotificationModeFfi) throws
+        -> ChatNotificationSettingsFfi
     /// Pins or unpins one chat in the account-device's pinned section. A newly pinned chat enters
     /// at the top; the result is the complete pinned order, and the chat-list projections publish
     /// the reordered rows on their own.

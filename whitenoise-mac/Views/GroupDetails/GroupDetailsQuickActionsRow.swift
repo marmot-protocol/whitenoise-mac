@@ -44,20 +44,50 @@ struct GroupDetailsQuickActionsRow: View {
         ChatInfoQuickActionsLayout {
             // One native menu either way: the durations, and while muted the pill is filled and the
             // menu leads with Off, which unmutes (M-172).
+            let chatNotifications = session.accountScope?.chatNotifications
+            let notificationMode = chatNotifications?.mode(for: chat.id)
+            let muteHelp: String =
+                if chat.muted {
+                    L10n.string("Unmute", locale: locale)
+                } else if notificationMode == .directMentionsOnly {
+                    L10n.string("Notifications: Only Direct Mentions", locale: locale)
+                } else {
+                    L10n.string("Mute", locale: locale)
+                }
             ChatInfoQuickAction(caption: L10n.string(chat.muted ? "Unmute" : "Mute", locale: locale)) {
                 ChatInfoGlassMenu(
                     symbol: chat.muted ? "bell.slash" : "bell",
-                    help: L10n.string(chat.muted ? "Unmute" : "Mute", locale: locale),
+                    help: muteHelp,
                     isFilled: chat.muted
                 ) {
                     ChatMuteMenuItems(
-                        onMute: { interval in
-                            Task { await workspace.setChatMuted(chat, duration: interval) }
+                        currentMode: notificationMode,
+                        onSelectMode: chatNotifications.map { controller in
+                            { mode in
+                                Task {
+                                    await controller.setMode(mode, for: chat.id, clearMuteIfNeeded: chat.muted)
+                                }
+                            }
                         },
-                        onUnmute: chat.muted ? { Task { await workspace.clearChatMuted(chat) } } : nil
+                        onMute: { interval in
+                            Task {
+                                await workspace.setChatMuted(chat, duration: interval)
+                                await chatNotifications?.load(groupIdHex: chat.id, force: true)
+                            }
+                        },
+                        onUnmute: chat.muted
+                            ? {
+                                Task {
+                                    await workspace.clearChatMuted(chat)
+                                    await chatNotifications?.load(groupIdHex: chat.id, force: true)
+                                }
+                            } : nil
                     )
                 }
-                .disabled(workspace.isMutatingChatPreferences(chat))
+                .disabled(
+                    workspace.isMutatingChatPreferences(chat)
+                        || chatNotifications?.isMutating(groupIdHex: chat.id) == true
+                )
                 .accessibilityIdentifier("inspector.action.mute")
             }
 

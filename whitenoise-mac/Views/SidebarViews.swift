@@ -45,6 +45,7 @@ struct ChatListDrawerView: View {
     let historyNotices: HistoryNoticesViewModel?
     let recoveryStatus: AccountRecoveryStatusViewModel?
     let selection: ChatListSelectionViewModel?
+    var chatNotifications: ChatNotificationSettingsController? = nil
     let search: ChatListSearchViewModel?
     let globalSearch: SidebarGlobalSearchViewModel?
     let attentionModel: AccountAttentionViewModel?
@@ -85,6 +86,7 @@ struct ChatListDrawerView: View {
         historyNotices: HistoryNoticesViewModel? = nil,
         recoveryStatus: AccountRecoveryStatusViewModel? = nil,
         selection: ChatListSelectionViewModel? = nil,
+        chatNotifications: ChatNotificationSettingsController? = nil,
         search: ChatListSearchViewModel? = nil,
         globalSearch: SidebarGlobalSearchViewModel? = nil,
         attentionModel: AccountAttentionViewModel? = nil,
@@ -100,6 +102,7 @@ struct ChatListDrawerView: View {
         self.model = model
         self.historyNotices = historyNotices
         self.selection = selection
+        self.chatNotifications = chatNotifications
         self.search = search
         self.globalSearch = globalSearch
         self.attentionModel = attentionModel
@@ -258,6 +261,7 @@ struct ChatListDrawerView: View {
                                 // Rows always get the selection model, so ⌘-/⇧-click can start a
                                 // multi-selection from the list, beside message results too (M-47).
                                 rowSelection: selection,
+                                chatNotifications: chatNotifications,
                                 resolveChat: { [model, nicknames = workspace.activeContactNicknames] id in
                                     visibleChats.first { $0.id == id }
                                         ?? model?.chatItem(groupIdHex: id, nicknames: nicknames)
@@ -1433,6 +1437,7 @@ private struct ChatListRows: View {
     var blockedSenders: Set<String> = []
     /// The multi-selection rows add to and act on.
     let rowSelection: ChatListSelectionViewModel?
+    var chatNotifications: ChatNotificationSettingsController? = nil
     /// A selected id's row, including chats outside the loaded window, for the selection's menu.
     var resolveChat: ((String) -> ChatItem?)?
     var resolveArchivedIds: ((Set<String>) -> Set<String>)?
@@ -1458,6 +1463,7 @@ private struct ChatListRows: View {
                     ? workspace.sidebarMessageSearchResult(for: chat, blockedSenders: blockedSenders) : nil,
                 titleHighlight: titleHighlight,
                 selection: rowSelection,
+                chatNotifications: chatNotifications,
                 resolveArchivedIds: resolveArchivedIds ?? { _ in archivedIds },
                 resolveChat: resolveChat ?? { id in chats.first { $0.id == id } },
                 selectionAppearance: .resolve(
@@ -1556,6 +1562,7 @@ private struct ChatSidebarRow: View {
     /// `nil` where selection is unavailable (global message search). The row reads only `isActive`;
     /// its fill observes the selected set on its own.
     let selection: ChatListSelectionViewModel?
+    var chatNotifications: ChatNotificationSettingsController? = nil
     let resolveArchivedIds: (Set<String>) -> Set<String>
     let resolveChat: (String) -> ChatItem?
     let selectionAppearance: ChatRowSelectionAppearance
@@ -1585,7 +1592,8 @@ private struct ChatSidebarRow: View {
             enabled: selection?.isBusy != true
         ) {
             ChatSidebarRowMenuItems(
-                chat: chat, isArchived: isArchived, selection: selection, resolveArchivedIds: resolveArchivedIds,
+                chat: chat, isArchived: isArchived, selection: selection, chatNotifications: chatNotifications,
+                resolveArchivedIds: resolveArchivedIds,
                 resolveChat: resolveChat)
         }
     }
@@ -1652,6 +1660,7 @@ private struct ChatSidebarRowMenuItems: View {
     let chat: ChatItem
     let isArchived: Bool
     let selection: ChatListSelectionViewModel?
+    var chatNotifications: ChatNotificationSettingsController? = nil
     let resolveArchivedIds: (Set<String>) -> Set<String>
     let resolveChat: (String) -> ChatItem?
 
@@ -1686,7 +1695,13 @@ private struct ChatSidebarRowMenuItems: View {
                     .disabled(workspace.isMutatingChatPreferences(chat))
                 }
 
-                ChatMuteMenu(actions: actions, locale: locale, showsRowIcon: true, isCurrent: { true })
+                ChatMuteMenu(
+                    actions: actions,
+                    locale: locale,
+                    showsRowIcon: true,
+                    notifications: chatNotifications,
+                    isCurrent: { true }
+                )
 
                 Button {
                     Task { await actions.setArchived(!isArchived) }

@@ -178,11 +178,70 @@ struct ChatMuteMenu: View {
     let actions: ChatMenuActions
     let locale: Locale
     var showsRowIcon = false
+    var notifications: ChatNotificationSettingsController? = nil
     let isCurrent: () -> Bool
+
+    private var isDisabled: Bool {
+        !actions.canChangePreferences || notifications?.isMutating(groupIdHex: actions.chat.id) == true
+    }
 
     var body: some View {
         Group {
-            if actions.chat.muted {
+            if let notifications {
+                let currentMode = notifications.mode(for: actions.chat.id)
+                Menu {
+                    ForEach(ChatNotificationMode.allCases) { mode in
+                        Button {
+                            Task {
+                                guard isCurrent() else { return }
+                                await notifications.setMode(
+                                    mode,
+                                    for: actions.chat.id,
+                                    clearMuteIfNeeded: actions.chat.muted
+                                )
+                            }
+                        } label: {
+                            let isSelected = !actions.chat.muted && currentMode == mode
+                            if isSelected {
+                                Label(L10n.string(mode.titleKey, locale: locale), systemImage: "checkmark")
+                            } else {
+                                Text(L10n.string(mode.titleKey, locale: locale))
+                            }
+                        }
+                    }
+
+                    Divider()
+
+                    if actions.chat.muted {
+                        Button {
+                            Task {
+                                guard isCurrent() else { return }
+                                await actions.workspace.clearChatMuted(actions.chat)
+                                await notifications.load(groupIdHex: actions.chat.id, force: true)
+                            }
+                        } label: {
+                            Text(L10n.string(ChatRowMenuAction.unmute.titleKey, locale: locale))
+                        }
+
+                        Divider()
+                    }
+
+                    ForEach(ChatMuteDuration.allCases) { duration in
+                        Button {
+                            Task {
+                                guard isCurrent() else { return }
+                                await actions.workspace.setChatMuted(actions.chat, duration: duration.interval)
+                                await notifications.load(groupIdHex: actions.chat.id, force: true)
+                            }
+                        } label: {
+                            // Durations are text only; the parent Notifications item carries the symbol (M-30).
+                            Text(L10n.string(duration.titleKey, locale: locale))
+                        }
+                    }
+                } label: {
+                    notificationsLabel()
+                }
+            } else if actions.chat.muted {
                 Button {
                     Task {
                         guard isCurrent() else { return }
@@ -209,7 +268,17 @@ struct ChatMuteMenu: View {
                 }
             }
         }
-        .disabled(!actions.canChangePreferences)
+        .disabled(isDisabled)
+    }
+
+    @ViewBuilder
+    private func notificationsLabel() -> some View {
+        let title = L10n.string("Notifications", locale: locale)
+        if showsRowIcon {
+            Label(title, systemImage: actions.chat.muted ? "bell.slash" : "bell")
+        } else {
+            Text(title)
+        }
     }
 
     @ViewBuilder
