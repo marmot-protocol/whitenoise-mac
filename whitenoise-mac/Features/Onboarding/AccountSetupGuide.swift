@@ -21,6 +21,8 @@ struct AccountSetupGuide: Equatable {
         case attention(OnboardingStepStateFfi)
         /// MarmotKit is working through the checks; nothing to do but wait.
         case working(OnboardingStepStateFfi?)
+        /// Loading or running the checks failed without a step to review.
+        case stopped
     }
 
     /// One row's state, as iOS's `AccountSetupPresentation.CheckState` names it. The three
@@ -71,14 +73,18 @@ struct AccountSetupGuide: Equatable {
     /// acknowledges "Chats on this device" itself and setup ends by offering a link instead. The step
     /// then has no row, and while it waits for that acknowledgement setup reads as working, not as
     /// needing the user. A failed check still shows: its Try Again is the user's.
-    init(snapshot: OnboardingSnapshotFfi?, recoveryRequired: Bool, acknowledgesSingleDeviceAutomatically: Bool = false)
-    {
+    init(
+        snapshot: OnboardingSnapshotFfi?, recoveryRequired: Bool, acknowledgesSingleDeviceAutomatically: Bool = false,
+        isClosingSignIn: Bool = false, hasFailure: Bool = false
+    ) {
         let allSteps = snapshot?.steps ?? []
         steps =
             acknowledgesSingleDeviceAutomatically
             ? allSteps.filter { $0.step != .singleDevice || Self.needsSingleDeviceRetry($0) }
             : allSteps
-        if recoveryRequired {
+        if isClosingSignIn {
+            phase = .cancelling
+        } else if recoveryRequired {
             phase = .recovery
         } else if snapshot?.cancellationPending == true {
             phase = .cancelling
@@ -88,11 +94,29 @@ struct AccountSetupGuide: Equatable {
             let handledAutomatically =
                 acknowledgesSingleDeviceAutomatically && open.step == .singleDevice
                 && !Self.needsSingleDeviceRetry(open)
-            phase =
-                Self.checkState(open).needsAttention && !handledAutomatically ? .attention(open) : .working(open)
+            if Self.checkState(open).needsAttention && !handledAutomatically {
+                phase = .attention(open)
+            } else {
+                phase = hasFailure ? .stopped : .working(open)
+            }
         } else {
-            phase = .working(nil)
+            phase = hasFailure ? .stopped : .working(nil)
         }
+    }
+
+    /// The footer carries progress only when no visible row can show it.
+    var checkingStep: OnboardingStepFfi? {
+        switch phase {
+        case .working, .attention: steps.first { $0.status == .checking }?.step
+        case .cancelling, .stopped, .recovery, .ready: nil
+        }
+    }
+
+    /// Keep completed results when checks stop. An unfinished row then has only an empty circle.
+    func rowState(_ step: OnboardingStepStateFfi) -> CheckState? {
+        if !Self.isComplete(step.status), phase == .cancelling || phase == .stopped { return nil }
+        if step.status == .checking, step.step != checkingStep { return nil }
+        return Self.checkState(step)
     }
 
     /// The one step whose row opens its review screen, and which Review and Continue opens: the
@@ -138,23 +162,18 @@ struct AccountSetupGuide: Equatable {
         case .cancelling: "Closing Sign-In"
         case .ready: "You’re Ready to Chat"
         case .working: "Getting Ready to Chat"
+        case .stopped: steps.isEmpty ? "Couldn’t Load Setup" : "Couldn’t Continue Setup"
         }
     }
 
-    var subtitleKey: String {
+    var subtitleKey: String? {
         switch phase {
         case .recovery: "This profile’s saved sign-in setup needs recovery."
         case .cancelling: "Finishing cancellation. Your saved identity and completed changes will be kept."
-        case .ready: "Open Chats to start messaging."
+        case .ready, .stopped: nil
         case .attention: "Review the item below to continue."
         case .working: "We’re checking your profile and connection."
         }
-    }
-
-    /// Whether the header draws `subtitleKey` under the title. Not once setup is ready: the title
-    /// and the Open Chats button under it already say all there is to say.
-    var showsSubtitle: Bool {
-        phase != .ready
     }
 
     /// The step's checklist row label, in sentence case like every row label.

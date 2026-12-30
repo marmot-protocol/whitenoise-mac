@@ -259,6 +259,29 @@ import Testing
         #expect(model.error == nil)
     }
 
+    @Test func retryHidesThePreviousFailureAndCanShowTheSameFailureAgain() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.onboardingState = F.snapshot(steps: [F.step(.relays, .pending)])
+        runtime.runOnboardingError = MarmotKitError.TransportClosed
+        let model = OnboardingCoordinator(accountRef: "account", runtime: runtime)
+        defer { model.stop() }
+
+        model.start()
+        try #require(await waitFor { model.visibleChecklistFailure != nil })
+        let failure = try #require(model.visibleChecklistFailure)
+        model.start()
+        #expect(model.visibleChecklistFailure == nil)
+        #expect(model.error == failure.message)
+        #expect(await waitFor { model.visibleChecklistFailure == failure })
+        #expect(runtime.runOnboardingCallCount == 2)
+
+        #expect(await model.cancel())
+        #expect(model.visibleChecklistFailure == nil)
+        #expect(model.isClosingSignIn || model.snapshot == nil)
+        #expect(await waitFor { model.snapshot == nil && !model.isClosingSignIn })
+        #expect(model.visibleChecklistFailure == nil)
+    }
+
     @Test func cancellingEndsTheAttempt() async {
         let runtime = FakeMarmotRuntime(accounts: [])
         let model = await F.coordinator(
@@ -290,8 +313,14 @@ import Testing
         let model = await F.coordinator(snapshot, runtime: runtime)
         #expect(model.recoveryRequired)
 
+        runtime.onboardingState = nil
+        await model.recover(acknowledgeLatestOnlyEvidence: true)
+        #expect(model.visibleChecklistFailure != nil)
+        runtime.onboardingState = snapshot
         await model.recover(acknowledgeLatestOnlyEvidence: true)
 
+        #expect(model.visibleChecklistFailure == nil)
+        #expect(await waitFor { model.isObserving })
         #expect(model.error == nil)
         model.stop()
     }

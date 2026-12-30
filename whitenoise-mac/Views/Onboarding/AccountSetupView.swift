@@ -25,7 +25,9 @@ struct AccountSetupView: View {
         AccountSetupGuide(
             snapshot: model.snapshot,
             recoveryRequired: model.recoveryRequired,
-            acknowledgesSingleDeviceAutomatically: model.offersLinkingAfterSetup
+            acknowledgesSingleDeviceAutomatically: model.offersLinkingAfterSetup,
+            isClosingSignIn: model.isClosingSignIn,
+            hasFailure: model.visibleChecklistFailure != nil
         )
     }
 
@@ -41,13 +43,14 @@ struct AccountSetupView: View {
                 )
             }
         }
+        .environment(\.isAccountSetupApproval, model.reconnectingStep == nil)
         .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: model.reviewingStep)
         .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: model.reconnectingStep)
         .accessibilityIdentifier("onboarding.account-setup")
     }
 }
 
-/// The setup's checklist pane: the header, every step's row, and the pane's one button.
+/// A signer request temporarily replaces the checklist and its actions on the same scaffold.
 private struct AccountSetupChecklistPane: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
@@ -63,7 +66,7 @@ private struct AccountSetupChecklistPane: View {
     /// nothing for the control to do; and once setup is ready, where Open Chats is the only way on
     /// and cancelling would sign a finished profile back out.
     private var exit: OnboardingExitControl? {
-        guard Self.canCancelSignIn(model) else { return nil }
+        guard !model.isClosingSignIn, Self.canCancelSignIn(model) else { return nil }
         return .cancelSignIn { pendingCancel = PendingCancelSignIn() }
     }
 
@@ -82,9 +85,15 @@ private struct AccountSetupChecklistPane: View {
         OnboardingScaffold(
             exit: exit,
             maximumHeroToContentSpacing: OnboardingLayout.accountSetupHeroToContentSpacing,
-            hero: { AccountSetupHeader(guide: guide) },
+            hero: {
+                if model.signerAuthChallenge != nil {
+                    OnboardingMarkHero(markWidth: OnboardingLayout.accountSetupMarkWidth)
+                } else {
+                    AccountSetupHeader(guide: guide)
+                }
+            },
             content: {
-                VStack(spacing: OnboardingLayout.accountSetupSectionSpacing) {
+                if model.signerAuthChallenge == nil {
                     if guide.phase == .recovery {
                         AccountSetupRecoveryCard(
                             acknowledgesRisk: $acknowledgesRecoveryRisk,
@@ -98,32 +107,24 @@ private struct AccountSetupChecklistPane: View {
                             review: { model.review($0) }
                         )
                     }
-
-                    if let challenge = model.signerAuthChallenge {
-                        RemoteSignerAuthChallengeCard(
-                            challenge: challenge,
-                            hasAcknowledged: model.hasAcknowledgedSignerAuth,
-                            onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
-                            onCancel: { model.cancelSignerAuthChallenge() }
-                        )
-                    }
-
-                    if let message = model.error {
-                        Text(message)
-                            .font(.subheadline)
-                            .foregroundStyle(WNColor.intentionErrorContent)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
                 }
             },
             actions: {
-                AccountSetupPaneActions(
-                    guide: guide,
-                    model: model,
-                    acknowledgesRecoveryRisk: acknowledgesRecoveryRisk,
-                    review: { model.review($0) }
-                )
+                if let challenge = model.signerAuthChallenge {
+                    RemoteSignerAuthChallengeCard(
+                        challenge: challenge,
+                        hasAcknowledged: model.hasAcknowledgedSignerAuth,
+                        onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
+                        onCancel: { model.cancelSignerAuthChallenge() }
+                    )
+                } else {
+                    AccountSetupPaneActions(
+                        guide: guide,
+                        model: model,
+                        acknowledgesRecoveryRisk: acknowledgesRecoveryRisk,
+                        review: { model.review($0) }
+                    )
+                }
             }
         )
         .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: guide)
@@ -173,7 +174,7 @@ private struct AccountSetupHeader: View {
             markWidth: OnboardingLayout.accountSetupMarkWidth,
             title: L10n.string(guide.titleKey, locale: locale),
             titleFont: OnboardingLayout.paneHeadingFont,
-            subtitle: guide.showsSubtitle ? L10n.string(guide.subtitleKey, locale: locale) : nil
+            subtitle: guide.subtitleKey.map { L10n.string($0, locale: locale) }
         )
         .frame(maxWidth: OnboardingLayout.contentWidth)
     }
@@ -197,13 +198,13 @@ struct AccountSetupChecklist: View {
                     Button {
                         review(step.step)
                     } label: {
-                        AccountSetupChecklistRow(step: step, isReviewable: true)
+                        AccountSetupChecklistRow(step: step, isReviewable: true, state: guide.rowState(step))
                     }
                     .buttonStyle(.plain)
                     .disabled(!isEnabled)
                     .accessibilityHint(L10n.string("Show options for this check", locale: locale))
                 } else {
-                    AccountSetupChecklistRow(step: step, isReviewable: false)
+                    AccountSetupChecklistRow(step: step, isReviewable: false, state: guide.rowState(step))
                 }
             }
         }
@@ -215,21 +216,22 @@ private struct AccountSetupChecklistRow: View {
     @Environment(\.locale) private var locale
     let step: OnboardingStepStateFfi
     let isReviewable: Bool
+    let state: AccountSetupGuide.CheckState?
     @State private var isHovered = false
-
-    private var state: AccountSetupGuide.CheckState { AccountSetupGuide.checkState(step) }
 
     var body: some View {
         HStack(spacing: 12) {
-            AccountSetupCheckIcon(state: state)
+            AccountSetupCheckIcon(state: state ?? .pending)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(L10n.string(AccountSetupGuide.titleKey(step.step), locale: locale))
                     .font(.headline)
                     .foregroundStyle(Color(nsColor: .labelColor))
-                Text(L10n.string(state.subtitleKey, locale: locale))
-                    .font(.subheadline)
-                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                if let state {
+                    Text(L10n.string(state.subtitleKey, locale: locale))
+                        .font(.subheadline)
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                }
             }
             Spacer(minLength: 0)
             if isReviewable {
@@ -288,7 +290,7 @@ struct AccountSetupCardChrome: ViewModifier {
     var padding: CGFloat = 16
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -333,8 +335,8 @@ struct AccountSetupRecoveryCard: View {
 // MARK: - Actions
 
 /// The pane's one button, as on iOS: Review and Continue while a step needs the user, Open Chats
-/// once setup is done, Try Again after the checkpoint stopped answering — and a disabled spinner
-/// while MarmotKit works, held in place so the column does not jump when a check finishes.
+/// once setup is done, Try Again after the checkpoint stopped answering. During checks the
+/// button keeps its label and shows a spinner only when the active row has none.
 ///
 /// Return presses it while it is enabled, except for Recover Sign-In Setup: that signs the
 /// profile out, so it takes a deliberate click.
@@ -346,6 +348,31 @@ private struct AccountSetupPaneActions: View {
     let review: (OnboardingStepFfi) -> Void
 
     var body: some View {
+        if let failure = model.visibleChecklistFailure {
+            HStack(alignment: .firstTextBaseline, spacing: OnboardingLayout.actionSpacing) {
+                Image(systemName: "exclamationmark.circle")
+                    .font(.title3)
+                    .foregroundStyle(WNCalloutIntent.error.accent)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    if failure.isCancellation {
+                        Text(L10n.string("Couldn’t Cancel Sign-In", locale: locale))
+                            .font(.headline)
+                            .foregroundStyle(WNCalloutIntent.error.accent)
+                    }
+                    Text(failure.message)
+                        .foregroundStyle(WNColor.textPrimary.opacity(0.85))
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                WNCalloutIntent.error.background,
+                in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
+            )
+            .accessibilityElement(children: .combine)
+        }
         if guide.phase == .recovery {
             OnboardingActionButton(
                 title: L10n.string("Recover Sign-In Setup", locale: locale),
@@ -371,7 +398,7 @@ private struct AccountSetupPaneActions: View {
             .disabled(model.isBusy)
             .keyboardShortcut(model.isBusy ? nil : .defaultAction)
             .accessibilityIdentifier("onboarding.review-step")
-        } else if model.error != nil, guide.phase != .cancelling {
+        } else if guide.phase == .stopped {
             OnboardingActionButton(title: L10n.string("Try Again", locale: locale)) {
                 model.start()
             }
@@ -380,7 +407,7 @@ private struct AccountSetupPaneActions: View {
         } else {
             OnboardingActionButton(
                 title: L10n.string(guide.phase == .cancelling ? "Closing Sign-In…" : "Checking…", locale: locale),
-                isLoading: true
+                isLoading: guide.checkingStep == nil
             ) {}
             .disabled(true)
         }
