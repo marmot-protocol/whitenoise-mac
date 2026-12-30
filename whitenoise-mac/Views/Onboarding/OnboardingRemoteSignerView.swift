@@ -204,6 +204,8 @@ struct RemoteSignerFlowPane: View {
                     let font = NSFont.preferredFont(forTextStyle: .subheadline)
                     let keyWidth = (key as NSString).size(withAttributes: [.font: font]).width
                     Text(verbatim: key)
+                        // Mark the key as nonlinguistic so line wrapping doesn’t add hyphens.
+                        .typesettingLanguage(Locale.Language(identifier: "zxx"))
                         .font(.subheadline)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
