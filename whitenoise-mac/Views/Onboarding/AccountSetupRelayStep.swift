@@ -250,10 +250,12 @@ private struct AccountSetupRelayEditorPane: View {
     var body: some View {
         ScrollViewReader { proxy in
             AccountSetupRelayForm(
-                model: model, step: step, titleKey: "Review Changes", progressKey: "Reviewing…",
+                model: model, step: step, headingKey: step == .inboxRelays ? "Edit Inbox Relays" : "Edit Relays",
+                titleKey: "Review Changes", progressKey: "Reviewing…",
                 hasInput: { draft.hasAddress }, failureTitleKey: "Couldn’t Review Relay Changes",
-                failure: requestedReview ? model.error : nil, cancel: cancel,
-                submit: { await review(using: proxy) }
+                failure: requestedReview ? model.error : nil,
+                revealFailure: { proxy.scrollTo(AccountSetupRelayFormTarget.submit, anchor: .bottom) },
+                cancel: cancel, submit: { await review(using: proxy) }
             ) { idle in
                 VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
                     Text(
@@ -312,11 +314,7 @@ private struct AccountSetupRelayEditorPane: View {
         case .success(let selection):
             requestedReview = true
             await model.proposeRelays(step: step, read: selection.reads, write: selection.writes)
-            if model.error == nil {
-                reviewed()
-            } else {
-                proxy.scrollTo(AccountSetupRelayFormTarget.submit, anchor: .bottom)
-            }
+            if model.error == nil { reviewed() }
         }
     }
 }
@@ -338,7 +336,8 @@ private struct AccountSetupRelaySearchPane: View {
     var body: some View {
         let hasAddress = { !trimmedRelay.isEmpty }
         AccountSetupRelayForm(
-            model: model, step: step, titleKey: "Search Relay", progressKey: "Searching…",
+            model: model, step: step, headingKey: step == .inboxRelays ? "Find My Inbox Relays" : "Find My Relays",
+            titleKey: "Search Relay", progressKey: "Searching…",
             hasInput: hasAddress, failureTitleKey: "Relay Search Didn’t Finish",
             failure: searchError, cancel: close, submit: search
         ) { idle in
@@ -389,14 +388,11 @@ private struct AccountSetupRelaySearchPane: View {
         }
         await model.setDiscoveryRelays([trimmed])
         let result = model.settledSnapshot?.steps.first { $0.step == step }
-        let incomplete =
-            result?.findings.contains {
-                [.unreachable, .timedOut, .discoveryIncomplete].contains($0.issue)
-            } == true
+        let connectionFailed = result?.findings.contains { $0.issue == .unreachable || $0.issue == .timedOut } == true
         if model.error == nil, result?.status != .retryableFailure {
             close()
         } else if model.error == UserFacingError.message(for: MarmotKitError.TransportClosed)
-            || (model.error == nil && incomplete)
+            || (model.error == nil && connectionFailed)
         {
             // A thrown error only carries localized copy. Use findings for a returned failure,
             // never to override a more specific error with advice from an earlier snapshot.
@@ -404,7 +400,8 @@ private struct AccountSetupRelaySearchPane: View {
         } else {
             searchError =
                 model.error
-                ?? L10n.string("Couldn’t find your settings. Try another relay.", locale: locale)
+                ?? L10n.string(
+                    "Try again or enter another relay address you’ve used with this profile.", locale: locale)
         }
     }
 }
@@ -417,11 +414,13 @@ private struct AccountSetupRelayForm<Content: View>: View {
     @Environment(\.locale) private var locale
     let model: OnboardingCoordinator
     let step: OnboardingStepFfi
+    let headingKey: String
     let titleKey: String
     let progressKey: String
     let hasInput: () -> Bool
     let failureTitleKey: String
     let failure: String?
+    var revealFailure: (() -> Void)?
     let cancel: () -> Void
     let submit: () async -> Void
     @ViewBuilder var content: (Bool) -> Content
@@ -432,14 +431,19 @@ private struct AccountSetupRelayForm<Content: View>: View {
 
     var body: some View {
         let working = active == titleKey
-        AccountSetupStepLayout(step: step) {
+        AccountSetupStepLayout {
+            AccountSetupStepTitle(step: step, headingKey: headingKey)
+        } content: {
             content(idle)
                 .onSubmit(submitIfEnabled)
         } actions: {
-            if idle, let failure {
+            // Cancel can open a discard confirmation. Keep the notice in place behind it so
+            // the form only scrolls when the failure appears after a review.
+            if !model.isBusy, !working, let failure {
                 AccountSetupCallout(titleKey: failureTitleKey, symbol: "network", isError: true) {
                     Text(failure)
                 }
+                .onAppear(perform: revealFailure)
             }
             AccountSetupStepButton(
                 titleKey: "Cancel", tier: .secondary, model: model, active: $active, isCancel: true
@@ -555,7 +559,7 @@ struct AccountSetupRelayDraftEditor: View {
 
     var body: some View {
         let empty = !draft.hasAddress
-        VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
+        let addressRows = VStack(alignment: .leading, spacing: 24) {
             ForEach($draft.entries) { $entry in
                 let rowProblem = rowProblems[entry.id]
                 VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
@@ -609,6 +613,10 @@ struct AccountSetupRelayDraftEditor: View {
                 }
                 .id(entry.id)
             }
+        }
+
+        VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
+            addressRows
             if let listProblem {
                 AccountSetupErrorLine(message: L10n.string(listProblem.messageKey, locale: locale))
                     .padding(.leading, WNInputMetrics.horizontalPadding)
@@ -637,7 +645,8 @@ struct AccountSetupRelayDraftEditor: View {
 
 #Preview("Relay form: review failed") {
     AccountSetupRelayForm(
-        model: .preview(steps: []), step: .relays, titleKey: "Review Changes", progressKey: "Reviewing…",
+        model: .preview(steps: []), step: .relays, headingKey: "Edit Relays",
+        titleKey: "Review Changes", progressKey: "Reviewing…",
         hasInput: { true }, failureTitleKey: "Couldn’t Review Relay Changes",
         failure: L10n.string("Couldn’t reach your relays. Check your connection and try again."),
         cancel: {}, submit: {}
