@@ -1308,7 +1308,7 @@ private struct AgentReadOnlySettingValue: View {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(WNColor.fillQuaternary)
                 )
-                .help(activeDisplay?.parameterSubtitle ?? "")
+                .help(AgentItemPresentation.readOnlySettingHelpText(for: setting))
 
             if let subtitle = activeDisplay?.parameterSubtitle {
                 Text(verbatim: subtitle)

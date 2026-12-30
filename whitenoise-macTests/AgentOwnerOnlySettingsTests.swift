@@ -162,6 +162,9 @@ struct AgentOwnerOnlySettingsTests {
         let labeledA11y = AgentItemPresentation.readOnlySettingAccessibility(for: labeled)
         #expect(labeledA11y.label == "Answers in this group")
         #expect(labeledA11y.value == "Mentions")
+        #expect(
+            AgentItemPresentation.readOnlySettingHelpText(for: labeled)
+                == "Answers in this group: Mentions")
 
         let parameterized = AgentSetting(
             id: "model",
@@ -173,6 +176,20 @@ struct AgentOwnerOnlySettingsTests {
         let paramA11y = AgentItemPresentation.readOnlySettingAccessibility(for: parameterized)
         #expect(paramA11y.label == "Model")
         #expect(paramA11y.value == "grok-4.7, reasoning_effort=high")
+        #expect(
+            AgentItemPresentation.readOnlySettingHelpText(for: parameterized)
+                == "Model: grok-4.7 · reasoning_effort=high")
+
+        let longFreeText = AgentSetting(
+            id: "instructions",
+            label: "Instructions",
+            value: "Always summarize security risks before proposing changes.",
+            options: nil,
+            owner_only: true
+        )
+        #expect(
+            AgentItemPresentation.readOnlySettingHelpText(for: longFreeText)
+                == "Instructions: Always summarize security risks before proposing changes.")
 
         let permission = AgentSetting(
             id: "prompt",
@@ -312,7 +329,7 @@ struct AgentOwnerOnlySettingsTests {
             // Both option-based `owner_only` settings remain interactive AppKit menu controls.
             let controlLabels = appKitControlLabels(in: host.window.contentView)
             #expect(controlLabels.contains("Answers in this group: Mentions"))
-            #expect(controlLabels.contains("Who may prompt: Owner"))
+            #expect(controlLabels.contains("Who may prompt: \(L10n.string("Owner"))"))
 
             // Clicking the free-text `owner_only` setting opens its editor popover.
             let notePoint = try #require(DrawnText.center(of: "Custom Note", in: rep))

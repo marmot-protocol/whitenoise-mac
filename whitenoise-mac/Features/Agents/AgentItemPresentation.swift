@@ -299,6 +299,18 @@ nonisolated enum AgentItemPresentation {
         return (label: setting.label, value: title)
     }
 
+    /// Complete tooltip text for a read-only agent setting so sighted users can inspect long
+    /// values that truncate on a single line.
+    static func readOnlySettingHelpText(for setting: AgentSetting) -> String {
+        let display = setting.value.map { settingOptionDisplay(setting: setting, value: $0) }
+        let title = display?.title ?? "—"
+        let base = "\(setting.label): \(title)"
+        if let subtitle = display?.parameterSubtitle, !subtitle.isEmpty {
+            return "\(base) · \(subtitle)"
+        }
+        return base
+    }
+
     /// Human-readable display title and optional parameter subtitle for a setting option value
     /// (`D-201`); wire value stays unchanged when sending `kind 1202` `set` requests.
     static func settingOptionDisplay(setting: AgentSetting, value: String) -> AgentSettingOptionDisplay {
