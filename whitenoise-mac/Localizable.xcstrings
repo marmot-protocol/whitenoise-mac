@@ -162775,6 +162775,72 @@
         }
       }
     },
+    "Uses only languages already on this Mac. To download one, choose Translate in a message's menu.": {
+      "comment": "Automatic message translation (#1325): footer under Translate Automatically in Chat Info.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwendet nur Sprachen, die bereits auf diesem Mac sind. Um eine zu laden, wähle „Übersetzen“ im Menü einer Nachricht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa solo los idiomas que ya están en este Mac. Para descargar uno, elige Traducir en el menú de un mensaje."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Käyttää vain kieliä, jotka ovat jo tässä Macissa. Lataa kieli valitsemalla Käännä viestin valikosta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilise uniquement les langues déjà présentes sur ce Mac. Pour en télécharger une, choisissez Traduire dans le menu d’un message."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa solo le lingue già presenti su questo Mac. Per scaricarne una, scegli Traduci nel menu di un messaggio."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa apenas idiomas que já estão neste Mac. Para baixar um, escolha Traduzir no menu de uma mensagem."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Используются только языки, уже загруженные на этот Mac. Чтобы загрузить язык, выберите «Перевести» в меню сообщения."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca bu Mac’te zaten bulunan dilleri kullanır. Bir dil indirmek için bir mesajın menüsünde Çevir’i seçin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅使用此 Mac 上已有的语言。要下载语言，请在消息的菜单中选择“翻译”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅使用此 Mac 上已有的語言。若要下載語言，請在訊息選單中選擇「翻譯」。"
+          }
+        }
+      }
+    },
     "Verified": {
       "extractionState": "manual",
       "localizations": {

@@ -6,6 +6,7 @@
 //  about what it cannot translate, and always behind an explicit Translate.
 //
 
+import CryptoKit
 import Foundation
 import MarmotKit
 import Testing
@@ -394,10 +395,40 @@ struct AutomaticTranslationTests {
         try store.write(record, forAccountId: "alice")
         #expect(try store.load(forAccountId: "alice") == record)
 
-        let directory = URL(fileURLWithPath: root).appendingPathComponent("Message Translation")
         try Data(#"{"version":1,"accountId":"old","targetLanguage":"de"}"#.utf8)
-            .write(to: directory.appendingPathComponent("old.json"))
+            .write(to: Self.settingsFile(ofAccount: "old", under: root))
         #expect(try store.load(forAccountId: "old") == MessageTranslationSettingsRecord(targetLanguage: "de"))
+    }
+
+    @Test func eachAccountReadsOnlyItsOwnFile() throws {
+        let root = TestStorageRoot.isolated.resolvedPath()
+        let store = MessageTranslationSettingsFileStore(storageRootPath: root)
+        let alice = MessageTranslationSettingsRecord(targetLanguage: "fr", automaticByChat: ["a": true])
+        let bob = MessageTranslationSettingsRecord(targetLanguage: "de", automaticByChat: ["b": false])
+        try store.write(alice, forAccountId: "alice")
+        try store.write(bob, forAccountId: "bob")
+        #expect(try store.load(forAccountId: "alice") == alice)
+        #expect(try store.load(forAccountId: "bob") == bob)
+
+        // Bob's record in Alice's file is not hers, and Bob still has his own.
+        let aliceFile = Self.settingsFile(ofAccount: "alice", under: root)
+        try Data(contentsOf: Self.settingsFile(ofAccount: "bob", under: root)).write(to: aliceFile)
+        #expect(try store.load(forAccountId: "alice") == nil)
+        #expect(try store.load(forAccountId: "bob") == bob)
+
+        // A damaged file reads as no choices, and the next save replaces it.
+        try Data("damaged".utf8).write(to: aliceFile)
+        #expect(try store.load(forAccountId: "alice") == nil)
+        try store.update(forAccountId: "alice") { $0.targetLanguage = "es" }
+        #expect(try store.load(forAccountId: "alice")?.targetLanguage == "es")
+        #expect(try store.load(forAccountId: "bob") == bob)
+    }
+
+    /// Where the store keeps an account's record: the file is named by the digest of the account id.
+    private static func settingsFile(ofAccount accountId: String, under root: String) -> URL {
+        let digest = SHA256.hash(data: Data(accountId.utf8)).map { String(format: "%02x", $0) }.joined()
+        return URL(fileURLWithPath: root).appendingPathComponent("Message Translation")
+            .appendingPathComponent(digest).appendingPathExtension("json")
     }
 
     @Test func aDeletedChatsChoiceIsForgotten() async throws {
@@ -418,6 +449,73 @@ struct AutomaticTranslationTests {
         settings.setAutomatic(true)
 
         #expect(try store.load(forAccountId: accountId)?.automaticByChat == ["other": true])
+    }
+
+    @Test func aReplacedChatsChoiceGoesToItsSuccessorUnlessThatHasItsOwn() throws {
+        let root = TestStorageRoot.isolated.resolvedPath()
+        let store = MessageTranslationSettingsFileStore(storageRootPath: root)
+        try store.write(
+            MessageTranslationSettingsRecord(automaticByChat: ["a": false, "b": true, "c": false]),
+            forAccountId: "alice")
+
+        for (old, new) in [("a", "a2"), ("b", "c"), ("unknown", "d")] {
+            MessageTranslationSettingsFileStore.moveChat(
+                from: old, to: new, accountId: "alice", storageRootPath: root)
+        }
+
+        #expect(try store.load(forAccountId: "alice")?.automaticByChat == ["a2": false, "c": false])
+    }
+
+    /// The account's default is On and the chat is Off: it must not start translating.
+    @Test func anUpgradedChatKeepsItsChoiceInTheOpenAccount() async throws {
+        let (workspace, account, runtime) = try await launchWithAChatTurnedOff()
+        let scope = AccountScope(account: account, runtime: runtime)
+        var changes = 0
+        scope.translationSettings.automaticDidChange = { changes += 1 }
+
+        replaceChat(in: runtime)
+        await workspace.reloadChats(forceFreshSnapshot: true)
+
+        let stored = try MessageTranslationSettingsFileStore(storageRootPath: runtime.storageRootPath)
+            .load(forAccountId: account.id)
+        #expect(stored?.automaticByChat == ["new": false])
+        #expect(scope.translationSettings.automaticMode(forChat: "new") == .off)
+        #expect(scope.translationSettings.automaticMode(forChat: "group") == .accountDefault)
+        #expect(changes == 1)
+        await scope.cancelAll()
+    }
+
+    /// The upgrade came in before this launch, so only the settings file still names the old chat.
+    @Test func aChatUpgradedBeforeLaunchKeepsItsChoice() async throws {
+        let (_, account, runtime) = try await launchWithAChatTurnedOff()
+        replaceChat(in: runtime)
+
+        let relaunched = WorkspaceState(clientFactory: { runtime })
+        await relaunched.bootstrap()
+
+        let stored = try MessageTranslationSettingsFileStore(storageRootPath: runtime.storageRootPath)
+            .load(forAccountId: account.id)
+        #expect(stored?.automaticByChat == ["new": false])
+    }
+
+    private func launchWithAChatTurnedOff() async throws -> (WorkspaceState, AccountItem, FakeMarmotRuntime) {
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        runtime.installGroup(messageGroup())
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+        let account = try #require(workspace.activeAccount)
+        try MessageTranslationSettingsFileStore(storageRootPath: runtime.storageRootPath).write(
+            MessageTranslationSettingsRecord(isAutomatic: true, automaticByChat: ["group": false]),
+            forAccountId: account.id)
+        return (workspace, account, runtime)
+    }
+
+    /// From here on MDK lists "new" in place of "group", and answers for the old id with the new chat.
+    private func replaceChat(in runtime: FakeMarmotRuntime) {
+        var successor = messageGroup()
+        successor.groupIdHex = "new"
+        runtime.groups = [successor]
+        runtime.reinitSuccessorIds = ["group": "new"]
     }
 
     // MARK: Wiring
