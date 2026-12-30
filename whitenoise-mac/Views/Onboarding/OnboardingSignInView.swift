@@ -102,6 +102,8 @@ struct OnboardingSignInView: View {
             let signerTitle = L10n.string("Use a Remote Signer")
             if !isBunkerLink {
                 OnboardingActionButton(title: signerTitle, tier: .secondary) {
+                    // A second click on Continue can land here as Sign In fades out and reset the pasted link.
+                    guard workspace.authenticationMode == .login else { return }
                     workspace.showRemoteSigner()
                 }
                 .disabled(workspace.isAuthenticating || workspace.isOffline)
