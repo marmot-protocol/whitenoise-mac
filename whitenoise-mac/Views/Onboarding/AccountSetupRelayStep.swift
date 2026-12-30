@@ -258,12 +258,11 @@ private struct AccountSetupRelayEditorPane: View {
                 cancel: cancel, submit: { await review(using: proxy) }
             ) { idle in
                 VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
-                    Text(
-                        L10n.string(
-                            step == .inboxRelays
-                                ? "Inbox relays receive invitations to new chats and groups."
-                                : "To publish updates, select Write for at least one relay.",
-                            locale: locale))
+                    if step == .inboxRelays {
+                        Text(L10n.string("Inbox relays receive invitations to new chats and groups.", locale: locale))
+                    } else if !draft.entries.isEmpty {
+                        Text(L10n.string("To publish updates, select Write for at least one relay.", locale: locale))
+                    }
                     Text(
                         L10n.string(
                             step == .inboxRelays
@@ -577,7 +576,7 @@ struct AccountSetupRelayDraftEditor: View {
         VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
             if draft.entries.isEmpty {
                 Text(L10n.string("No relays added", locale: locale))
-                    .foregroundStyle(.secondary)
+                    .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
             } else {
                 VStack(alignment: .leading, spacing: WNInputMetrics.labelSpacing) {
@@ -658,7 +657,7 @@ private struct AccountSetupRelayDraftRow: View {
                     Button(action: remove) {
                         Image(systemName: "trash")
                             .font(.body)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                             .frame(width: WNInputMetrics.singleLineHeight, height: WNInputMetrics.singleLineHeight)
                             .contentShape(.circle)
                     }
