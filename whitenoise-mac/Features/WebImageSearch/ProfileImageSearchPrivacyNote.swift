@@ -9,25 +9,23 @@ import SwiftUI
 
 /// The quiet sentence about where a search goes, said before the results rather than under them.
 struct ProfileImageSearchPrivacyNote: View {
-    private let intent = WNCalloutIntent.primary
-
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "hand.raised")
                 .font(.body.weight(.semibold))
-                .foregroundStyle(intent.accent)
+                .foregroundStyle(WNColor.fillContentSecondary)
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(L10n.string("Search Privacy"))
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(intent.accent)
+                    .foregroundStyle(WNColor.fillContentSecondary)
 
                 Text(
                     L10n.string("Search terms are sent to Openverse. Selected images are copied to Blossom before use.")
                 )
                 .font(.subheadline)
-                .foregroundStyle(intent.detail)
+                .foregroundStyle(WNColor.fillContentTertiary)
                 .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
