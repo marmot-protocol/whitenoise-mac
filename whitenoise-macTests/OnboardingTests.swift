@@ -691,7 +691,10 @@ import Testing
                 .environment(\.locale, Locale(identifier: "en"))
                 .frame(width: OnboardingLayout.contentWidth)
         }
-        for phrase in ["name, photo, and About", "public", "other apps", "nickname", "stay online", "remove them"] {
+        for phrase in [
+            "name, photo, and About", "public", "other apps", "nickname",
+            "uploaded photos", "stay online", "remove them",
+        ] {
             #expect(DrawnText.contains(phrase, in: card), "Missing privacy information: \(phrase)")
         }
         #expect(!DrawnText.contains("Learn more", in: card))
@@ -730,6 +733,7 @@ import Testing
 
         let failure = await hosted.settleDrawing { DrawnText.contains("Check your connection", in: $0) }
         let beforeCreation = try #require(failure)
+        #expect(DrawnText.contains("Profile Creation Incomplete", in: beforeCreation))
         #expect(!DrawnText.contains("Profile Created", in: beforeCreation))
 
         workspace.signUpCreatedAccountRef = "created-profile"

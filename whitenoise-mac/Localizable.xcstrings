@@ -108911,6 +108911,72 @@
         }
       }
     },
+    "Profile Creation Incomplete": {
+      "comment": "Onboarding issue before a profile is known to exist.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profilerstellung unvollständig"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creación del perfil incompleta"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profiilin luonti kesken"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Création du profil incomplète"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creazione del profilo incompleta"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criação do perfil incompleta"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Создание профиля не завершено"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profil Oluşturma Tamamlanmadı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个人资料创建未完成"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "個人資料建立未完成"
+          }
+        }
+      }
+    },
     "Profile Keys": {
       "extractionState": "manual",
       "localizations": {
@@ -108972,72 +109038,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "帳號金鑰"
-          }
-        }
-      }
-    },
-    "Profile Setup Incomplete": {
-      "comment": "Onboarding issue before a profile is known to exist.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Profileinrichtung unvollständig"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Configuración del perfil incompleta"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Profiilin määritys kesken"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Configuration du profil incomplète"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Configurazione del profilo incompleta"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Configuração do perfil incompleta"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Настройка профиля не завершена"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Profil Kurulumu Tamamlanmadı"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "个人资料设置未完成"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "個人資料設定未完成"
           }
         }
       }
@@ -174542,68 +174542,68 @@
         }
       }
     },
-    "Your name, photo, and About are public, even in other apps on this network. You can use a nickname. Photos may stay online after you remove them.": {
+    "Your name, photo, and About are public, even in other apps on this network. You can use a nickname. Uploaded photos may stay online after you remove them.": {
       "comment": "Public profile notice below About during onboarding.",
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dein Name, Foto und Profiltext sind öffentlich, auch in anderen Apps in diesem Netzwerk. Du kannst einen Spitznamen verwenden. Fotos können auch dann online bleiben, wenn du sie aus deinem Profil entfernst."
+            "value": "Name, Foto und Profilbeschreibung sind öffentlich, auch in anderen Apps dieses Netzwerks. Du kannst einen Spitznamen verwenden. Hochgeladene Fotos können auch nach dem Entfernen online bleiben."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tu nombre, foto y biografía son públicos, incluso en otras apps de esta red. Puedes usar un apodo. Las fotos pueden seguir en internet aunque las quites."
+            "value": "Tu nombre, foto y biografía son públicos, incluso en otras apps de esta red. Puedes usar un apodo. Las fotos que subas pueden seguir en internet aunque las quites."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nimesi, kuvasi ja esittelysi ovat julkisia myös tämän verkon muissa sovelluksissa. Voit käyttää lempinimeä. Kuvat voivat jäädä verkkoon, vaikka poistaisit ne."
+            "value": "Nimesi, kuvasi ja esittelysi ovat julkisia myös tämän verkon muissa sovelluksissa. Voit käyttää lempinimeä. Verkkoon lataamasi kuvat voivat jäädä sinne, vaikka poistaisit ne."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Votre nom, votre photo et votre biographie sont publics, même dans les autres apps de ce réseau. Vous pouvez utiliser un pseudo. Les photos peuvent rester en ligne après leur retrait."
+            "value": "Votre nom, votre photo et votre biographie sont publics, même dans les autres apps de ce réseau. Vous pouvez utiliser un pseudo. Les photos mises en ligne peuvent y rester même si vous les retirez."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il tuo nome, la foto e la biografia sono pubblici anche nelle altre app di questa rete. Puoi usare un soprannome. Le foto possono restare online anche se le rimuovi."
+            "value": "Il tuo nome, la foto e la biografia sono pubblici anche nelle altre app di questa rete. Puoi usare un soprannome. Le foto caricate possono restare online anche se le rimuovi."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seu nome, foto e biografia são públicos, inclusive em outros apps desta rede. Você pode usar um apelido. As fotos podem continuar online mesmo após a remoção."
+            "value": "Seu nome, foto e biografia são públicos, inclusive em outros apps desta rede. Você pode usar um apelido. As fotos enviadas podem continuar online mesmo após a remoção."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ваше имя, фото и описание профиля видны всем, даже в других приложениях этой сети. Можно использовать псевдоним. Фотографии могут остаться в интернете даже после удаления."
+            "value": "Ваше имя, фото и описание профиля видны всем, даже в других приложениях этой сети. Можно использовать псевдоним. Загруженные фотографии могут остаться в интернете даже после удаления."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Adınız, fotoğrafınız ve biyografiniz bu ağdaki diğer uygulamalarda da herkese açıktır. Takma ad kullanabilirsiniz. Fotoğraflar, siz kaldırsanız bile internette kalabilir."
+            "value": "Adınız, fotoğrafınız ve biyografiniz bu ağdaki diğer uygulamalarda da herkese açıktır. Takma ad kullanabilirsiniz. Yüklediğiniz fotoğraflar, siz kaldırsanız bile internette kalabilir."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你的名字、照片和个人简介是公开的，在此网络的其他应用中也能看到。你可以使用昵称。移除照片后，照片仍可能留在网上。"
+            "value": "你的名字、照片和个人简介是公开的，在此网络的其他应用中也能看到。你可以使用昵称。已上传的照片即使移除后也可能留在网上。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "你的名字、照片和個人簡介是公開的，在此網路的其他 App 中也能看到。你可以使用暱稱。移除照片後，照片仍可能留在網路上。"
+            "value": "你的名字、照片和個人簡介是公開的，在此網路的其他 App 中也能看到。你可以使用暱稱。已上傳的照片即使移除後也可能留在網路上。"
           }
         }
       }

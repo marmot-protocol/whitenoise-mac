@@ -23,10 +23,11 @@ struct ProfilePrivacyNoteContent: View {
 
     var body: some View {
         if showsContainer {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Image(systemName: "eye")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(WNColor.backgroundContentPrimary)
+                    .frame(width: 20)
                     .accessibilityHidden(true)
 
                 Text(L10n.string(ProfilePrivacyNote.onboardingKey, locale: locale))
@@ -94,7 +95,7 @@ struct ProfilePrivacyNoteContent: View {
 
 extension ProfilePrivacyNote {
     static let onboardingKey =
-        "Your name, photo, and About are public, even in other apps on this network. You can use a nickname. Photos may stay online after you remove them."
+        "Your name, photo, and About are public, even in other apps on this network. You can use a nickname. Uploaded photos may stay online after you remove them."
 
     /// Let the Settings summary wrap naturally. A break after a full-width stop needs no space.
     static func singleParagraph(_ text: String) -> String {

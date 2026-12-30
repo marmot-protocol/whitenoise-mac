@@ -232,7 +232,7 @@ private struct OnboardingSignUpFailure: View {
 
     var body: some View {
         AccountSetupCallout(
-            titleKey: hasCreatedIdentity ? "Profile Created, Setup Incomplete" : "Profile Setup Incomplete",
+            titleKey: hasCreatedIdentity ? "Profile Created, Setup Incomplete" : "Profile Creation Incomplete",
             symbol: "exclamationmark.circle",
             isError: true
         ) {
