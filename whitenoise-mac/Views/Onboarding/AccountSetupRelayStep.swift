@@ -145,7 +145,7 @@ private struct AccountSetupRelayOverview: View {
                     .padding(.bottom, plan.contextKeys.isEmpty ? 0 : OnboardingLayout.actionSpacing)
             }
             // A session error owns the notice. Keep this check’s cause beside its guidance.
-            if !isWorking, plan.error != nil, issues.cause.count > 0 {
+            if !isWorking, !plan.isInterrupted, plan.error != nil, issues.cause.count > 0 {
                 AccountSetupRelayIssues(issues: issues.cause)
             }
             guidance(plan)
@@ -207,6 +207,7 @@ private struct AccountSetupRelayOverview: View {
     private func failure(_ plan: AccountSetupRelayPlan, issues: AccountSetupRelayPlan.Issues) -> some View {
         if plan.isInterrupted && plan.showsFailureNotice {
             AccountSetupCallout(titleKey: plan.statusTitleKey, symbol: "network", isError: true) {
+                AccountSetupRelayIssues(issues: issues)
                 ForEach(plan.messageKeys, id: \.self) {
                     Text(L10n.string($0, locale: locale))
                 }
@@ -268,24 +269,35 @@ private struct AccountSetupRelayIssues: View {
 
     var body: some View {
         if issues.count > 1 {
-            DisclosureGroup(isExpanded: $expanded) {
-                VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
-                    ForEach(issues.groups) { group in
-                        reasons(group)
-                    }
+            VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
+                disclosure()
+                // When open, the same fact appears with its relay address.
+                if !expanded, let status = issues.publicationStatusKey {
+                    Text(L10n.string(status, locale: locale))
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.top, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } label: {
-                let key = expanded ? "Hide %lld issues" : "Show %lld issues"
-                Text(L10n.plural(key, Int64(issues.count), locale: locale))
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(.primary)
             }
-            .controlSize(.regular)
         } else if let group = issues.groups.first {
             reasons(group)
         }
+    }
+
+    private func disclosure() -> some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
+                ForEach(issues.groups) { group in
+                    reasons(group)
+                }
+            }
+            .padding(.top, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            let key = expanded ? "Hide %lld issues" : "Show %lld issues"
+            Text(L10n.plural(key, Int64(issues.count), locale: locale))
+                .font(.body.weight(.medium))
+                .foregroundStyle(.primary)
+        }
+        .controlSize(.regular)
     }
 
     private func reasons(_ group: AccountSetupRelayPlan.Issues.Group) -> some View {

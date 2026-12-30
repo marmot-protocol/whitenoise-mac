@@ -238,6 +238,10 @@ struct AccountSetupRelayPlan: Equatable {
         findings.lazy.filter { AccountSetupGuide.issueKey($0.issue) != nil }.prefix(2).count == 1
     }
 
+    private var hasPublicationFailure: Bool {
+        findings.contains { $0.issue == .publicationFailed }
+    }
+
     private var offersRetry: Bool {
         primaryAction == .retry || secondaryActions.contains(.retry)
     }
@@ -288,7 +292,9 @@ struct AccountSetupRelayPlan: Equatable {
     }
 
     var statusTitleKey: String {
-        if isInterrupted { return "Your Relay Update Didn’t Finish" }
+        if isInterrupted {
+            return retryFailed ? "Couldn’t Finish Publishing" : "Your Relay Update Didn’t Finish"
+        }
         if proposal != nil { return "Review Your Relay Changes" }
         if !checkFailed {
             if primaryAction == .useDefaults {
@@ -316,11 +322,16 @@ struct AccountSetupRelayPlan: Equatable {
             // error replaces the checkpoint's signer reason and recovery instructions.
             guard !retryFailed else { return [] }
             var keys: [String] = []
-            if let signerReasonKey { keys.append(signerReasonKey) }
+            // An explicit publication failure appears with its findings, including any signer response.
+            if !hasPublicationFailure, let signerReasonKey { keys.append(signerReasonKey) }
             if primaryAction == .reconnectSigner {
                 keys.append("Reconnect your signer to finish publishing your changes.")
             } else if primaryAction == .retry {
-                keys.append("Your relay changes haven’t finished publishing. Try again to complete the update.")
+                if !hasPublicationFailure {
+                    keys.append("Your relay changes haven’t finished publishing. Try again to complete the update.")
+                } else if !hasSingleProblem {
+                    keys.append("Try again to continue.")
+                }
             }
             return keys
         }
@@ -359,23 +370,28 @@ struct AccountSetupRelayPlan: Equatable {
         }
 
         let groups: [Group]
+        /// Keep the publication result visible even when its address and the other issues are collapsed.
+        var publicationStatusKey: String?
         var count: Int { groups.reduce(0) { $0 + $1.reasons.count } }
     }
 
     /// Keep the order in which addresses first appeared. A relay may have several problems,
-    /// and a successful inspection counts as none. A proposal has its own publication notice.
+    /// and a successful inspection counts as none. A proposal under review has its own notice,
+    /// but an interrupted one can have a confirmed publication failure.
     var issueLists: (details: Issues, cause: Issues) {
         let empty = Issues(groups: [])
-        guard proposal == nil else { return (empty, empty) }
+        guard proposal == nil || (isInterrupted && hasPublicationFailure) else { return (empty, empty) }
         // Keep the signer response beside its recovery action, including any address.
         // Count only the remaining faults in the disclosure above the search choices.
-        let explainCheck = checkFailed && !offersNoAction && !retryFailed
+        let explainFailure = !offersNoAction && (isInterrupted || (checkFailed && !retryFailed))
         var cause = empty
         var indices: [String?: Int] = [:]
         var groups: [Issues.Group] = []
+        var publicationStatusKey: String?
         for finding in listedFindings {
             guard let key = reasonKey(finding.issue) else { continue }
-            if explainCheck, cause.groups.isEmpty, Self.signerIssues.contains(finding.issue) {
+            if finding.issue == .publicationFailed { publicationStatusKey = key }
+            if explainFailure, cause.groups.isEmpty, Self.signerIssues.contains(finding.issue) {
                 cause = Issues(groups: [.init(endpoint: finding.endpoint, reasons: [key])])
                 continue
             }
@@ -386,8 +402,8 @@ struct AccountSetupRelayPlan: Equatable {
                 groups.append(.init(endpoint: finding.endpoint, reasons: [key]))
             }
         }
-        let details = Issues(groups: groups)
-        if explainCheck, cause.groups.isEmpty, details.count == 1 { return (empty, details) }
+        let details = Issues(groups: groups, publicationStatusKey: publicationStatusKey)
+        if explainFailure, cause.groups.isEmpty, details.count == 1 { return (empty, details) }
         return (details, cause)
     }
 
@@ -396,6 +412,10 @@ struct AccountSetupRelayPlan: Equatable {
     private func reasonKey(_ issue: OnboardingIssueFfi) -> String? {
         if retryFailed, Self.signerIssues.contains(issue) { return nil }
         if issue == .rateLimited, retryFailed || !offersRetry { return "A relay is limiting requests." }
+        // Retrying an interrupted publication finishes the update instead of checking for a new proposal.
+        if issue == .recordChanged, retryFailed || isInterrupted || !offersRetry {
+            return "The published settings changed."
+        }
         if issue == .publicationFailed {
             return "Your relay changes haven’t finished publishing. Your progress is saved."
         }
