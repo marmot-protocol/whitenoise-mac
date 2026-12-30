@@ -126,7 +126,7 @@ struct MessengerShellView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    // The fixed-size standalone card lays the bubble out under its own header.
+                    // The standalone card lays the bubble out under its own header.
                     if showsOfflineNotice
                         && !OnboardingView.isCardWindow(workspace, coveredByAddProfile: isCoveredByAddProfile)
                     {

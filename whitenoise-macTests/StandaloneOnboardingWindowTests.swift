@@ -49,12 +49,12 @@ import Testing
         window.contentView = host
         defer { window.close() }
 
-        let cardSize = NSSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
         try #require(
             await waitFor(attempts: 500) {
                 host.layoutSubtreeIfNeeded()
-                return window.frame.size == cardSize
+                return Self.isWelcomeSize(window.frame.size)
             })
+        let welcome = window.frame
         #expect(!window.styleMask.contains(.resizable))
         #expect(window.titlebarAppearsTransparent)
         #expect(window.isMovableByWindowBackground)
@@ -67,8 +67,11 @@ import Testing
         try #require(
             await waitFor(attempts: 500) {
                 host.layoutSubtreeIfNeeded()
-                return Self.keyField(in: host) != nil
+                return Self.keyField(in: host) != nil && Self.hasGrownOrFilledScreen(window, from: welcome)
             })
+        #expect(window.frame.width == welcome.width)
+        #expect(window.frame.maxY == welcome.maxY)
+        #expect(window.frame.height < OnboardingLayout.cardHeight)
         let field = try #require(Self.keyField(in: host))
         try #require(window.makeFirstResponder(field))
         let editor = try #require(field.currentEditor() as? NSTextView)
@@ -85,7 +88,9 @@ import Testing
                 })
             #expect(workspace.authenticationMode == .login)
             #expect(workspace.activeAccount == nil && !workspace.showsMessengerChrome)
-            #expect(window.frame.size == cardSize)
+            #expect(window.frame.width == welcome.width)
+            #expect(window.frame.maxY == welcome.maxY)
+            #expect((welcome.height...OnboardingLayout.cardHeight).contains(window.frame.height))
             #expect(!window.styleMask.contains(.resizable))
             return
         }
@@ -108,6 +113,93 @@ import Testing
         #expect(window.standardWindowButton(.closeButton)?.isHidden == false)
     }
 
+    /// The window measures the document, not the last viewport. In particular the 520 pt
+    /// pane must grow past the test window's initial 400 pt without filling the 680 pt cap.
+    @Test(arguments: [(240, 400), (520, 520), (900, 680)])
+    func theWindowFitsThePaneWithinItsHeightRange(documentHeight: Int, windowHeight: Int) async throws {
+        let window = Self.window(
+            hosting: OnboardingCard {
+                OnboardingCardScroll { Color.clear.frame(height: CGFloat(documentHeight)) }
+            }.onboardingCardWindow())
+        defer { window.close() }
+        try #require(
+            await waitFor(attempts: 500) {
+                window.contentView?.layoutSubtreeIfNeeded()
+                return window.frame.size == Self.fittedSize(in: window, height: CGFloat(windowHeight))
+            })
+    }
+
+    @Test func goingBackShrinksFromTheBottomAfterMovingTheCard() async throws {
+        let workspace = WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: []) })
+        await workspace.bootstrap()
+        let window = Self.window(hosting: Self.shell(workspace))
+        defer { window.close() }
+        try #require(await waitFor(attempts: 500) { Self.isWelcomeSize(window.frame.size) })
+        let screen = try #require(NSScreen.main?.visibleFrame)
+        let corner = Self.movedCorner(in: screen, from: window.frame)
+        window.setFrameTopLeftPoint(corner)
+        let welcome = window.frame
+        let host = try #require(window.contentView)
+
+        workspace.showLogin()
+        try #require(
+            await waitFor(attempts: 500) {
+                host.layoutSubtreeIfNeeded()
+                return Self.keyField(in: host) != nil && Self.hasGrownOrFilledScreen(window, from: welcome)
+            })
+        #expect(window.frame.maxY == corner.y)
+        #expect(window.frame.minX == corner.x)
+        workspace.cancelLogin()
+        try #require(
+            await waitFor(attempts: 500) {
+                host.layoutSubtreeIfNeeded()
+                return Self.keyField(in: host) == nil && window.frame == welcome
+            })
+
+        window.contentView = NSView()
+        #expect(window.frame.width == Self.windowWidth)
+        #expect(window.frame.maxY == corner.y)
+        #expect(window.frame.minX == corner.x)
+    }
+
+    @Test func theCardLeavesRoomToGrowOnAnOffsetDisplayAndFitsAShortOne() {
+        let display = CGRect(x: -1280, y: 80, width: 1280, height: 780)
+        let old = CGRect(x: -1550, y: 80, width: 940, height: 620)
+        let welcome = OnboardingLayout.windowFrame(
+            for: CGSize(width: 480, height: 400), in: display, from: old, isInitial: true)
+        let tall = OnboardingLayout.windowFrame(for: Self.cardSize, in: display, from: welcome, isInitial: false)
+        #expect(display.contains(welcome))
+        #expect(display.contains(tall))
+        #expect(tall.maxY == welcome.maxY)
+        #expect(tall.minX == welcome.minX)
+        #expect(tall.height == 680)
+        let short = CGRect(x: -1280, y: 80, width: 1280, height: 600)
+        let resized = OnboardingLayout.windowFrame(for: Self.cardSize, in: short, from: tall, isInitial: false)
+        #expect(short.contains(resized))
+        #expect(resized.height == 600)
+    }
+
+    @Test func draggingLowKeepsTheTopEdgeAndLetsTheDocumentScrollToItsEnd() async throws {
+        let window = try await Self.cardWindow()
+        defer { window.close() }
+        let screen = try #require(window.screen?.visibleFrame)
+        let host = try #require(window.contentView)
+        let height = min(450, screen.height)
+        let top = screen.minY + height
+        window.setFrameTopLeftPoint(NSPoint(x: screen.minX, y: top))
+        try #require(
+            await waitFor(attempts: 500) {
+                host.layoutSubtreeIfNeeded()
+                guard window.frame.height == height, let geometry = OnboardingFixtures.scrollGeometry(in: host)
+                else { return false }
+                return abs(geometry.viewportHeight - height) <= 1
+            })
+        #expect(window.frame.maxY == top)
+        let geometry = try #require(OnboardingFixtures.scrollGeometry(in: host))
+        #expect(geometry.documentHeight > geometry.viewportHeight)
+        #expect(abs(geometry.maximumVisibleBottom - geometry.documentHeight) <= 1)
+    }
+
     /// SwiftUI makes the window resizable again when its content's size limits change, and a tiling
     /// window manager sends any window it can resize back to its tile.
     @Test func theCardSettlesUnderATilingWindowManager() async throws {
@@ -119,7 +211,7 @@ import Testing
         while window.styleMask.contains(.resizable), resizes < 10 {
             window.setFrame(NSRect(x: 0, y: 0, width: 1450, height: 870), display: false)
             resizes += 1
-            try #require(await waitFor { window.frame.size == Self.cardSize })
+            try #require(await waitFor { window.frame.size == Self.fittedSize(in: window) })
         }
 
         #expect(resizes == 1)
@@ -136,7 +228,7 @@ import Testing
 
         window.contentView = NSView()
 
-        #expect(window.frame.size != Self.cardSize)
+        #expect(window.frame.width == Self.windowWidth)
         #expect(savedFrame == window.frameDescriptor)
     }
 
@@ -147,12 +239,13 @@ import Testing
         let screen = try #require(NSScreen.main?.visibleFrame)
         let window = try await Self.cardWindow()
         defer { window.close() }
-        let corner = NSPoint(x: fits ? screen.minX : screen.maxX - 100, y: screen.maxY)
+        let corner =
+            fits ? Self.movedCorner(in: screen, from: window.frame) : NSPoint(x: screen.maxX - 100, y: screen.maxY)
         window.setFrameTopLeftPoint(corner)
 
         window.contentView = NSView()
 
-        #expect(window.frame.size != Self.cardSize)
+        #expect(window.frame.width == Self.windowWidth)
         #expect((NSPoint(x: window.frame.minX, y: window.frame.maxY) == corner) == fits)
     }
 
@@ -162,8 +255,9 @@ import Testing
         let workspace = WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: []) })
         await workspace.bootstrap()
         workspace.phase = .ready
-        let window = try await Self.cardWindow(hosting: Self.shell(workspace))
+        let window = Self.window(hosting: Self.shell(workspace))
         defer { window.close() }
+        try #require(await waitFor(attempts: 500) { Self.isWelcomeSize(window.frame.size) })
         var resizes = 0
         let observation = NotificationCenter.default.publisher(for: NSWindow.didResizeNotification, object: window)
             .sink { _ in resizes += 1 }
@@ -187,7 +281,7 @@ import Testing
         if startsQuickly { await workspace.bootstrap() }
 
         try #require(await waitFor(attempts: 500) { window.alphaValue == 1 })
-        #expect((window.frame.size == Self.cardSize) == startsQuickly)
+        #expect(Self.isWelcomeSize(window.frame.size) == startsQuickly)
     }
 
     @Test func aSignedInLaunchShowsItsWindowAtOnce() async throws {
@@ -200,22 +294,40 @@ import Testing
     }
 
     private static let cardSize = NSSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
+    private static let windowWidth: CGFloat = 600
+
+    /// On a short display the initial position may already be the visible top left.
+    private static func movedCorner(in screen: NSRect, from card: NSRect) -> NSPoint {
+        NSPoint(x: card.minX == screen.minX ? screen.maxX - windowWidth : screen.minX, y: screen.maxY)
+    }
+
+    private static func fittedSize(in window: NSWindow, height: CGFloat = 680) -> NSSize {
+        NSSize(width: 480, height: min(height, window.screen?.visibleFrame.height ?? height))
+    }
+
+    private static func isWelcomeSize(_ size: NSSize) -> Bool {
+        size.width == 480 && (400..<680).contains(size.height)
+    }
+
+    private static func hasGrownOrFilledScreen(_ window: NSWindow, from welcome: NSRect) -> Bool {
+        window.frame.height > welcome.height || window.frame.height == window.screen?.visibleFrame.height
+    }
 
     /// A window that has become the onboarding card.
-    private static func cardWindow(
-        hosting content: some View = Color.clear.frame(width: cardSize.width, height: cardSize.height)
-            .onboardingCardWindow(),
-        autosaveName: String = ""
-    ) async throws -> NSWindow {
-        let window = window(hosting: content, autosaveName: autosaveName)
-        try #require(await waitFor(attempts: 500) { window.frame.size == cardSize })
+    private static func cardWindow(autosaveName: String = "") async throws -> NSWindow {
+        let window = window(
+            hosting: OnboardingCard {
+                OnboardingCardScroll { Color.clear.frame(height: 2 * OnboardingLayout.cardHeight) }
+            }.onboardingCardWindow(),
+            autosaveName: autosaveName)
+        try #require(await waitFor(attempts: 500) { window.frame.size == fittedSize(in: window) })
         return window
     }
 
     /// Never ordered onscreen, and small enough to fit any screen.
     private static func window(hosting content: some View, autosaveName: String = "") -> NSWindow {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
+            contentRect: NSRect(x: 0, y: 0, width: windowWidth, height: 400),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.setFrameAutosaveName(autosaveName)

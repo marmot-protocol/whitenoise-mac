@@ -124,11 +124,26 @@ enum OnboardingLayout {
 
     // MARK: - The onboarding card (M-108)
 
-    /// The card's one size, the same on every pane and in the Add Profile sheet (M-108): portrait,
-    /// as Xcode's welcome card is. A pane shorter than the card sits in its middle; a taller one
-    /// scrolls inside it.
+    /// The standalone window fits each pane up to the height of the Add Profile sheet.
     static let cardWidth: CGFloat = 480
+    static let minimumCardHeight: CGFloat = 400
     static let cardHeight: CGFloat = 680
+
+    /// Centre the first pane in the saved window, leaving room for the tallest pane below
+    /// its header. After a drag, scroll sooner if there's less room below the header.
+    static func windowFrame(for size: CGSize, in visible: CGRect?, from old: CGRect, isInitial: Bool) -> CGRect {
+        var x = isInitial ? (old.midX - size.width / 2).rounded() : old.minX
+        var top = isInitial ? (old.midY + size.height / 2).rounded() : old.maxY
+        var limit = cardHeight
+        if let visible {
+            let room = isInitial ? cardHeight : minimumCardHeight
+            x = max(visible.minX, min(x, visible.maxX - size.width))
+            top = min(visible.maxY, max(top, visible.minY + room))
+            limit = min(cardHeight, (top - visible.minY).rounded(.down))
+        }
+        let height = min(size.height, limit)
+        return CGRect(x: x, y: top - height, width: size.width, height: height)
+    }
 
     /// The card's corners where it stands over a window rather than being one. As the window or a
     /// sheet, the system draws the corners and the shadow.

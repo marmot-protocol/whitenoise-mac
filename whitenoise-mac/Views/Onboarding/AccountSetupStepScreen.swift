@@ -160,8 +160,7 @@ enum AccountSetupStepLayoutMetrics {
 }
 
 /// A step screen's body: a hero, the step's content and its actions, in the onboarding column,
-/// in the card — Sign Up's layout. The column sits in the middle of the fixed-size card; a column
-/// taller than the card scrolls inside it instead of pushing its actions off the bottom edge.
+/// in the card — Sign Up's layout. The column scrolls when the card reaches its height limit.
 struct AccountSetupStepLayout<Hero: View, Content: View, Actions: View>: View {
     @ViewBuilder var hero: Hero
     @ViewBuilder var content: Content
