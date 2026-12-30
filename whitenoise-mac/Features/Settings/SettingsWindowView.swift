@@ -232,6 +232,7 @@ private struct SettingsWindowRegistration: NSViewRepresentable {
             guard let window else { return }
             window.tabbingMode = .disallowed
             SettingsWindowIdentity.window = window
+            TextSelectionAppearance.shared.register(window)
             Self.applyFixedChrome(to: window)
             coordinator.register(window, sheetIsPresented: sheetIsPresented)
             NotificationCenter.default.addObserver(

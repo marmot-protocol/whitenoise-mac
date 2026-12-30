@@ -389,6 +389,7 @@ private struct MainWindowRegistration: NSViewRepresentable {
             guard let window else { return }
             window.tabbingMode = .disallowed
             ConversationWindowIdentity.window = window
+            TextSelectionAppearance.shared.register(window)
         }
     }
 }

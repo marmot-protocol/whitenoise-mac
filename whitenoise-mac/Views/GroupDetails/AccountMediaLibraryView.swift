@@ -494,6 +494,7 @@ private struct MediaLibraryWindowRegistration: NSViewRepresentable {
             if let window {
                 window.tabbingMode = .disallowed
                 coordinator?.register(window)
+                TextSelectionAppearance.shared.register(window)
             }
         }
     }
