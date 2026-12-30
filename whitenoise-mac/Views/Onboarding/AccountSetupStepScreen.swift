@@ -378,10 +378,10 @@ struct AccountSetupErrorLine: View {
     let message: String?
 
     var body: some View {
-        if let message, message != feedback?.error || feedback?.isWorking != true {
-            if let feedback, feedback.step == .profile, message == feedback.error,
-                AccountSetupProfilePlan(snapshot: feedback.snapshot).canEdit
-            {
+        let isProfile = feedback?.step == .profile
+        let actionError = isProfile ? feedback?.actionError : feedback?.error
+        if let message, message != actionError || feedback?.isWorking != true {
+            if isProfile, message == actionError, AccountSetupProfilePlan(snapshot: feedback?.snapshot).canEdit {
                 AccountSetupCallout(titleKey: nil, symbol: "exclamationmark.circle", isError: true) {
                     Text(message)
                 }
