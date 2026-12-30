@@ -550,13 +550,11 @@ private struct FailureView: View {
                     .foregroundStyle(WNColor.intentionErrorContent)
             }
         } description: {
-            VStack(spacing: 4) {
-                Text(message)
-                Text(L10n.string("Quit and reopen White Noise.", locale: locale))
-            }
-            .foregroundStyle(.secondary)
-            .textSelection(.enabled)
-            .frame(maxWidth: OnboardingLayout.contentWidth)
+            Text(message)
+                .lineSpacing(4)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .frame(maxWidth: OnboardingLayout.contentWidth)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("startup.failure")

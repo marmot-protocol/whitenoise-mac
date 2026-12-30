@@ -21664,6 +21664,72 @@
         }
       }
     },
+    "Another copy of White Noise is using this data. Quit all copies, then reopen White Noise.": {
+      "comment": "Launch failure when another copy has the app’s data open. Includes the entire recovery instruction.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine andere Instanz von White Noise verwendet diese Daten. Beende alle Instanzen und öffne White Noise erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otra instancia de White Noise está usando estos datos. Cierra todas las instancias y vuelve a abrir White Noise."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toinen White Noise -sovelluksen kopio käyttää näitä tietoja. Lopeta kaikki kopiot ja avaa White Noise uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une autre copie de White Noise utilise ces données. Quittez toutes les copies, puis rouvrez White Noise."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un’altra copia di White Noise sta usando questi dati. Esci da tutte le copie, poi riapri White Noise."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outra cópia do White Noise está usando estes dados. Encerre todas as cópias e abra o White Noise novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эти данные использует другая копия White Noise. Закройте все копии и снова откройте White Noise."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu verileri White Noise’un başka bir kopyası kullanıyor. Tüm kopyaları kapatıp White Noise’u yeniden açın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一个 White Noise 实例正在使用这些数据。请退出所有实例，然后重新打开 White Noise。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一個 White Noise 執行個體正在使用這些資料。請結束所有執行個體，然後重新開啟 White Noise。"
+          }
+        }
+      }
+    },
     "Another copy of White Noise is using this data. Quit it, then try again.": {
       "extractionState": "manual",
       "localizations": {
@@ -167909,6 +167975,72 @@
         }
       }
     },
+    "White Noise couldn’t read or write a file on this Mac.": {
+      "comment": "Launch failure when a file on the Mac cannot be read or written.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise konnte eine Datei auf diesem Mac nicht lesen oder schreiben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise no pudo leer o escribir un archivo en este Mac."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise ei voinut lukea tai kirjoittaa tiedostoa tällä Macilla."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise n’a pas pu lire ou écrire un fichier sur ce Mac."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise non ha potuto leggere o scrivere un file su questo Mac."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O White Noise não conseguiu ler ou gravar um arquivo neste Mac."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise не удалось прочитать или записать файл на этом Mac."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise bu Mac’te bir dosyayı okuyamadı veya yazamadı."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 无法在这台 Mac 上读取或写入文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 無法在這部 Mac 上讀取或寫入檔案。"
+          }
+        }
+      }
+    },
     "White Noise encrypts cached attachment data on this Mac. Clearing it does not remove accounts, messages, drafts, or settings.": {
       "extractionState": "manual",
       "localizations": {
@@ -168105,6 +168237,72 @@
         }
       }
     },
+    "White Noise is busy saving. Wait a moment.": {
+      "comment": "Launch failure when the app’s storage is busy. Followed by instructions to quit and reopen.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise speichert gerade Daten. Warte einen Moment."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise está guardando datos. Espera un momento."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise tallentaa tietoja. Odota hetki."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise enregistre des données. Patientez un instant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise sta salvando i dati. Attendi un momento."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O White Noise está salvando dados. Aguarde um momento."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise сохраняет данные. Немного подождите."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise verileri kaydediyor. Biraz bekleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 正在保存数据。请稍候。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 正在儲存資料。請稍候。"
+          }
+        }
+      }
+    },
     "White Noise is fetching messages from while this device was offline.": {
       "extractionState": "manual",
       "localizations": {
@@ -168232,6 +168430,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "White Noise 已鎖定"
+          }
+        }
+      }
+    },
+    "White Noise is shutting down.": {
+      "comment": "Launch failure when storage has closed or the app is shutting down.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise wird beendet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise se está cerrando."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise sulkeutuu."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise est en cours de fermeture."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise si sta chiudendo."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O White Noise está sendo encerrado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise завершает работу."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise kapatılıyor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 正在退出。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 正在結束執行。"
           }
         }
       }

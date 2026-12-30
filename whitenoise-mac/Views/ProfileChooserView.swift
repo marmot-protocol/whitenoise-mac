@@ -37,6 +37,7 @@ struct ProfileChooserView: View {
                         if account.id != accounts.first?.id {
                             Divider()
                                 .padding(.leading, ProfileChooserRow.textInset)
+                                .padding(.trailing, ProfileChooserRow.inset)
                         }
                         Button {
                             onChoose(account)
@@ -46,10 +47,8 @@ struct ProfileChooserView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .background(
-                    WNColor.fillSecondary,
-                    in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
-                )
+                .background(WNColor.fillSecondary)
+                .clipShape(.rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous))
                 .disabled(isBusy)
 
                 Button(action: onAddProfile) {
@@ -90,8 +89,10 @@ private struct ProfileChooserHeader: View {
 
 /// One signed-in profile: avatar, name and the start and end of its key.
 private struct ProfileChooserRow: View {
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovered = false
     let account: AccountItem
-    private static let inset: CGFloat = 12
+    static let inset: CGFloat = 12
     static let textInset = inset + MessagesLayout.settingsProfileAvatarSize + inset
 
     var body: some View {
@@ -118,9 +119,12 @@ private struct ProfileChooserRow: View {
             Image(systemName: "chevron.forward")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
         }
         .padding(Self.inset)
+        .background(isEnabled && isHovered ? WNColor.fillSecondaryHover : .clear)
         .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
     }
 }
 

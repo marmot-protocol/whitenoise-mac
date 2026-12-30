@@ -122,7 +122,7 @@ struct BackgroundStatusBanner: View {
 
     var body: some View {
         if showsBanner, let status = workspace.backgroundStatus {
-            BackgroundStatusBannerContent(status: status) {
+            BackgroundStatusBannerContent(status: status, isChatLink: workspace.backgroundNotice == .chatLink) {
                 workspace.clearBackgroundStatus()
             }
             // Hung off the top of the shell's *content*, below the offline bubble's inset, so
@@ -135,15 +135,19 @@ struct BackgroundStatusBanner: View {
 }
 
 struct BackgroundStatusBannerContent: View {
+    @Environment(\.locale) private var locale
     let status: String
+    var isChatLink = false
     let onDismiss: () -> Void
 
     var body: some View {
+        let message =
+            isChatLink ? L10n.string("Sign in or sign up to start a chat from this link.", locale: locale) : status
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(WNColor.intentionWarningContent)
+            Image(systemName: isChatLink ? "link" : "exclamationmark.triangle.fill")
+                .foregroundStyle(isChatLink ? WNColor.backgroundContentPrimary : WNColor.intentionWarningContent)
                 .accessibilityHidden(true)
-            Text(status)
+            Text(message)
                 .font(.subheadline)
                 .foregroundStyle(.primary)
                 .multilineTextAlignment(.leading)
