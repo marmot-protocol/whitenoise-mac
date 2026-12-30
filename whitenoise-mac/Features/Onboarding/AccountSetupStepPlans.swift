@@ -288,6 +288,7 @@ struct AccountSetupRelayPlan: Equatable {
         if showsFailureNotice, error == nil || retryFailed || isInterrupted { return nil }
         switch active {
         case .approve, .useDefaults: return checkFailed ? nil : statusTitleKey
+        case .discard: return proposal == nil ? nil : statusTitleKey
         case nil: return isBusy ? nil : statusTitleKey
         default: return nil
         }

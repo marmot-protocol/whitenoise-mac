@@ -155,8 +155,13 @@ private struct AccountSetupRelayOverview: View {
         // Keep a failed check below the defaults during a save and after refusal.
         // Signer and search reasons still lead into their recovery instructions.
         let belowDefaults = context.primaryAction == .useDefaults && context.signerReasonKey == nil
-        let showCause =
-            showSettledDetails && !context.isInterrupted && issues.cause.count > 0
+        // Saving defaults doesn't retry the check. Keep its notice in place if it only
+        // reports the finding, so the button stays put while the save runs.
+        let keepCheckNotice =
+            active == .useDefaults && belowDefaults && issues.cause.count == 1
+            && context.error == nil && context.checkHintKey == nil
+        let showPlainCause =
+            showSettledDetails && !context.isInterrupted && !keepCheckNotice && issues.cause.count > 0
             && (context.error != nil || active == .useDefaults)
         let cause = AccountSetupRelayIssues(issues: issues.cause, expanded: .constant(false))
         return AccountSetupStepLayout {
@@ -168,14 +173,14 @@ private struct AccountSetupRelayOverview: View {
                     // The step column supplies 16 pt of the 24 pt gap before guidance.
                     .padding(.bottom, context.contextKeys.isEmpty ? 0 : 8)
             }
-            if showCause, !belowDefaults { cause }
+            if showPlainCause, !belowDefaults { cause }
             guidance(context)
             if let list = plan.addressList(defaultRelays: defaultRelays, searchRelays: MarmotClient.seedRelays) {
                 AccountSetupRelayAddressList(
                     headerKey: list.headerKey, entries: list.entries, isProposal: plan.proposal != nil
                 )
             }
-            if showCause, belowDefaults { cause }
+            if showPlainCause, belowDefaults { cause }
             if showSettledDetails, plan.primaryAction == .approve, plan.proposal?.inconclusive == true {
                 Text(L10n.string("The check was incomplete. Some relays may have newer settings.", locale: locale))
                     .font(.body)
@@ -183,7 +188,9 @@ private struct AccountSetupRelayOverview: View {
             }
             if !isWorking {
                 AccountSetupNoActionLines(step: step, snapshot: model.settledSnapshot)
-                failure(plan, issues: issues.cause)
+            }
+            if !isWorking || keepCheckNotice {
+                failure(context, issues: issues.cause)
             }
         } actions: {
             if !model.isBusy || active != nil {
