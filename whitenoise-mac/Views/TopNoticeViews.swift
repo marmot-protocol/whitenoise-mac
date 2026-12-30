@@ -100,9 +100,28 @@ private struct OfflineNoticeBubbleBackground: View {
 struct BackgroundStatusBanner: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let scope: AccountScope?
+    let addProfile: AddProfileSheetModel
+
+    /// Only Welcome moves the hint inline. Unfinished setup can also use `.landing`
+    /// while it stands in for Welcome, so it keeps the same banner as the sign-in panes.
+    private var showsBanner: Bool {
+        guard workspace.backgroundNotice == .chatLink else { return true }
+        guard workspace.phase == .onboarding, workspace.pendingDeepLinkProfileReference != nil else { return false }
+        guard workspace.authenticationMode == .landing else { return true }
+        if addProfile.isPresented(in: workspace) {
+            guard addProfile.showsNewProfileSetup(in: workspace) else { return false }
+            // The sheet also replaces Welcome while the new profile's checkpoint loads.
+            guard let scope, scope.account.id == workspace.activeAccountId, scope.onboarding.hasReadCheckpoint else {
+                return true
+            }
+            if scope.onboarding.recoveryRequired { return true }
+        }
+        return OnboardingView.showsAccountSetup(scope?.onboarding)
+    }
 
     var body: some View {
-        if let status = workspace.backgroundStatus {
+        if showsBanner, let status = workspace.backgroundStatus {
             BackgroundStatusBannerContent(status: status) {
                 workspace.clearBackgroundStatus()
             }

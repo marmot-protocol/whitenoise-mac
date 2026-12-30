@@ -12,6 +12,18 @@ import MarmotKit
 /// here until someone decides what the user should read. Wording is shared with iOS where iOS has
 /// it, so the two apps say the same thing and reuse the same translations.
 nonisolated enum UserFacingError {
+    /// Startup has no Retry button. The failure screen gives the steps for reopening the app.
+    static func startupMessage(for error: Error) -> String {
+        switch error as? MarmotKitError {
+        case .KeystoreUnavailable:
+            L10n.string("White Noise can’t access your keychain. Check that it’s unlocked.")
+        case .StorageFull:
+            L10n.string("This Mac is out of storage. Free up some space.")
+        default:
+            message(for: error)
+        }
+    }
+
     static func message(for error: Error) -> String {
         message(for: error, fallback: nil)
     }

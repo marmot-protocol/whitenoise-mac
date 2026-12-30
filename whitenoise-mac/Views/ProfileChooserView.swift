@@ -28,70 +28,74 @@ struct ProfileChooserView: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        Form {
-            Section {
-                ProfileChooserHeader()
-            }
+        OnboardingCardScroll {
+            VStack(spacing: 24) {
+                ProfileChooserHeader(isBusy: isBusy)
 
-            Section {
-                ForEach(accounts) { account in
-                    Button {
-                        onChoose(account)
-                    } label: {
-                        ProfileChooserRow(account: account)
+                LazyVStack(spacing: 0) {
+                    ForEach(accounts) { account in
+                        if account.id != accounts.first?.id {
+                            Divider()
+                                .padding(.leading, ProfileChooserRow.textInset)
+                        }
+                        Button {
+                            onChoose(account)
+                        } label: {
+                            ProfileChooserRow(account: account)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isBusy)
                 }
-            }
-
-            Section {
-                WNPrimaryButton(
-                    L10n.string("Add Profile", locale: locale),
-                    systemImage: "person.crop.circle.badge.plus",
-                    action: onAddProfile
+                .background(
+                    WNColor.fillSecondary,
+                    in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
                 )
-                .frame(maxWidth: .infinity)
+                .disabled(isBusy)
+
+                Button(action: onAddProfile) {
+                    Text(L10n.string("Add Profile…", locale: locale))
+                        .frame(maxWidth: .infinity)
+                }
+                .wnSecondaryButtonStyle()
+                .onboardingPaneControls()
                 .disabled(isBusy)
             }
+            .frame(maxWidth: OnboardingLayout.contentWidth)
+            .padding(24)
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-        .frame(maxWidth: 520)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
-/// The chooser's opening: what happened and what to do next, in iOS's words.
+/// The status takes the title's place until the same profile rows can be chosen.
 private struct ProfileChooserHeader: View {
     @Environment(\.locale) private var locale
+    let isBusy: Bool
 
     var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "person.crop.circle.badge.checkmark")
-                .wnFont(.medium28)
-                .foregroundStyle(WNColor.backgroundContentPrimary)
-                .accessibilityHidden(true)
-            Text(L10n.string("Choose a profile", locale: locale))
-                .wnFont(.semiBold18)
-                .foregroundStyle(WNColor.backgroundContentPrimary)
-            Text(L10n.string("Choose a signed-in profile, or add a new one.", locale: locale))
-                .wnFont(.medium12)
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-                .multilineTextAlignment(.center)
+        VStack(spacing: OnboardingLayout.actionSpacing) {
+            HStack(spacing: 8) {
+                if isBusy {
+                    ProgressView().controlSize(.small)
+                }
+                Text(L10n.string(isBusy ? "Updating profiles…" : "Choose a Profile", locale: locale))
+            }
+            .font(.title3.weight(.semibold))
+            Text(L10n.string("These profiles are still signed in on this Mac.", locale: locale))
+                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
+        .multilineTextAlignment(.center)
     }
 }
 
 /// One signed-in profile: avatar, name and the start and end of its key.
 private struct ProfileChooserRow: View {
     let account: AccountItem
+    private static let inset: CGFloat = 12
+    static let textInset = inset + MessagesLayout.settingsProfileAvatarSize + inset
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Self.inset) {
             ProfileImageAvatarView(
                 seed: account.accountIdHex,
                 initials: account.initials,
@@ -101,21 +105,21 @@ private struct ProfileChooserRow: View {
                 accountRef: account.accountRef
             )
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(account.displayName)
-                    .wnFont(.medium14)
-                    .foregroundStyle(WNColor.backgroundContentPrimary)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                 CopyableKeyLabel(accountIdHex: account.accountIdHex, showsCopyButton: false)
             }
 
             Spacer(minLength: 0)
 
-            Image(systemName: "chevron.right")
-                .wnFont(.medium12)
-                .foregroundStyle(WNColor.backgroundContentTertiary)
+            Image(systemName: "chevron.forward")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
         }
-        .padding(.vertical, 4)
+        .padding(Self.inset)
         .contentShape(Rectangle())
     }
 }

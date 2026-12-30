@@ -136,11 +136,26 @@ final class WorkspaceState {
     /// surfaces (login, settings, new-chat composer). Must never be written by
     /// background tasks — see `backgroundStatus`.
     var lastError: String?
-    /// Status for failures originating in background tasks (subscription listeners,
-    /// observability refresh, read-marking). These are not tied to anything the user
-    /// just did, so they are surfaced on a non-modal global banner instead of the
-    /// per-screen error view, preventing misattribution and clobbering of `lastError`.
-    var backgroundStatus: String?
+    /// One dismissible status. Welcome places a chat-link hint inline, even if the
+    /// language changed after it arrived. Other messages keep the window banner.
+    enum BackgroundNotice: Equatable {
+        case message(String)
+        case chatLink
+    }
+
+    var backgroundNotice: BackgroundNotice?
+
+    /// Background tasks report their own text without replacing a form's `lastError`.
+    var backgroundStatus: String? {
+        get {
+            switch backgroundNotice {
+            case .message(let text): text
+            case .chatLink: L10n.string("Sign in to start a chat from this link.", locale: preferredLocale)
+            case nil: nil
+            }
+        }
+        set { backgroundNotice = newValue.map { .message($0) } }
+    }
 
     /// `true` while nothing this app talks to is reachable: either macOS reports no network
     /// interface at all, or one exists and no default relay answers a TCP handshake. Drives the
@@ -153,9 +168,10 @@ final class WorkspaceState {
     @ObservationIgnored var connectivityMonitorTask: Task<Void, Never>?
 
     /// Profile reference from a marmot:// deep link that arrived before the workspace
-    /// reached `.ready` (cold start or signed out). Never read by a view body; flushed
-    /// by `flushPendingDeepLinkIfReady()` from `activateReadyState()`.
-    @ObservationIgnored var pendingDeepLinkProfileReference: String?
+    /// reached `.ready` (cold start or signed out). Welcome observes whether a link is
+    /// pending because a new link can reuse the same status text after the last one opened.
+    /// Flushed by `flushPendingDeepLinkIfReady()` from `activateReadyState()`.
+    var pendingDeepLinkProfileReference: String?
 
     var activeAccountId: String? {
         didSet {

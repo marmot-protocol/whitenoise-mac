@@ -87,8 +87,9 @@ extension WorkspaceState {
                 durationMs: Self.elapsedMilliseconds(since: splashStartedAt),
                 outcome: .failure
             )
-            phase = .failed(UserFacingError.message(for: error))
-            lastError = UserFacingError.message(for: error)
+            let message = UserFacingError.startupMessage(for: error)
+            phase = .failed(message)
+            lastError = message
         }
     }
 

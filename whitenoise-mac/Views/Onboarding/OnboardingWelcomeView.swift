@@ -42,6 +42,7 @@ import SwiftUI
 /// there rather than being invented here.
 struct OnboardingWelcomeView: View {
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(\.locale) private var locale
 
     /// Present only when this pane is not the end of the line — see
     /// `WorkspaceState.canLeaveAccountOnboarding`. Reached from Settings → Add Account there is an
@@ -62,11 +63,15 @@ struct OnboardingWelcomeView: View {
         !workspace.isAuthenticating && !workspace.isOffline
     }
 
+    private static let groupSpacing: CGFloat = 24
+
     var body: some View {
+        let hasChatLink = workspace.backgroundNotice == .chatLink && workspace.pendingDeepLinkProfileReference != nil
+        let error = workspace.isAuthenticating ? nil : workspace.lastError
         OnboardingScaffold(
             exit: exit,
             isExitEnabled: !workspace.isAuthenticating,
-            maximumHeroToContentSpacing: OnboardingLayout.titledHeroToContentSpacing
+            maximumHeroToContentSpacing: Self.groupSpacing
         ) {
             // The mark, the app's name and one line on what it is, centred with the actions as one
             // stack. The same on every entrance, Add Profile included (M-108).
@@ -75,10 +80,24 @@ struct OnboardingWelcomeView: View {
                 subtitle: L10n.string("End-to-end encrypted group messaging.")
             )
         } content: {
-            // Only while there is something to say: an empty reserved line was a gap between the
-            // hero and the actions on a pane that is almost never in error.
-            if workspace.lastError != nil {
-                OnboardingMessageLine(message: workspace.lastError, minimumHeight: 0)
+            if hasChatLink || error != nil {
+                VStack(spacing: OnboardingLayout.actionSpacing) {
+                    if hasChatLink {
+                        WNCallout(
+                            message: L10n.string("Sign in or sign up to start a chat from this link.", locale: locale),
+                            systemImage: "link",
+                            dismiss: WNCalloutAction(title: L10n.string("Dismiss", locale: locale)) {
+                                workspace.clearBackgroundStatus()
+                            }
+                        )
+                        .clipShape(.rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous))
+                    }
+                    if let error {
+                        WNCallout(message: error, intent: .error)
+                            .clipShape(.rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous))
+                    }
+                }
+                .padding(.bottom, Self.groupSpacing - OnboardingLayout.contentToActionsSpacing)
             }
         } actions: {
             OnboardingActionButton(

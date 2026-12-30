@@ -26,7 +26,7 @@ extension WorkspaceState {
             // funnels through activateReadyState(), which flushes it without activating.
             pendingDeepLinkProfileReference = reference
             if phase == .onboarding {
-                backgroundStatus = L10n.string("Sign in to start a chat from this link.")
+                backgroundNotice = .chatLink
             }
             return
         }

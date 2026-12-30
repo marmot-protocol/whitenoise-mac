@@ -50,6 +50,7 @@ struct MessengerShellView: View {
 
     var body: some View {
         let batchEscape = sidebarSelectionEscape
+        let statusBanner = BackgroundStatusBanner(scope: session.accountScope, addProfile: addProfile)
         Group {
             if workspace.showsMessengerChrome || showsChatsUnderAddProfile {
                 NavigationSplitView(columnVisibility: sidebarVisibility) {
@@ -165,7 +166,7 @@ struct MessengerShellView: View {
         // A dismissible, transient failure keeps floating over the content instead of
         // shifting the transcript down and back up for a few seconds.
         .overlay(alignment: .top) {
-            BackgroundStatusBanner()
+            statusBanner
         }
         .onPreferenceChange(VisibleSidebarSelectionKey.self) { showsSidebarSelection = $0 }
         .environment(\.sidebarSelectionEscape, batchEscape)
@@ -516,19 +517,18 @@ private struct StartupView: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        VStack(spacing: 28) {
+        VStack(spacing: 24) {
             // The window's splash. It showed a spinner over an empty pane before — the app's own
             // mark was on disk as a baked dark tile that could not be drawn on a light surface,
             // so the first thing a launch showed was nothing in particular. `WhiteNoiseMarkView`
             // is ink rather than a tile, so it can stand here.
             WhiteNoiseMarkView(width: OnboardingLayout.markWidth)
 
-            VStack(spacing: 12) {
-                ProgressView()
-                Text(L10n.string("Starting Marmot", locale: locale))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
+            OnboardingActionLabel(
+                title: L10n.string("Starting White Noise…", locale: locale),
+                isLoading: true, fillsWidth: false
+            )
+            .font(.body)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle("")
@@ -543,11 +543,20 @@ private struct FailureView: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label(L10n.string("Startup failed", locale: locale), systemImage: "exclamationmark.triangle")
+            Label {
+                Text(L10n.string("Startup Failed", locale: locale))
+            } icon: {
+                Image(systemName: "exclamationmark.triangle")
+                    .foregroundStyle(WNColor.intentionErrorContent)
+            }
         } description: {
-            Text(message)
-                .foregroundStyle(WNColor.intentionErrorContent)
-                .textSelection(.enabled)
+            VStack(spacing: 4) {
+                Text(message)
+                Text(L10n.string("Quit and reopen White Noise.", locale: locale))
+            }
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+            .frame(maxWidth: OnboardingLayout.contentWidth)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("startup.failure")
