@@ -7,13 +7,24 @@
 
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var submittedPastedLink: Binding<Bool> = .constant(false)
+}
+
 /// The same masked field accepts a private key or a bunker link. A link changes the labels
 /// in place and Continue opens permission review (M-227).
 struct OnboardingSignInView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
+    @Environment(\.submittedPastedLink) private var submittedPastedLink
 
     var addProfile: AddProfileSheetModel?
+    @State private var actionHeight: CGFloat = 0
+    @State private var feedbackHeight = OnboardingMessageLine.singleLineReservedHeight
+
+    private var isCheckingLink: Bool {
+        submittedPastedLink.wrappedValue && workspace.authenticationMode == .remoteSigner
+    }
 
     private var draft: LoginIdentityDraft {
         LoginIdentityDraft(workspace.loginIdentity)
@@ -41,6 +52,7 @@ struct OnboardingSignInView: View {
     /// key's error. `LoginIdentityDraft.showsLastAttemptError` is what decides that the complaint
     /// is no longer about what is in the field.
     private func message(isBunkerLink: Bool) -> String? {
+        if isCheckingLink { return nil }
         if isBunkerLink {
             return bunkerDraft.isSubmittable
                 ? nil
@@ -54,12 +66,18 @@ struct OnboardingSignInView: View {
 
     var body: some View {
         @Bindable var workspace = workspace
-        let isBunkerLink = BunkerLinkDraft.looksLikeBunkerLink(workspace.loginIdentity)
+        let isBunkerLink = isCheckingLink || BunkerLinkDraft.looksLikeBunkerLink(workspace.loginIdentity)
         let hint = isBunkerLink ? "You’ll review permissions before connecting." : "It starts with nsec."
         let submitTitle = isBunkerLink ? "Continue" : "Sign In"
+        let placeholder = isBunkerLink ? "bunker://…" : "nsec1…"
+        let isLoading = isLoggingIn || isCheckingLink
+        // Either error can wrap when editing across the bunker:// prefix. Centre both modes
+        // against the same two-line, two-action form when the card has space for it.
+        let removedAction = isBunkerLink ? actionHeight + OnboardingLayout.actionSpacing : 0
+        let removedHeight = max(0, removedAction + OnboardingMessageLine.reservedHeight - feedbackHeight)
 
         OnboardingScaffold(
-            exit: .back { workspace.cancelLogin() },
+            exit: .back { goBack() },
             // Back would pull the pane away from an attempt that is still running.
             isExitEnabled: !workspace.isAuthenticating,
             // The pane's name in the card's header row, so the hero can stay Welcome's (M-108).
@@ -82,10 +100,10 @@ struct OnboardingSignInView: View {
 
                 OnboardingKeyField(
                     text: $workspace.loginIdentity,
-                    isEnabled: !workspace.isAuthenticating,
+                    isEnabled: !workspace.isAuthenticating && !isCheckingLink,
                     // The pane is opened to paste a key, so typing starts without a click.
                     focusOnAppear: true,
-                    placeholderKey: isBunkerLink ? "bunker://…" : "nsec1…",
+                    placeholderKey: isCheckingLink ? "Checking Link…" : placeholder,
                     showLabelKey: isBunkerLink ? "Show bunker link" : "Show private key",
                     hideLabelKey: isBunkerLink ? "Hide bunker link" : "Hide private key",
                     onSubmit: submit
@@ -97,13 +115,14 @@ struct OnboardingSignInView: View {
                     minimumHeight: OnboardingMessageLine.singleLineReservedHeight
                 )
                 .padding(.leading, OnboardingKeyField.textInset)
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { feedbackHeight = $0 }
             }
         } actions: {
-            let signerTitle = L10n.string("Use a Remote Signer")
             if !isBunkerLink {
-                OnboardingActionButton(title: signerTitle, tier: .secondary) {
+                OnboardingActionButton(title: L10n.string("Use a Remote Signer"), tier: .secondary) {
                     // A second click on Continue can land here as Sign In fades out and reset the pasted link.
                     guard workspace.authenticationMode == .login else { return }
+                    submittedPastedLink.wrappedValue = false
                     workspace.showRemoteSigner()
                 }
                 .disabled(workspace.isAuthenticating || workspace.isOffline)
@@ -113,32 +132,37 @@ struct OnboardingSignInView: View {
             OnboardingActionButton(
                 title: L10n.string(isLoggingIn ? "Signing In…" : submitTitle),
                 tier: .primary,
-                isLoading: isLoggingIn,
+                isLoading: isLoading,
                 action: submit
             )
             .keyboardShortcut(.defaultAction)
             // Enabled while signing in, so it keeps its ink with the spinner on it; it takes no
             // clicks then (see `OnboardingActionButton`).
-            .disabled(!isLoggingIn && (!canSubmit || workspace.isAuthenticating))
+            .disabled(!isLoading && (!canSubmit || workspace.isAuthenticating))
             .accessibilityIdentifier("onboarding.submit-key")
-
-            if isBunkerLink {
-                // Keep Paste and Clear under the pointer without offering a route that discards the link.
-                OnboardingActionButton(title: signerTitle, tier: .secondary, action: {})
-                    .disabled(true)
-                    .hidden()
-                    .accessibilityHidden(true)
-            }
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { actionHeight = $0 }
         }
-        .onExitCommand {
-            guard !workspace.isAuthenticating else { return }
+        .signInViewport(removedHeight: removedHeight)
+        .onExitCommand(perform: goBack)
+    }
+
+    private func goBack() {
+        guard !workspace.isAuthenticating else { return }
+        if isCheckingLink {
+            guard workspace.authenticationMode == .remoteSigner, workspace.remoteSignerSignIn.step == .enterLink else {
+                return
+            }
+            submittedPastedLink.wrappedValue = false
+            workspace.cancelRemoteSigner()
+        } else if workspace.authenticationMode == .login {
             workspace.cancelLogin()
         }
     }
 
     private func submit() {
-        guard canSubmit, !workspace.isAuthenticating else { return }
+        guard workspace.authenticationMode == .login, canSubmit, !workspace.isAuthenticating else { return }
         if let validBunkerURI = bunkerDraft.validURI {
+            submittedPastedLink.wrappedValue = true
             workspace.showRemoteSigner(pastedLink: validBunkerURI)
             return
         }
@@ -151,6 +175,30 @@ struct OnboardingSignInView: View {
                 await session.signInFromWindow(in: workspace)
             }
         }
+    }
+}
+
+private extension View {
+    func signInViewport(removedHeight: CGFloat) -> some View {
+        SignInViewport(removedHeight: removedHeight) { self }
+    }
+}
+
+/// Ask for the visible content only. In a larger, centred card, use any surplus to keep the
+/// editor at its two-action position. A fitted or scrolling card needs the entire viewport.
+private struct SignInViewport: Layout {
+    let removedHeight: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews[0].sizeThatFits(proposal)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let pane = subviews[0]
+        let natural = pane.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+        let surplus = max(0, bounds.height - natural.height)
+        let height = bounds.height - min(removedHeight, surplus)
+        pane.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: height))
     }
 }
 

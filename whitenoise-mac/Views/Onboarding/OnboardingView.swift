@@ -22,6 +22,7 @@ struct OnboardingView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.onboardingPresentation) private var presentation
+    @State private var submittedPastedLink = false
     let model: OnboardingCoordinator?
     var addProfile: AddProfileSheetModel?
 
@@ -44,6 +45,27 @@ struct OnboardingView: View {
     }
 
     private var panes: some View {
+        let mode = visibleMode
+        return panes(for: mode)
+            .environment(\.submittedPastedLink, $submittedPastedLink)
+            .onChange(of: mode) { _, _ in
+                // Back from review must return to the signer's own link editor.
+                submittedPastedLink = false
+            }
+    }
+
+    /// The workspace switches modes and scrubs the field before the signer's permission
+    /// snapshot arrives. Keep Sign In onscreen until there is a review or an entry error.
+    private var visibleMode: WorkspaceState.AuthenticationMode {
+        if submittedPastedLink, workspace.authenticationMode == .remoteSigner,
+            workspace.remoteSignerSignIn.step == .enterLink, workspace.remoteSignerSignIn.entryError == nil
+        {
+            return .login
+        }
+        return workspace.authenticationMode
+    }
+
+    private func panes(for mode: WorkspaceState.AuthenticationMode) -> some View {
         let expectsSetup = addProfile?.showsNewProfileSetup(in: workspace) == true
         return Group {
             if let model,
@@ -55,7 +77,7 @@ struct OnboardingView: View {
                 // The new account owns the sheet while its existing checkpoint loads.
                 OnboardingLoadingPane()
             } else {
-                switch workspace.authenticationMode {
+                switch mode {
                 case .landing:
                     OnboardingWelcomeView()
                 case .login:

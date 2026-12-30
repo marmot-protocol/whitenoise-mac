@@ -79,7 +79,7 @@ nonisolated enum UserFacingError {
             L10n.string("This account isn’t signed in on this Mac.")
         case .AccountUnlinked:
             L10n.string(
-                "Your other devices removed this device from the account. Remove this profile here, then link this device again."
+                "Your other devices removed this Mac from the account. Remove this profile here, then link this Mac again."
             )
         case .AccountSetupRecoveryRequired:
             L10n.string("Incomplete identity setup needs approval to recover.")
