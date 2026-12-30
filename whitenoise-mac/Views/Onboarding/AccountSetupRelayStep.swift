@@ -443,6 +443,7 @@ private struct AccountSetupRelayForm<Content: View>: View {
     let submit: () async -> Void
     @ViewBuilder var content: (Bool) -> Content
     @State private var active: String?
+    @State private var retryFailure: String?
 
     private var idle: Bool { !model.isBusy && active == nil }
     private var canSubmit: Bool { hasInput() && idle }
@@ -454,13 +455,17 @@ private struct AccountSetupRelayForm<Content: View>: View {
         } content: {
             VStack(alignment: .leading, spacing: 24) {
                 content(idle)
-                // Keep the notice in place behind a discard confirmation. Only a fresh failure
-                // should scroll the form back down to the actions.
-                if !model.isBusy, !working, let failure {
-                    AccountSetupCallout(titleKey: failureTitleKey, symbol: "network", isError: true) {
-                        Text(failure)
+                if let message = working ? retryFailure : failure {
+                    let notice = AccountSetupCallout(titleKey: failureTitleKey, symbol: "network", isError: true) {
+                        Text(message)
                     }
-                    .onAppear(perform: revealFailure)
+                    if working {
+                        // Keep the previous notice's natural height so the pressed button stays put.
+                        notice.hidden().allowsHitTesting(false).accessibilityHidden(true)
+                    } else if !model.isBusy {
+                        // Reveal even a repeated failure. Asking to discard keeps this notice mounted.
+                        notice.onAppear(perform: revealFailure)
+                    }
                 }
             }
             .onSubmit(submitIfEnabled)
@@ -482,9 +487,11 @@ private struct AccountSetupRelayForm<Content: View>: View {
 
     private func submitIfEnabled() {
         guard canSubmit else { return }
+        retryFailure = failure
         active = titleKey
         Task {
             await submit()
+            retryFailure = nil
             active = nil
         }
     }
@@ -627,6 +634,7 @@ struct AccountSetupRelayDraftEditor: View {
 /// remove target has its own space even when the URL scrolls horizontally.
 private struct AccountSetupRelayDraftRow: View {
     @Environment(\.locale) private var locale
+    @Environment(\.isEnabled) private var isEnabled
     @Environment(\.wnButtonShape) private var buttonShape
     @Binding var entry: AccountSetupRelayDraft.Entry
     let focusedID: FocusState<UUID?>.Binding
@@ -639,6 +647,7 @@ private struct AccountSetupRelayDraftRow: View {
     var body: some View {
         let shape = WNButtonMetrics.backgroundShape(buttonShape, for: .large)
         let valid = entry.isValidAddress
+        let removeColor = Color(nsColor: isEnabled ? .secondaryLabelColor : .disabledControlTextColor)
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: WNInputMetrics.labelSpacing) {
                 HStack(spacing: WNInputMetrics.accessorySpacing) {
@@ -657,7 +666,7 @@ private struct AccountSetupRelayDraftRow: View {
                     Button(action: remove) {
                         Image(systemName: "trash")
                             .font(.body)
-                            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                            .foregroundStyle(removeColor)
                             .frame(width: WNInputMetrics.singleLineHeight, height: WNInputMetrics.singleLineHeight)
                             .contentShape(.circle)
                     }
