@@ -48,6 +48,7 @@ struct AccountSetupView: View {
 
 /// A signer request temporarily replaces the checklist and its actions on the same scaffold.
 private struct AccountSetupChecklistPane: View {
+    @Environment(\.isEnabled) private var isEnabled
     @Environment(\.locale) private var locale
     let model: OnboardingCoordinator
     let guide: AccountSetupGuide
@@ -77,8 +78,9 @@ private struct AccountSetupChecklistPane: View {
     }
 
     private func checklist() -> some View {
-        OnboardingScaffold(
-            exit: exit,
+        let cancelSignIn = exit
+        return OnboardingScaffold(
+            exit: cancelSignIn,
             maximumHeroToContentSpacing: OnboardingLayout.accountSetupHeroToContentSpacing,
             hero: { AccountSetupHeader(guide: guide) },
             content: {
@@ -100,6 +102,7 @@ private struct AccountSetupChecklistPane: View {
             },
             actions: {
                 AccountSetupPaneActions(
+                    canCancelSignIn: isEnabled && cancelSignIn != nil,
                     guide: guide,
                     model: model,
                     acknowledgesRecoveryRisk: acknowledgesRecoveryRisk,
@@ -360,6 +363,7 @@ struct AccountSetupRecoveryCard: View {
 /// profile out, so it takes a deliberate click.
 private struct AccountSetupPaneActions: View {
     @Environment(\.locale) private var locale
+    let canCancelSignIn: Bool
     let guide: AccountSetupGuide
     let model: OnboardingCoordinator
     let acknowledgesRecoveryRisk: Bool
@@ -387,8 +391,11 @@ private struct AccountSetupPaneActions: View {
                         .foregroundStyle(WNCalloutIntent.error.accent)
                 }
                 Text(failure.message)
-                    .foregroundStyle(WNColor.textPrimary.opacity(0.85))
+                if failure.isCancellation && canCancelSignIn {
+                    Text(L10n.string("Click the circled × at the top to cancel sign-in.", locale: locale))
+                }
             }
+            .foregroundStyle(WNColor.textPrimary.opacity(0.85))
             .fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)

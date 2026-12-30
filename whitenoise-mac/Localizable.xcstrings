@@ -36957,6 +36957,72 @@
         }
       }
     },
+    "Click the circled × at the top to cancel sign-in.": {
+      "comment": "After Cancel Sign-In fails. The × in the circular header button at the top reopens the confirmation, distinct from the × marking a failed step. Keep the × symbol.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klicke oben auf das × im Kreis, um die Anmeldung abzubrechen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haz clic en la × dentro del círculo de arriba para cancelar el inicio de sesión."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peruuta kirjautuminen napsauttamalla yläreunassa olevaa ympyröityä ×-merkkiä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour annuler la connexion, cliquez sur le × entouré d’un cercle en haut."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per annullare l’accesso, fai clic sulla × nel cerchio in alto."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para cancelar o início de sessão, clique no × dentro do círculo na parte superior."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы отменить вход, нажмите на × в кружке вверху."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oturum açmayı iptal etmek için üstteki dairenin içindeki × işaretine tıkla."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点按顶部圆圈中的 × 以取消登录。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按一下頂端圓圈中的 × 以取消登入。"
+          }
+        }
+      }
+    },
     "Click the waveform button in the message field and speak; your words appear in the field for you to check and send. macOS turns your speech into text on this Mac and downloads its speech model from Apple. The audio isn't saved or sent.": {
       "comment": "Settings > Preferences > Dictation: section footer explaining how dictation works and its privacy.",
       "extractionState": "manual",
