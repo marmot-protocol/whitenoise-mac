@@ -79,12 +79,13 @@ private struct AccountSetupChecklistPane: View {
 
     private func checklist() -> some View {
         let cancelSignIn = exit
+        let isClosingRecovery = model.recoveryRequired && guide.phase == .cancelling
         return OnboardingScaffold(
             exit: cancelSignIn,
             maximumHeroToContentSpacing: OnboardingLayout.accountSetupHeroToContentSpacing,
             hero: { AccountSetupHeader(guide: guide) },
             content: {
-                Group {
+                if !isClosingRecovery {
                     if guide.phase == .recovery {
                         AccountSetupRecoveryCard(
                             acknowledgesRisk: $acknowledgesRecoveryRisk,
