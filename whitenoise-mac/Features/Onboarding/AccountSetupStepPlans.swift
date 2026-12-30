@@ -321,6 +321,23 @@ struct AccountSetupRelayPlan: Equatable {
         return showsFailureNotice && error == nil ? [] : listedFindings
     }
 
+    /// When the checkpoint includes retry advice, keep the faults and their addresses together
+    /// but let the latest error explain when to try again. Other lists use the shared findings.
+    var retryFacts: [(key: String, endpoint: String?)] {
+        guard retryFailed, findings.contains(where: { $0.issue == .rateLimited || $0.issue == .publicationFailed })
+        else { return [] }
+        return guidanceFindings.compactMap { finding in
+            switch finding.issue {
+            case .rateLimited:
+                return ("A relay is limiting requests.", finding.endpoint)
+            case .publicationFailed:
+                return ("Your relay changes haven’t finished publishing. Your progress is saved.", finding.endpoint)
+            default:
+                return AccountSetupGuide.issueKey(finding.issue).map { ($0, finding.endpoint) }
+            }
+        }
+    }
+
     /// The defaults heading already explains a missing list. Keep any other findings.
     var listedFindings: [OnboardingFindingFfi] {
         guard !checkFailed, primaryAction == .useDefaults else { return findings }

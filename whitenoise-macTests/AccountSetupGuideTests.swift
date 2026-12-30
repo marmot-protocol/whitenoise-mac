@@ -317,6 +317,7 @@ import Testing
             #expect(plan.error != nil && plan.error == model.error)
             #expect(plan.listedFindings == [signer, fault])
             #expect(plan.guidanceFindings == [fault])
+            #expect(plan.retryFacts.isEmpty)
             #expect(plan.primaryAction == .retry)
             #expect(plan.secondaryActions == [.reconnectSigner])
 
@@ -326,6 +327,36 @@ import Testing
             let reopened = AccountSetupRelayPlan(model: model, step: step)
             #expect(reopened.error == plan.error)
             #expect(reopened.guidanceFindings == [signer, fault])
+        }
+    }
+
+    @Test func aFailedRetryKeepsRelayAddressesWithoutRepeatingRecoveryAdvice() async {
+        let limited = OnboardingFindingFfi.preview(issue: .rateLimited, endpoint: "wss://limited.example")
+        let down = OnboardingFindingFfi.preview(issue: .unreachable, endpoint: "wss://down.example")
+        let publication = OnboardingFindingFfi.preview(issue: .publicationFailed, endpoint: "wss://write.example")
+        let answered = OnboardingFindingFfi.preview(issue: .inspectionCompleted, endpoint: "wss://read.example")
+        let cases: [(OnboardingStepFfi, OnboardingStatusFfi)] = [
+            (.relays, .retryableFailure), (.inboxRelays, .needsInput),
+        ]
+        for (step, status) in cases {
+            let state = F.step(
+                step, status, findings: [limited, down, answered, publication], actions: [.retry, .editDiscoveryRelays])
+            let runtime = FakeMarmotRuntime(accounts: [])
+            let model = await F.coordinator(F.snapshot(steps: [state]), runtime: runtime)
+            let initial = AccountSetupRelayPlan(model: model, step: step)
+            #expect(initial.retryFacts.isEmpty)
+
+            runtime.onboardingState = nil
+            await model.retry(step)
+            let failed = AccountSetupRelayPlan(model: model, step: step)
+            #expect(failed.error != nil && failed.error == model.error)
+            let facts = failed.retryFacts
+            #expect(facts.map(\.endpoint) == [limited.endpoint, down.endpoint, publication.endpoint])
+            #expect(
+                facts.map(\.key) == [
+                    "A relay is limiting requests.", "A relay could not be reached.",
+                    "Your relay changes haven’t finished publishing. Your progress is saved.",
+                ])
         }
     }
 

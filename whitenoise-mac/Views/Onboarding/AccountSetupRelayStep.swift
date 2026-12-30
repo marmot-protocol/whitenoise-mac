@@ -186,9 +186,16 @@ private struct AccountSetupRelayOverview: View {
                 let messages = plan.messageKeys
                 let findings = plan.guidanceFindings
                 if !messages.isEmpty || !AccountSetupFindingLines.problems(in: findings).isEmpty {
+                    let facts = plan.retryFacts
                     VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
                         ForEach(messages, id: \.self) { Text(L10n.string($0, locale: locale)) }
-                        AccountSetupFindingLines(findings: findings)
+                        if facts.isEmpty {
+                            AccountSetupFindingLines(findings: findings)
+                        } else {
+                            ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
+                                retryFact(key: fact.key, endpoint: fact.endpoint)
+                            }
+                        }
                     }
                 }
             }
@@ -196,6 +203,20 @@ private struct AccountSetupRelayOverview: View {
         .font(.body)
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Give every endpoint the same emphasis when a retry changes the copy for some rows.
+    private func retryFact(key: String, endpoint: String?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(L10n.string(key, locale: locale))
+            if let endpoint {
+                Text(String(endpoint.prefix(200)))
+                    .font(.caption)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+            }
+        }
     }
 
     @ViewBuilder

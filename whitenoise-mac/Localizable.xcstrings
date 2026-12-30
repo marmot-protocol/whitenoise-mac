@@ -15757,6 +15757,71 @@
         }
       }
     },
+    "A relay is limiting requests.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Relay begrenzt Anfragen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relé está limitando las solicitudes."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Välitin rajoittaa pyyntöjä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relais limite les requêtes."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relay sta limitando le richieste."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um relay está limitando as solicitações."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ретранслятор ограничивает запросы."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir röle istekleri sınırlıyor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "某个中继正在限制请求。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "某個中繼正在限制請求。"
+          }
+        }
+      }
+    },
     "A relay is limiting requests. Retry in a moment.": {
       "comment": "Account setup finding: a relay answered that it is rate limiting this client.",
       "extractionState": "manual",
@@ -176769,6 +176834,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "你的個人檔案中繼列表尚未發布，因此其他人可能找不到你。"
+          }
+        }
+      }
+    },
+    "Your relay changes haven’t finished publishing. Your progress is saved.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Relay-Änderungen wurden noch nicht vollständig veröffentlicht. Dein Fortschritt ist gespeichert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tus cambios de relays no han terminado de publicarse. Tu progreso está guardado."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relemuutostesi julkaisu on kesken. Edistymisesi on tallennettu."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La publication de vos modifications de relais n’est pas terminée. Votre progression est enregistrée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La pubblicazione delle modifiche ai relay non è terminata. I progressi sono salvati."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A publicação das alterações nos seus relays não foi concluída. Seu progresso está salvo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Публикация изменений релеев не завершена. Прогресс сохранён."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Röle değişikliklerinin yayımlanması tamamlanmadı. İlerlemen kaydedildi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的中继更改尚未发布完成。进度已保存。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的中繼變更尚未發布完成。進度已儲存。"
           }
         }
       }
