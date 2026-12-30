@@ -136,18 +136,18 @@ struct ConversationFooter<Composer: View>: View {
                     // The core rejects sends to a group the local account left or was
                     // removed from (`invalid_transition`), so the whole composer —
                     // reply/media drafts included — gives way to an explanatory notice.
-                    if !chat.lifecycle.allowsMessaging {
-                        // A disband or ReInit ends messaging on this group id for everyone,
-                        // members included, so it outranks where this account stood in it.
+                    // `ChatRowStatus` ranks the two, so the chat's row agrees.
+                    let status = ChatRowStatus.status(for: chat)
+                    if case .groupLifecycle(let lifecycle) = status {
                         GroupLifecycleComposerNotice(
-                            lifecycle: chat.lifecycle,
+                            lifecycle: lifecycle,
                             reinitSuccessorStatus: model.reinitSuccessorStatus,
                             isDismissingReinitNotice: model.isDismissingReinitNotice,
                             dismissReinitNoticeFailure: model.dismissReinitNoticeFailure,
                             onDismissReinitNotice: { Task { await model.dismissReinitSuccessorNotice() } }
                         )
-                    } else if chat.isNoLongerMember {
-                        MembershipEndedComposerNotice(membership: chat.selfMembership)
+                    } else if case .membershipEnded(let membership) = status {
+                        MembershipEndedComposerNotice(membership: membership)
                     } else if isBlockedDirectPeer {
                         BlockedConversationComposerNotice()
                         // The invitation is answered here (M-6); blocking its sender must not

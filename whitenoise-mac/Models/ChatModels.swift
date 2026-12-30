@@ -167,27 +167,28 @@ nonisolated struct ChatItem: Identifiable, Hashable {
     /// What the row draws where the last message would go, whenever something other than the last
     /// message belongs there. `nil` means `preview` speaks for itself.
     ///
-    /// An ended membership (left, removed, or this device removed) outranks the last message: the
-    /// chat is closed to the reader, so the row reports that fact in the same words the chat's own
-    /// composer notice uses, instead of a capsule beside the title. It stays first because an
-    /// ended group's departed members are ended too, and their own departure is the more specific
-    /// fact.
+    /// An ended group outranks everything else, the reader's own departure included, because
+    /// `ChatRowStatus` ranks it first and the conversation's composer notice follows the same rule.
+    /// The line uses the words of the timeline's disband row; the composer notice states the same
+    /// fact in a longer sentence. The line cannot wait for the disband's system row to arrive as the
+    /// last message: MDK keeps that row in the timeline only and never projects it onto the chat
+    /// list, so an ended row carries whichever message or membership change came before it (or
+    /// nothing). The lifecycle is the one signal every account's row agrees on, so the row needs no
+    /// "Ended" capsule beside the title. A group still `.ending` keeps its line; its "Ending"
+    /// capsule says the rest.
     ///
-    /// An ended group outranks the last message the same way. The line cannot wait for the
-    /// disband's system row to arrive as the last message: MDK keeps that row in the timeline only
-    /// and never projects it onto the chat list, so an ended row carries whichever message or
-    /// membership change came before it (or nothing). The lifecycle is the one signal every
-    /// account's row agrees on, so the row needs no "Ended" capsule beside the title. A group still
-    /// `.ending` keeps its message; its "Ending" capsule says the rest.
+    /// An ended membership (left, removed, or this device removed) outranks the last message too:
+    /// the chat is closed to the reader, so the row reports that fact in the same words the
+    /// composer notice uses, instead of a capsule beside the title.
     ///
     /// Every other state only fills the line when there is no message to draw — see
     /// `previewPlaceholder(locale:)`.
     func previewNotice(locale: Locale = AppLanguage.currentLocale) -> String? {
+        if ChatRowStatus.status(for: self) == .groupLifecycle(.ended) {
+            return GroupLifecycle.disbandedSystemText(locale: locale)
+        }
         if let ended = selfMembership.endedDescription(locale: locale) {
             return ended
-        }
-        if lifecycle == .ended {
-            return GroupLifecycle.disbandedSystemText(locale: locale)
         }
         if isBlockedDirectPeer {
             return L10n.string("You blocked this user", locale: locale)

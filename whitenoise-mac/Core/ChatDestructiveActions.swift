@@ -353,7 +353,9 @@ nonisolated struct ChatActionAlert: Equatable, Identifiable {
     }
 }
 
-/// The one status badge a chat row shows, or `nil` for an ordinary active chat.
+/// The one status a chat reports, or `nil` for an ordinary active chat. The row's badge and preview
+/// line and the conversation's composer notice all read it, so an ended group or membership is
+/// ranked the same way in the list and in the chat.
 ///
 /// Lives beside `ChatDestructiveActions` because the two must agree: the only state that reads as
 /// `.leaving` is the only state that offers no destructive action, so a row can never both claim a
@@ -375,8 +377,8 @@ nonisolated enum ChatRowStatus: Equatable {
     /// progress badge they could never leave; reading membership first reports the settled fact and
     /// leaves the outstanding commit as the protocol detail it is (the inspector still lists it).
     ///
-    /// An ended membership also supersedes a pending invite, so the row shows a single badge rather
-    /// than a contradictory "Invite" + "Removed" pair if the FFI ever delivers both flags together.
+    /// An ended membership also supersedes a pending invite, so the row reports the ended membership
+    /// rather than the invite if the FFI ever delivers both flags together.
     ///
     /// A group that is ending or has ended outranks all of it: that happened to everyone in the
     /// group, which is the bigger fact than where this one account stood in it.
