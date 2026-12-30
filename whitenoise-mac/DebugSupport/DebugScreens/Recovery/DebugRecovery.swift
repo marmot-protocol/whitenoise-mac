@@ -50,7 +50,7 @@
             recoveryAction(recovering: true),
             recoveryFailed,
             DebugOnboarding.again(
-                "recovering again", "Recovery was started again and the earlier error is still there.",
+                "recovering again", "Recovery was started again after a failure.",
                 on: recoveryFailed, pressing: ["Recover Sign-In Setup"]),
             DebugOnboarding.cancelling(
                 "cancelling sign-in", "Cancelling was confirmed without choosing to recover.", on: needsRecovery),

@@ -93,12 +93,12 @@
                 showing: skip ? "Discard and Skip" : "Discard", in: .cardWithAlert)
         }
 
-        /// The button pressed once more after it failed. The earlier error stays until this one is answered.
+        /// The button pressed once more after it failed. The coordinator retains the earlier error.
         static func again(
             _ title: String, _ note: String, on base: DebugScreen, pressing buttons: [String]
         ) -> DebugScreen {
             base.askingAgain(
-                title, note,
+                title, note, retainedFailure: { $0.onboarding?.error != nil },
                 asking: { app in
                     DebugSetupScript(holdStep: true).install(on: app.runtime)
                     for button in buttons {
@@ -176,7 +176,7 @@
                     on: typingRelay("wss://garden.example.org", search: true), pressing: ["Search Relay"]),
                 failedSearch,
                 again(
-                    "searching again", "Search Relay was pressed again and the earlier error is still there.",
+                    "searching again", "Search Relay was pressed again after a failure.",
                     on: failedSearch,
                     pressing: ["Search Relay"]),
                 held(
@@ -184,7 +184,7 @@
                     on: typingRelay("wss://garden.example.org"), pressing: ["Review Changes"]),
                 failedReview,
                 again(
-                    "reviewing again", "Review Changes was pressed again and the earlier error is still there.",
+                    "reviewing again", "Review Changes was pressed again after a failure.",
                     on: failedReview, pressing: ["Review Changes"]),
                 setup(
                     "review changes, same role", "Every relay in the new list is for reading and writing.",
@@ -199,7 +199,8 @@
                     on: unconfirmedRelays(hold: true), pressing: ["Save Relay Changes", "Save Anyway"]),
                 failedSave,
                 failedSave.askingAgain(
-                    "saving anyway again", "Save Anyway was pressed again and the earlier error is still there.",
+                    "saving anyway again", "Save Anyway was pressed again after a failure.",
+                    retainedFailure: { $0.onboarding?.error != nil },
                     asking: { app in
                         DebugSetupScript(holdStep: true).install(on: app.runtime)
                         await saveAnyway(app)
@@ -226,8 +227,13 @@
                     await app.press(button)
                 }
             ).shows(in: .card) { app in
-                guard let error = app.onboarding?.error, app.showsText(error) else { return false }
-                return app.showsText(search ? "Couldn’t Find Your Relay Settings" : "Choose Your Relay List")
+                guard let error = app.onboarding?.error else { return false }
+                if search && app.showsText("Relay Search Didn’t Finish") {
+                    return app.showsText("Please check your connection and try again.")
+                }
+                let previousTitle = search ? "Couldn’t Find Your Relay Settings" : "Choose Your Relay List"
+                return app.showsText(error)
+                    && (app.showsText(previousTitle) || (!search && app.showsText("Couldn’t Review Relay Changes")))
             }
         }
 

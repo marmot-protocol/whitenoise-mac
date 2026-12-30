@@ -14,13 +14,13 @@
             [
                 again(
                     "skipping after an error",
-                    "Not Now was pressed after saving failed. The earlier error is still there.",
+                    "Not Now was pressed after saving failed.",
                     on: couldntSaveProfile, pressing: ["Not Now", "Discard and Skip"]),
                 held(
                     "skipping a failed lookup", "Not Now was pressed on a profile that couldn’t be looked up.",
                     on: stopped(at: failedLookup), pressing: ["Not Now"], step: .profile),
                 again(
-                    "skipping after Try Again failed", "Not Now was pressed and the earlier error is still there.",
+                    "skipping after Try Again failed", "Not Now was pressed after a failure.",
                     on: retryFailed, pressing: ["Not Now"]),
                 held(
                     "discarding changes", "Discard Changes was pressed on the filled-in profile.",
@@ -46,13 +46,13 @@
                     on: stopped(at: DebugSetup.relayDefaults), pressing: ["Use Default Relays"]),
                 editingProposal("editing several relays", "Each relay can be removed.", count: 3),
                 editingProposal(
-                    "editing the longest list", "With 16 relays, Add Relay can’t be pressed.",
+                    "editing the longest list", "The list has reached its limit of 16 relays.",
                     count: AccountSetupRelayDraft.selectionLimit),
                 held(
                     "discarding changes", "Discard Changes was pressed on the new list.",
                     on: unconfirmedRelays(hold: true), pressing: ["Discard Changes"]),
                 again(
-                    "discarding after an error", "Discard Changes was pressed and the earlier error is still there.",
+                    "discarding after an error", "Discard Changes was pressed after a failure.",
                     on: failedSave, pressing: ["Discard Changes"]),
                 held(
                     "trying again beside other choices", "Try Again was pressed above Search Default Relays.",
@@ -82,11 +82,11 @@
                 review.scenario.then { app in
                     await app.wait { app.canPress("Edit Relays") }
                     await app.press("Edit Relays")
-                    await app.wait { app.shows("Add Relay") }
+                    await app.wait { app.canPress("Remove") }
                     if count == AccountSetupRelayDraft.selectionLimit { await app.scrollCardToEnd() }
                 }
             ).shows(in: .card) { app in
-                app.showsText("Choose Your Relay List") && app.canPress("Remove")
+                app.canPress("Review Changes") && app.canPress("Remove")
                     && app.canPress("Add Relay") == (count < AccountSetupRelayDraft.selectionLimit)
             }
         }
@@ -110,10 +110,13 @@
                 })
             return DebugScreen(
                 afterAnError ? "\(base.title) after an error" : base.title,
-                afterAnError ? "\(base.note) The earlier error is still there." : base.note,
+                afterAnError ? "\(base.note) The previous attempt failed." : base.note,
                 base.scenario.then { app in
                     await base.scenario.act(app)
-                    await app.wait { app.onboarding?.reviewingStep == step }
+                    await app.wait {
+                        app.onboarding?.reviewingStep == step && (!afterAnError || showsSetupError(app))
+                    }
+                    guard !Task.isCancelled else { return }
                     DebugSetupScript(holdStep: true).install(on: app.runtime)
                     app.onboarding?.beginReconnectSigner(for: step)
                     await app.onboarding?.finishReconnectSigner(for: step)

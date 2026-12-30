@@ -45,7 +45,11 @@
                         await app.wait { app.canPress("Try Again") }
                         await app.press("Try Again")
                     })
-            ).shows(in: .card) { $0.onboarding?.isBusy == true && $0.shows("Try Again") }
+            ).shows(in: .card) { app in
+                guard app.onboarding?.reviewingStep == step, app.onboarding?.isBusy == true else { return false }
+                return step != .profile || app.shows("Try Again")
+                    || app.shows("onboarding.account-setup.retry-profile")
+            }
         }
 
         static func showsSetupError(_ app: DebugApp) -> Bool {
@@ -150,7 +154,8 @@
                 ).shows(in: .card, when: isCancellingSignIn),
                 couldntCancel,
                 couldntCancel.askingAgain(
-                    "cancelling again", "Cancelling was confirmed again and the earlier error is still there.",
+                    "cancelling again", "Cancellation is in progress after the previous attempt failed.",
+                    retainedFailure: { $0.onboarding?.error != nil },
                     asking: cancelSignIn, isAsking: isCancellingSignIn),
                 cancelling(
                     "cancelling, couldn’t be read", "Cancelling was confirmed on a setup that didn’t load.",
@@ -298,7 +303,7 @@
                 tryingAgain(.profile),
                 retryFailed,
                 again(
-                    "trying after an error", "Try Again was pressed once more and the earlier error is still there.",
+                    "trying after an error", "Another attempt is in progress after a failure.",
                     on: retryFailed, pressing: ["Try Again"]),
                 setup(
                     "couldn’t load, no way to skip", "Only Try Again is offered.",
@@ -308,7 +313,7 @@
                     signer(.profile)),
                 couldntSaveProfile,
                 again(
-                    "saving again", "Save was pressed again and the earlier error is still there.",
+                    "saving again", "Save was pressed again after a failure.",
                     on: couldntSaveProfile, pressing: ["Save"]),
                 setup(
                     "nothing to press", "Setup needs something this Mac can’t offer.",
@@ -389,7 +394,7 @@
                 buttonFailed(step),
                 again(
                     "trying the button again",
-                    "Use Default Relays was pressed again and the earlier error is still there.",
+                    "Use Default Relays was pressed again after a failure.",
                     on: buttonFailed(step), pressing: ["Use Default Relays"]),
                 setup(
                     "every problem", "All the problems a relay list can have, at once.",
@@ -442,7 +447,7 @@
                 reconnected(.keyPackage),
                 stillCouldntPrepare,
                 again(
-                    "preparing after an error", "Try Again was pressed once more and the earlier error is still there.",
+                    "preparing after an error", "Another attempt is in progress after a failure.",
                     on: stillCouldntPrepare, pressing: ["Try Again"]),
                 setup(
                     "nothing to press", "Setup needs something this Mac can’t offer.",

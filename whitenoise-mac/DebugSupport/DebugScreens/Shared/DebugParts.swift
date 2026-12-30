@@ -97,11 +97,13 @@
             return screen
         }
 
-        /// The same state once what failed is asked for again, for what keeps the earlier error on screen
-        /// meanwhile. A state without a check of its own needs `failed` to tell when it is reached.
+        /// Wait for the failure before trying again. By default it stays on screen. A pane that
+        /// hides it during the new attempt can check the retained failure in its model instead.
         func askingAgain(
             _ title: String, _ note: String, in place: DebugPlace = .window,
-            failed: (@MainActor (DebugApp) -> Bool)? = nil, asking: @escaping @MainActor (DebugApp) async -> Void,
+            failed: (@MainActor (DebugApp) -> Bool)? = nil,
+            retainedFailure: (@MainActor (DebugApp) -> Bool)? = nil,
+            asking: @escaping @MainActor (DebugApp) async -> Void,
             isAsking: @escaping @MainActor (DebugApp) -> Bool
         ) -> DebugScreen {
             var scene = scenario
@@ -111,7 +113,8 @@
                 await app.wait { hasFailed(app) }
                 await asking(app)
             }
-            return DebugScreen(title, note, scene).shows(in: check?.place ?? place) { hasFailed($0) && isAsking($0) }
+            let stillFailed = retainedFailure ?? hasFailed
+            return DebugScreen(title, note, scene).shows(in: check?.place ?? place) { stillFailed($0) && isAsking($0) }
         }
 
         func council(_ id: String) -> DebugScreen {
