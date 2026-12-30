@@ -297,6 +297,40 @@ import Testing
 
     // MARK: - Opening and closing a step's screen
 
+    @Test func aBlockedStepStopsOfferingTheWayOutWhileItsActionsRefresh() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let model = await F.coordinator(F.snapshot(steps: [F.step(.keyPackage, .needsInput)]), runtime: runtime)
+        model.review(.keyPackage)
+        #expect(AccountSetupStepFeedback(model: model, step: .keyPackage).recovery == .cancelSignIn)
+
+        runtime.onboardingRunGate.isEnabled = true
+        let refresh = Task { await model.run() }
+        await runtime.onboardingRunGate.waitUntilReached()
+        #expect(AccountSetupStepFeedback(model: model, step: .keyPackage).recovery == nil)
+
+        runtime.onboardingState = F.snapshot(
+            steps: [F.step(.keyPackage, .waitingForSigner, actions: [.reconnectSigner])], revision: 3)
+        runtime.onboardingRunGate.release()
+        await refresh.value
+        #expect(model.reviewingStep == .keyPackage)
+        #expect(AccountSetupStepFeedback(model: model, step: .keyPackage).recovery == nil)
+    }
+
+    @Test func aFailedAutomaticCheckCanBeRetriedFromSetup() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let model = await F.coordinator(
+            F.snapshot(steps: [F.step(.keyPackage, .retryableFailure, actions: [.retry])]), runtime: runtime)
+        model.review(.keyPackage)
+        runtime.onboardingState = F.snapshot(steps: [F.step(.keyPackage, .pending)], revision: 5)
+        runtime.runOnboardingError = FakeMarmotRuntimeError.unused
+        await model.retry(.keyPackage)
+        if let automatic = model.automaticOperation { await automatic.value }
+
+        #expect(model.reviewingStep == .keyPackage)
+        #expect(AccountSetupStepFeedback(model: model, step: .keyPackage).recovery == .retry)
+        model.stop()
+    }
+
     @Test func reviewingAStepOpensItsScreenAndBackReturnsToTheChecklist() async {
         let model = await F.coordinator(
             F.snapshot(steps: [F.step(.profile, .needsInput, actions: [.editProfile, .continueWithout])])
