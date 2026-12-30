@@ -60,16 +60,26 @@ struct AccountSetupProfilePlan: Equatable {
         isInterrupted ? "Finishing Profile Update…" : "Checking Your Profile…"
     }
 
-    /// Identify a timeout as the earlier lookup when a later action has its own failure.
-    func resultKey(afterActionError: Bool = false) -> String {
+    var resultKey: String {
+        if !isInterrupted, let signerIssue, let reason = AccountSetupGuide.issueKey(signerIssue) { return reason }
+        return profileResultKey
+    }
+
+    /// A failed retry can leave the previous signer finding in the snapshot. Only the
+    /// profile lookup or unfinished publication still gives context to the new failure.
+    var actionErrorContextKey: String? {
+        if !isInterrupted, profile == nil {
+            if lookupIssue == .timedOut { return "The earlier profile check timed out." }
+            if lookupIssue == nil, signerIssue != nil { return nil }
+        }
+        return profileResultKey
+    }
+
+    var profileResultKey: String {
         if isInterrupted { return titleKey }
-        if let signerIssue, let reason = AccountSetupGuide.issueKey(signerIssue) { return reason }
         if profile != nil { return "These changes haven’t been shared yet." }
         switch lookupIssue {
-        case .timedOut:
-            return afterActionError
-                ? "The earlier profile check timed out."
-                : "The service we checked took too long to respond."
+        case .timedOut: return "The service we checked took too long to respond."
         case .unreachable: return "We couldn’t connect to the service that provides your profile."
         case .malformed: return "We found profile information, but couldn’t read it."
         default: return "We couldn’t get your profile details."
@@ -94,7 +104,7 @@ struct AccountSetupProfilePlan: Equatable {
                 "These changes haven’t been shared yet. Check the details below, then save to update your public profile."
             ]
         }
-        let result = resultKey()
+        let result = resultKey
         if !canRetry || signerIssue != nil || profile != nil {
             return canSkip ? [result, "You can continue signing in without changing your profile."] : [result]
         }

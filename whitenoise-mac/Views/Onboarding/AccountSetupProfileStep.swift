@@ -272,8 +272,8 @@ struct AccountSetupProfileStep: View {
         func introKeys(hasEdits: Bool, locale: Locale) -> [String] {
             if showsProgress { return [plan.retryProgressKey] }
             if !plan.canEdit, let actionError {
-                let context = plan.resultKey(afterActionError: true)
-                if actionError == L10n.string(plan.resultKey(), locale: locale)
+                guard let context = plan.actionErrorContextKey else { return [] }
+                if actionError == L10n.string(plan.profileResultKey, locale: locale)
                     || actionError == L10n.string(context, locale: locale)
                 {
                     return []
@@ -281,7 +281,7 @@ struct AccountSetupProfileStep: View {
                 return [context]
             }
             let isSkipping = active == AccountSetupProfileStep.skippingKey
-            if !plan.canEdit && (plan.offersNoAction || isSkipping) { return [plan.resultKey()] }
+            if !plan.canEdit && (plan.offersNoAction || isSkipping) { return [plan.resultKey] }
             if isSkipping && hasEdits {
                 return ["Your name, photo, and About won’t be saved."]
             }

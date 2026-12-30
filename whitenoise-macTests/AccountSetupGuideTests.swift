@@ -107,12 +107,28 @@ import Testing
         #expect(plan.primaryAction == .retry)
         #expect(plan.titleKey == "Couldn’t Load Your Profile")
         #expect(plan.headingKey == nil)
+        #expect(plan.actionErrorContextKey == "The earlier profile check timed out.")
         #expect(
             plan.messageKeys == [
                 "The service we checked took too long to respond.",
                 "Try again, or continue signing in without changing your profile.",
             ]
         )
+    }
+
+    @Test func aFailedProfileRetryDoesNotRepeatAnEarlierSignerFailure() {
+        var snapshot = F.snapshot(steps: [
+            F.step(
+                .profile, .waitingForSigner, findings: [.preview(issue: .signerUnavailable, endpoint: nil)],
+                actions: [.reconnectSigner, .retry])
+        ])
+        let waiting = AccountSetupProfilePlan(snapshot: snapshot)
+        #expect(waiting.messageKeys == ["Your signer is unavailable."])
+        #expect(waiting.actionErrorContextKey == nil)
+
+        snapshot.proposal = F.proposal(.profile, profile: F.profile(name: "Ada"))
+        let interrupted = AccountSetupProfilePlan(snapshot: snapshot)
+        #expect(interrupted.actionErrorContextKey == "Your Profile Update Didn’t Finish")
     }
 
     @Test func anInterruptedProfilePublicationCanOnlyBeFinished() {
@@ -479,7 +495,8 @@ import Testing
             var snapshot = F.snapshot(steps: [step])
             snapshot.proposal = draft
             let plan = AccountSetupProfilePlan(snapshot: snapshot)
-            keys += [plan.titleKey, plan.resultKey(), plan.resultKey(afterActionError: true), plan.retryProgressKey]
+            keys += [plan.titleKey, plan.resultKey, plan.retryProgressKey]
+            if let context = plan.actionErrorContextKey { keys.append(context) }
             keys += plan.messageKeys
             if let heading = plan.headingKey { keys.append(heading) }
         }
