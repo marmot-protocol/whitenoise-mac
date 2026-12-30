@@ -49,7 +49,7 @@ struct MessengerShellView: View {
     }
 
     var body: some View {
-        let isCardWindow = OnboardingView.isCardWindow(workspace, coveredByAddProfile: isCoveredByAddProfile)
+        let isCardWindow = OnboardingView.isCardWindow(workspace, addProfile: addProfile)
         let batchEscape = sidebarSelectionEscape
         Group {
             if workspace.showsMessengerChrome || showsChatsUnderAddProfile {
@@ -126,6 +126,10 @@ struct MessengerShellView: View {
                     isDeletingMessageSelection: $isDeletingMessageSelection
                 )
                 .environment(\.onboardingStatusBanner, isCardWindow ? BackgroundStatusBanner() : nil)
+                .onboardingCardWindow(
+                    isPresented: isCardWindow, isStarting: workspace.phase == .bootstrapping,
+                    isCovered: isCoveredByAddProfile
+                )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     // The standalone card lays the bubble out under its own header.
@@ -228,9 +232,6 @@ struct MessengerShellView: View {
                 isShowingSettings: isShowingSettings
             )
         }
-        .modifier(
-            SignedOutLaunchWindow(
-                isStarting: workspace.phase == .bootstrapping, isSignedOut: workspace.activeAccountId == nil))
     }
 
     /// An unhandled Escape in either pane clears the sidebar selection. Focused commands in an
@@ -346,6 +347,7 @@ private struct DetailPaneView: View {
             switch shownPhase {
             case .bootstrapping:
                 StartupView()
+                    .modifier(OnboardingEntryCard(isOffline: workspace.isOffline))
             case .onboarding:
                 if addProfile.isPresented(in: workspace) {
                     // Once the origin changes, the active form or setup belongs to the sheet.
@@ -355,6 +357,7 @@ private struct DetailPaneView: View {
                 }
             case .failed(let message):
                 FailureView(message: message)
+                    .modifier(OnboardingEntryCard(isOffline: workspace.isOffline))
             case .ready:
                 if workspace.activeAccount?.signedOut != false, !workspace.signedInAccounts.isEmpty {
                     // The active profile was deleted or signed out of, and two or more others are
@@ -374,6 +377,10 @@ private struct DetailPaneView: View {
                         },
                         onAddProfile: { addProfile.begin(in: workspace) }
                     )
+                    .modifier(
+                        OnboardingEntryCard(
+                            isOffline: workspace.isOffline && !addProfile.isPresented(in: workspace),
+                            scrollsIndependently: true))
                 } else if let chat = workspace.selectedChat,
                     let scope = session.accountScope,
                     scope.account.id == workspace.activeAccountId

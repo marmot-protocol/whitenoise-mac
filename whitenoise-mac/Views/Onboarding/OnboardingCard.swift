@@ -15,17 +15,31 @@ import SwiftUI
 ///   profile signed out): the main window takes the card's size, with no title bar or traffic
 ///   lights and the system's own corners and shadow, and its ✕ closes the window. See
 ///   `OnboardingCardWindowStyle`.
-/// - **as the Add Profile sheet** over a signed-in window, with the sheet's own backdrop.
+/// - **as a native sheet** for Add Profile or Reconnect Signer, with the sheet's own backdrop.
 struct OnboardingCard<Content: View>: View {
     @Environment(\.isStandaloneOnboarding) private var isStandalone
+    @State private var sheetHeight: CGFloat = 0
     @ViewBuilder var content: Content
 
     var body: some View {
+        let card = OnboardingWindowLayout { content }
         Group {
             if isStandalone {
-                OnboardingWindowLayout { content }
+                card
             } else {
-                content.frame(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
+                // Fit the visible viewport from the top, even when the sheet or overlay has
+                // less room than the pane. Observe the full height inside that constraint so
+                // an already-presented sheet can grow or shrink with the next step.
+                FittedHeightLayout(maximumHeight: OnboardingLayout.cardHeight) {
+                    card
+                        .onGeometryChange(for: CGFloat.self) {
+                            $0.size.height
+                        } action: {
+                            sheetHeight = $0
+                        }
+                }
+                .frame(width: OnboardingLayout.cardWidth)
+                .background(SheetWindowRefitter(contentHeight: sheetHeight, reduceMotion: true))
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
@@ -171,20 +185,33 @@ extension View {
     /// bar, toolbar or traffic lights, the system's corners and shadow, movable by its background,
     /// sized to the card and not resizable. The window gets its usual chrome, size and position
     /// back when the view goes away.
-    func onboardingCardWindow() -> some View {
-        modifier(OnboardingCardWindowStyle())
+    @ViewBuilder
+    func onboardingCardWindow(isPresented: Bool = true, isStarting: Bool = false, isCovered: Bool = false) -> some View
+    {
+        if isPresented {
+            modifier(OnboardingCardWindowStyle(isStarting: isStarting, isCovered: isCovered))
+        } else {
+            self
+        }
     }
 }
 
 private struct OnboardingCardWindowStyle: ViewModifier {
+    let isStarting: Bool
+    let isCovered: Bool
     @State private var cardSize: CGSize = .zero
     @State private var titlebarInset: CGFloat = 0
 
     func body(content: Content) -> some View {
-        content
+        // Keep the chooser's size under Add Profile. After App Lock recreates the shell,
+        // start compact instead of measuring the sheet's temporary clear backing.
+        let initial = CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.minimumCardHeight)
+        let heldSize = isCovered ? (cardSize == .zero ? initial : cardSize) : nil
+        // Keep a single host (and saved messenger frame) across changes to the detail pane.
+        return ZStack(alignment: .top) { content }
             .environment(\.isStandaloneOnboarding, true)
             .onGeometryChange(for: CGSize.self) {
-                $0.size
+                heldSize ?? $0.size
             } action: {
                 cardSize = $0
             }
@@ -210,7 +237,7 @@ private struct OnboardingCardWindowStyle: ViewModifier {
             // Hiding the toolbar's items still left its background and hairline drawn over the
             // card's top edge: a white strip across the ✕.
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-            .background { OnboardingCardWindowAccessor(cardSize: cardSize) }
+            .background { OnboardingCardWindowAccessor(cardSize: cardSize, isStarting: isStarting) }
     }
 }
 
@@ -218,8 +245,13 @@ private struct OnboardingCardWindowStyle: ViewModifier {
 /// a whole scene's and this window is the messenger's too once a profile is in.
 private struct OnboardingCardWindowAccessor: NSViewRepresentable {
     let cardSize: CGSize
+    let isStarting: Bool
 
-    func makeNSView(context: Context) -> WindowView { WindowView() }
+    func makeNSView(context: Context) -> WindowView {
+        let view = WindowView()
+        view.isLaunching = isStarting
+        return view
+    }
 
     func updateNSView(_ view: WindowView, context: Context) {
         view.cardSize = cardSize
@@ -230,6 +262,8 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
     }
 
     final class WindowView: NSView {
+        var isLaunching = false
+        private var launchAlpha: CGFloat?
         var cardSize: CGSize = .zero {
             didSet { if cardSize != oldValue { scheduleFit() } }
         }
@@ -270,6 +304,13 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             center.addObserver(
                 self, selector: #selector(applyWindowStyle(_:)), name: NSWindow.didExitFullScreenNotification,
                 object: window)
+            // SwiftUI orders in the restored window before the first deferred fit. Reveal
+            // the compact splash as soon as that frame is ready, even during a slow start.
+            if isLaunching && !window.styleMask.contains(.fullScreen) {
+                launchAlpha = window.alphaValue
+                window.alphaValue = 0
+            }
+            isLaunching = false
             applyWindowStyle()
         }
 
@@ -321,9 +362,13 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
 
         /// The card runs under the hidden title bar, so the frame needs no extra height.
         private func fitWindow() {
-            guard let saved, let window, !window.styleMask.contains(.fullScreen),
-                cardSize.width > 0, cardSize.height > 0
-            else { return }
+            guard let saved, let window else { return }
+            // AppKit may finish restoring Full Screen between attachment and this deferred fit.
+            if window.styleMask.contains(.fullScreen) {
+                revealLaunchWindow(window)
+                return
+            }
+            guard cardSize.width > 0, cardSize.height > 0 else { return }
             // On every fit: SwiftUI makes the window resizable again when its content's size limits
             // change, and a tiling window manager would then fight the card over its size.
             if window.styleMask.contains(.resizable) { window.styleMask.remove(.resizable) }
@@ -336,6 +381,13 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
                 window.invalidateShadow()
             }
             if isInitial { initialCardFrame = window.frame }
+            revealLaunchWindow(window)
+        }
+
+        private func revealLaunchWindow(_ window: NSWindow) {
+            guard let launchAlpha else { return }
+            window.alphaValue = launchAlpha
+            self.launchAlpha = nil
         }
 
         func detach() {
@@ -372,6 +424,7 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             if !window.styleMask.contains(.fullScreen) {
                 window.setFrame(frame, display: true, animate: false)
             }
+            revealLaunchWindow(window)
             window.invalidateShadow()
         }
 

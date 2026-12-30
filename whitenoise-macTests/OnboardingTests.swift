@@ -249,10 +249,8 @@ import Testing
     }
 
     private static func expectNoticeUnderHeaderRow(_ card: some View) async throws {
-        let hosted = HostedViewWindow(
-            card.environment(\.locale, Locale(identifier: "en")),
-            size: CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
-        )
+        let localized = card.environment(\.locale, Locale(identifier: "en"))
+        let hosted = HostedViewWindow(localized, size: OnboardingFixtures.hostedSize(localized))
         defer { hosted.close() }
 
         var noticeCenter: CGPoint?

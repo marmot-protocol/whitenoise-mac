@@ -121,15 +121,30 @@ struct BackgroundStatusBannerContent: View {
     let onDismiss: () -> Void
 
     var body: some View {
-        let banner = HStack(alignment: .firstTextBaseline, spacing: 10) {
+        let message = Text(status)
+            .font(.subheadline)
+            .foregroundStyle(.primary)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+        let banner = HStack(alignment: isStandalone ? .top : .firstTextBaseline, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(WNColor.intentionWarningContent)
                 .accessibilityHidden(true)
-            Text(status)
-                .font(.subheadline)
-                .foregroundStyle(.primary)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
+            if isStandalone {
+                // A message can list every skipped invitee. Leave room for the form and
+                // keep Dismiss beside the first line even on the shortest card.
+                FittedHeightLayout(maximumHeight: OnboardingLayout.minimumCardHeight / 4) {
+                    ViewThatFits(in: .vertical) {
+                        message
+                        ScrollView {
+                            message.frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                    }
+                }
+            } else {
+                message
+            }
             Spacer(minLength: 8)
             Button(action: onDismiss) {
                 Image(systemName: "xmark")

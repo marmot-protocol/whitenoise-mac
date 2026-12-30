@@ -97,8 +97,8 @@ extension EnvironmentValues {
     @Entry var onboardingPresentation = OnboardingPresentation.window
 }
 
-/// The standalone window fits the pane and the Add Profile sheet keeps its size. In both,
-/// centre a short column and scroll a tall one under the header. Shared with the setup steps.
+/// Long content scrolls below the header in both the standalone window and the Add Profile
+/// sheet. Shared with the setup steps.
 struct OnboardingCardScroll<Content: View>: View {
     @ViewBuilder let content: () -> Content
     var body: some View {

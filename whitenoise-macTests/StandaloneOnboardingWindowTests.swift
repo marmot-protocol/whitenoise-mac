@@ -151,6 +151,11 @@ import Testing
             })
         #expect(window.frame.width == welcome.width)
         #expect(window.frame.maxY == welcome.maxY)
+        if window.frame.height < Self.fittedSize(in: window).height {
+            // A short notice should leave both Welcome actions in view without scrolling.
+            let visible = try #require(OnboardingFixtures.scrollGeometry(in: host))
+            #expect(visible.documentHeight <= visible.viewportHeight + 1)
+        }
         workspace.clearBackgroundStatus()
         try #require(
             await waitFor(attempts: 500) {
@@ -158,6 +163,65 @@ import Testing
                 return window.frame == welcome
                     && OnboardingFixtures.scrollGeometry(in: host)?.viewportHeight == initial.viewportHeight
             })
+    }
+
+    @Test func aLongCardNoticeScrollsWithoutTakingOverTheForm() throws {
+        let names = (1...100).map { "Person \($0)" }.joined(separator: ", ")
+        let banner = BackgroundStatusBannerContent(status: "Couldn't add \(names) to the group.", onDismiss: {})
+            .environment(\.isStandaloneOnboarding, true)
+            .frame(width: OnboardingLayout.contentWidth)
+        let size = OnboardingFixtures.hostedSize(banner)
+        #expect(size.height < OnboardingLayout.minimumCardHeight / 2)
+        let scroll = try #require(OnboardingFixtures.scrollGeometry(banner, size: size))
+        #expect(scroll.viewportHeight > 0 && scroll.documentHeight > scroll.viewportHeight)
+        #expect(abs(scroll.maximumVisibleBottom - scroll.documentHeight) <= 1)
+    }
+
+    @Test func aShortSheetKeepsItsExitAndTheEndOfItsFormReachable() throws {
+        var header: CGRect?
+        let card = OnboardingCard {
+            VStack(spacing: 0) {
+                OnboardingCardHeader(exit: .cancel {})
+                    .padding([.horizontal, .top], OnboardingLayout.cardEdgeInset)
+                    .onGeometryChange(for: CGRect.self) {
+                        $0.frame(in: .global)
+                    } action: {
+                        header = $0
+                    }
+                OnboardingCardScroll { Color.clear.frame(height: 900) }
+            }
+        }
+        let size = CGSize(width: 480, height: 520)
+        let scroll = try #require(OnboardingFixtures.scrollGeometry(card, size: size))
+        let row = try #require(header)
+        #expect(abs(row.minY) <= 1)
+        #expect(abs(row.maxY + scroll.viewportHeight - size.height) <= 1)
+        #expect(abs(scroll.maximumVisibleBottom - scroll.documentHeight) <= 1)
+    }
+
+    /// A short form can fill the space above its actions without making the last scroll
+    /// viewport the new minimum height when an expanded notice collapses.
+    @Test func aFittedCardCanShrinkAfterFillingTheTallestViewport() {
+        func card(expanded: Bool) -> some View {
+            OnboardingCard {
+                OnboardingScaffold {
+                    Color.clear.frame(height: 40)
+                } content: {
+                    Color.clear.frame(height: expanded ? 800 : 60)
+                } actions: {
+                    Color.clear.frame(height: 40)
+                }
+            }
+        }
+
+        let host = NSHostingView(rootView: card(expanded: false))
+        for (expanded, height) in [(false, 400), (true, 680), (false, 400)] {
+            host.rootView = card(expanded: expanded)
+            host.layoutSubtreeIfNeeded()
+            #expect(host.fittingSize == CGSize(width: 480, height: CGFloat(height)))
+            host.frame.size = host.fittingSize
+            host.layoutSubtreeIfNeeded()
+        }
     }
 
     @Test func goingBackShrinksFromTheBottomAfterMovingTheCard() async throws {
@@ -299,10 +363,9 @@ import Testing
         #expect(await waitFor(attempts: 20) { resizes > 0 } == false)
     }
 
-    /// The window opens at the messenger's size, becomes the card, and a tiling window manager then
-    /// moves it. A start too slow to wait for shows its splash.
+    /// Even if the roster takes time to load, the first visible frame is the compact splash.
     @Test(arguments: [true, false])
-    func aSignedOutLaunchHidesItsWindowUntilItSettles(_ startsQuickly: Bool) async throws {
+    func aSignedOutLaunchShowsOnlyTheCompactWindow(_ startsQuickly: Bool) async throws {
         let workspace = WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: []) })
         let window = Self.window(hosting: Self.shell(workspace))
         defer { window.close() }
@@ -312,7 +375,14 @@ import Testing
         if startsQuickly { await workspace.bootstrap() }
 
         try #require(await waitFor(attempts: 500) { window.alphaValue == 1 })
-        #expect(Self.isWelcomeSize(window.frame.size) == startsQuickly)
+        #expect(Self.isWelcomeSize(window.frame.size))
+        if !startsQuickly {
+            let splash = window.frame
+            #expect(splash.size == Self.fittedSize(in: window, height: 400))
+            await workspace.bootstrap()
+            #expect(
+                await waitFor(attempts: 20) { window.frame.maxY != splash.maxY || window.frame.width != 480 } == false)
+        }
     }
 
     @Test func aSignedInLaunchShowsItsWindowAtOnce() async throws {
@@ -321,7 +391,129 @@ import Testing
         let window = Self.window(hosting: Self.shell(workspace))
         defer { window.close() }
 
-        #expect(await waitFor(attempts: 20) { window.alphaValue < 1 } == false)
+        #expect(
+            await waitFor(attempts: 20) {
+                window.alphaValue < 1 || window.frame.width != Self.windowWidth
+                    || !window.styleMask.contains(.resizable)
+            } == false)
+    }
+
+    @Test(arguments: [true, false])
+    func startupFailureUsesTheCardEvenWithASavedAccount(_ hasSavedAccount: Bool) async throws {
+        let workspace = WorkspaceState(clientFactory: { throw CocoaError(.fileWriteOutOfSpace) })
+        if hasSavedAccount { workspace.activeAccountId = "saved" }
+        let window = Self.window(hosting: Self.shell(workspace))
+        defer { window.close() }
+        window.contentView?.layoutSubtreeIfNeeded()
+        await workspace.bootstrap()
+        guard case .failed = workspace.phase else {
+            Issue.record("Expected a failed launch")
+            return
+        }
+        try #require(
+            await waitFor(attempts: 500) {
+                window.contentView?.layoutSubtreeIfNeeded()
+                return window.alphaValue == 1 && Self.isWelcomeSize(window.frame.size)
+            })
+        #expect(window.standardWindowButton(.closeButton)?.isHidden == true)
+    }
+
+    @Test func signingOutWithOneSurvivorKeepsTheMessengerFrameDuringReload() async throws {
+        let workspace = WorkspaceState(accounts: Array(AccountItem.samples.prefix(2)))
+        let departingID = try #require(workspace.activeAccountId)
+        let window = Self.window(hosting: Self.shell(workspace))
+        defer { window.close() }
+        window.contentView?.layoutSubtreeIfNeeded()
+        let original = window.frame
+
+        // Hold the intermediate state while AccountExit waits for the roster.
+        workspace.isSigningOutAccount = true
+        workspace.accountRoster.markSignedOut(accountId: departingID)
+        #expect(
+            await waitFor(attempts: 20) {
+                window.contentView?.layoutSubtreeIfNeeded()
+                return window.frame != original || !window.styleMask.contains(.resizable)
+            } == false)
+    }
+
+    @Test func theChooserKeepsItsFrameUnderAddProfileUntilChatsOpen() async throws {
+        let workspace = WorkspaceState.preview()
+        let account = try #require(workspace.activeAccountId)
+        workspace.activeAccountId = nil
+        let addProfile = AddProfileSheetModel()
+        let window = Self.window(hosting: Self.shell(workspace, addProfile: addProfile))
+        defer { window.close() }
+        try #require(await waitFor(attempts: 500) { Self.isWelcomeSize(window.frame.size) })
+        let chooser = window.frame
+
+        addProfile.begin(in: workspace)
+        #expect(await waitFor(attempts: 20) { window.frame != chooser } == false)
+        workspace.activeAccountId = account
+        #expect(await waitFor(attempts: 20) { window.frame != chooser } == false)
+
+        // App Lock replaces the shell. On return, the new account's setup is still
+        // presented over a clear backing, with no chooser to measure.
+        let restored = Self.window(hosting: Self.shell(workspace, addProfile: addProfile))
+        defer { restored.close() }
+        #expect(await waitFor(attempts: 500) { restored.frame.size == Self.fittedSize(in: restored, height: 400) })
+        workspace.phase = .ready
+        #expect(await waitFor(attempts: 500) { window.frame.width == Self.windowWidth })
+        #expect(window.styleMask.contains(.resizable))
+    }
+
+    @Test func addProfileFitsTheStepAndKeepsItsHeightUntilChatsOpen() async throws {
+        let workspace = WorkspaceState.preview()
+        let addProfile = AddProfileSheetModel()
+        addProfile.begin(in: workspace)
+        let id = try #require(addProfile.presentationID)
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.onboardingState = OnboardingFixtures.snapshot(steps: [], ready: true)
+        let model = OnboardingCoordinator(accountRef: "account", runtime: runtime)
+        let parent = CGSize(width: 1000, height: 760)
+        let host = HostedViewWindow(
+            Color.clear.sheet(isPresented: .constant(true)) {
+                OnboardingView(model: model, addProfile: addProfile)
+                    .environment(\.onboardingPresentation, .sheet)
+                    .environment(workspace)
+                    .environment(SessionState())
+                    .presentationSizing(.fitted)
+                    .interactiveDismissDisabled()
+            },
+            size: parent)
+        defer {
+            model.stop()
+            if let sheet = host.window.attachedSheet { host.window.endSheet(sheet) }
+            host.close()
+        }
+        try #require(await host.settle { host.window.attachedSheet != nil })
+        let sheet = try #require(host.window.attachedSheet)
+        let content = try #require(sheet.contentView)
+        try #require(await host.settle { Self.isWelcomeSize(content.frame.size) })
+        let welcome = content.frame.size
+        workspace.showLogin()
+        try #require(
+            await host.settle {
+                content.frame.height > welcome.height && abs(content.frame.height - content.fittingSize.height) <= 1
+            })
+        let form = content.frame.size
+        #expect(form.width == 480 && form.height <= 680)
+        #expect(host.window.frame.size == parent)
+        workspace.cancelLogin()
+        try #require(await host.settle { content.frame.size == welcome })
+        workspace.showLogin()
+        try #require(await host.settle { content.frame.size == form })
+
+        workspace.activeAccountId = AccountItem.samples[1].id
+        workspace.authenticationMode = .landing
+        try #require(addProfile.didFinishSignIn(in: workspace, presentationID: id))
+        #expect(await waitFor(attempts: 20) { content.frame.size != form } == false)
+
+        // The shell waits for its roster reload after restoring an already-ready checkpoint.
+        model.start()
+        try #require(await host.settle { model.hasReadCheckpoint && model.canEnterChats })
+        #expect(await waitFor(attempts: 20) { content.frame.size != form } == false)
+        #expect(host.window.attachedSheet === sheet)
+        #expect(host.window.frame.size == parent)
     }
 
     private static let cardSize = NSSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
@@ -368,9 +560,11 @@ import Testing
         return window
     }
 
-    private static func shell(_ workspace: WorkspaceState) -> some View {
+    private static func shell(_ workspace: WorkspaceState, addProfile: AddProfileSheetModel = AddProfileSheetModel())
+        -> some View
+    {
         MessengerShellView(
-            settings: SettingsWindowCoordinator(workspace: workspace), addProfile: AddProfileSheetModel()
+            settings: SettingsWindowCoordinator(workspace: workspace), addProfile: addProfile
         )
         .environment(workspace)
         .environment(SessionState())

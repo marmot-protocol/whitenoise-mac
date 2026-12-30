@@ -124,7 +124,7 @@ enum OnboardingLayout {
 
     // MARK: - The onboarding card (M-108)
 
-    /// The standalone window fits each pane up to the height of the Add Profile sheet.
+    /// The window and native onboarding sheets fit each pane within the same bounds (M-230).
     static let cardWidth: CGFloat = 480
     static let minimumCardHeight: CGFloat = 400
     static let cardHeight: CGFloat = 680

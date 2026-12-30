@@ -14,37 +14,45 @@ import SwiftUI
 /// were on screen at once and the pane's height changed under the pointer. They are two panes
 /// now, and this is the only thing that knows there are two.
 ///
-/// The crossfade rather than a slide: nothing has navigated: the two `Spacer`s stay put and the
-/// column between them is replaced, which is what actually happened. The sign-up
-/// pane swaps the hero out too — the avatar being created stands where the mark stands — which is
-/// the only thing any pane is allowed to change about the scaffold. See `OnboardingScaffold`.
+/// Swap the pane in one layout pass. A whole-pane crossfade would keep the outgoing form
+/// in the measured card until the transition finished.
 struct OnboardingView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.onboardingPresentation) private var presentation
     let model: OnboardingCoordinator?
     var addProfile: AddProfileSheetModel?
+    @State private var lastPaneHeight: CGFloat?
 
     var body: some View {
         // One card, wherever it stands (M-108): the Add Profile sheet over the signed-in app; in the
         // window's own content, the window itself when no other profile is signed in, and centred
         // in the window otherwise.
-        switch presentation {
-        case .sheet:
+        if presentation == .sheet || workspace.signedInAccounts.count <= 1 {
             OnboardingNoticeCard(isOffline: workspace.isOffline) { panes }
-        case .window:
-            if workspace.signedInAccounts.count <= 1 {
-                OnboardingNoticeCard(isOffline: workspace.isOffline) { panes }
-                    .onboardingCardWindow()
-            } else {
-                OnboardingCardOverlay { panes }
-                    .modifier(OnboardingWindowChrome())
-            }
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height
+                } action: {
+                    lastPaneHeight = $0
+                }
+        } else {
+            OnboardingCardOverlay { panes }
+                .modifier(OnboardingWindowChrome())
         }
     }
 
     private var panes: some View {
         let expectsSetup = addProfile?.showsNewProfileSetup(in: workspace) == true
+        // Sign-in returns to landing while the new account's checkpoint or Chats loads.
+        // Its temporary Welcome or spinner must not shrink the window or sheet in between.
+        let enteringAccount =
+            workspace.authenticationMode == .landing
+            && (workspace.isAuthenticating || (presentation == .window && workspace.activeAccount?.signedOut == false))
+        // An already-ready checkpoint can still be waiting for the shell's roster reload.
+        let awaitingChats = model?.canEnterChats == true && model?.hasEnteredChats == false
+        let isLoading =
+            (expectsSetup || enteringAccount) && (model?.hasReadCheckpoint != true || awaitingChats)
+            && model?.error == nil && model?.recoveryRequired != true && !Self.showsAccountSetup(model)
         return Group {
             if let model,
                 Self.showsAccountSetup(model)
@@ -67,22 +75,29 @@ struct OnboardingView: View {
                 }
             }
         }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: workspace.authenticationMode)
+        .frame(idealHeight: isLoading ? lastPaneHeight : nil)
+        .transaction(value: workspace.authenticationMode) { transaction in
+            transaction.animation = nil
+            if reduceMotion { transaction.disablesAnimations = true }
+        }
     }
 
     /// Whether the main window is the onboarding card right now (M-108): onboarding fills it, no
-    /// other profile is signed in, and Add Profile is not covering the app. The window then drops
-    /// its messenger size floor and background so it can take the card's size and shape.
-    static func isCardWindow(_ workspace: WorkspaceState, coveredByAddProfile: Bool) -> Bool {
-        guard !coveredByAddProfile, workspace.signedInAccounts.count <= 1 else { return false }
+    /// matter whether it shows the launch screen, an error, profile choice or setup (M-230).
+    /// A saved account ID is available before bootstrap reads the roster.
+    static func isCardWindow(_ workspace: WorkspaceState, addProfile: AddProfileSheetModel) -> Bool {
         switch workspace.phase {
-        case .onboarding:
+        case .bootstrapping:
+            return workspace.activeAccountId == nil
+        case .failed:
             return true
+        case .onboarding:
+            if addProfile.isPresented(in: workspace) { return addProfile.openedFromChooser }
+            return workspace.signedInAccounts.count <= 1
         case .ready:
-            // The pane's defensive branch: nothing signed in shows onboarding too.
-            return workspace.activeAccount?.signedOut != false && workspace.signedInAccounts.isEmpty
-        case .bootstrapping, .failed:
-            return false
+            // During sign-out the active profile disappears before the roster finishes
+            // reloading. One survivor goes straight to Chats, without a stop at the chooser.
+            return workspace.activeAccount?.signedOut != false && workspace.signedInAccounts.count != 1
         }
     }
 
