@@ -363,7 +363,7 @@ private struct WebImageSearchEmptyState: View {
             }
         case .failed(let message):
             ContentUnavailableView {
-                Label(L10n.string("Search Failed"), systemImage: "exclamationmark.magnifyingglass")
+                Label(L10n.string("Image Search Failed"), systemImage: "exclamationmark.magnifyingglass")
             } description: {
                 Text(message)
             } actions: {
