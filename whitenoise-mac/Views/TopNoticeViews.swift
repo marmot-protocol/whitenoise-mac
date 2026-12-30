@@ -100,29 +100,11 @@ private struct OfflineNoticeBubbleBackground: View {
 struct BackgroundStatusBanner: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let scope: AccountScope?
-    let addProfile: AddProfileSheetModel
-
-    /// Only Welcome moves the hint inline. Unfinished setup can also use `.landing`
-    /// while it stands in for Welcome, so it keeps the same banner as the sign-in panes.
-    private var showsBanner: Bool {
-        guard workspace.backgroundNotice == .chatLink else { return true }
-        guard workspace.phase == .onboarding, workspace.pendingDeepLinkProfileReference != nil else { return false }
-        guard workspace.authenticationMode == .landing else { return true }
-        if addProfile.isPresented(in: workspace) {
-            guard addProfile.showsNewProfileSetup(in: workspace) else { return false }
-            // The sheet also replaces Welcome while the new profile's checkpoint loads.
-            guard let scope, scope.account.id == workspace.activeAccountId, scope.onboarding.hasReadCheckpoint else {
-                return true
-            }
-            if scope.onboarding.recoveryRequired { return true }
-        }
-        return OnboardingView.showsAccountSetup(scope?.onboarding)
-    }
 
     var body: some View {
-        if showsBanner, let status = workspace.backgroundStatus {
-            BackgroundStatusBannerContent(status: status, isChatLink: workspace.backgroundNotice == .chatLink) {
+        // The active onboarding card owns the chat-link hint, including in an Add Profile sheet.
+        if case .message(let status) = workspace.backgroundNotice {
+            BackgroundStatusBannerContent(status: status) {
                 workspace.clearBackgroundStatus()
             }
             // Hung off the top of the shell's *content*, below the offline bubble's inset, so
@@ -135,19 +117,15 @@ struct BackgroundStatusBanner: View {
 }
 
 struct BackgroundStatusBannerContent: View {
-    @Environment(\.locale) private var locale
     let status: String
-    var isChatLink = false
     let onDismiss: () -> Void
 
     var body: some View {
-        let message =
-            isChatLink ? L10n.string("Sign in or sign up to start a chat from this link.", locale: locale) : status
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: isChatLink ? "link" : "exclamationmark.triangle.fill")
-                .foregroundStyle(isChatLink ? WNColor.backgroundContentPrimary : WNColor.intentionWarningContent)
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(WNColor.intentionWarningContent)
                 .accessibilityHidden(true)
-            Text(message)
+            Text(status)
                 .font(.subheadline)
                 .foregroundStyle(.primary)
                 .multilineTextAlignment(.leading)

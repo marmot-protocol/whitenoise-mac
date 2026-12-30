@@ -42,7 +42,7 @@ import SwiftUI
 /// there rather than being invented here.
 struct OnboardingWelcomeView: View {
     @Environment(WorkspaceState.self) private var workspace
-    @Environment(\.locale) private var locale
+    var chatLink: OnboardingChatLinkNotice?
 
     /// Present only when this pane is not the end of the line — see
     /// `WorkspaceState.canLeaveAccountOnboarding`. Reached from Settings → Add Account there is an
@@ -66,7 +66,6 @@ struct OnboardingWelcomeView: View {
     private static let groupSpacing: CGFloat = 24
 
     var body: some View {
-        let hasChatLink = workspace.backgroundNotice == .chatLink && workspace.pendingDeepLinkProfileReference != nil
         let error = workspace.isAuthenticating ? nil : workspace.lastError
         OnboardingScaffold(
             exit: exit,
@@ -80,18 +79,9 @@ struct OnboardingWelcomeView: View {
                 subtitle: L10n.string("End-to-end encrypted group messaging.")
             )
         } content: {
-            if hasChatLink || error != nil {
+            if chatLink != nil || error != nil {
                 VStack(spacing: OnboardingLayout.actionSpacing) {
-                    if hasChatLink {
-                        WNCallout(
-                            message: L10n.string("Sign in or sign up to start a chat from this link.", locale: locale),
-                            systemImage: "link",
-                            dismiss: WNCalloutAction(title: L10n.string("Dismiss", locale: locale)) {
-                                workspace.clearBackgroundStatus()
-                            }
-                        )
-                        .clipShape(.rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous))
-                    }
+                    if let chatLink { chatLink }
                     if let error {
                         WNCallout(message: error, intent: .error)
                             .clipShape(.rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous))

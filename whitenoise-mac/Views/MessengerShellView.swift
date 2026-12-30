@@ -50,7 +50,6 @@ struct MessengerShellView: View {
 
     var body: some View {
         let batchEscape = sidebarSelectionEscape
-        let statusBanner = BackgroundStatusBanner(scope: session.accountScope, addProfile: addProfile)
         Group {
             if workspace.showsMessengerChrome || showsChatsUnderAddProfile {
                 NavigationSplitView(columnVisibility: sidebarVisibility) {
@@ -166,7 +165,7 @@ struct MessengerShellView: View {
         // A dismissible, transient failure keeps floating over the content instead of
         // shifting the transcript down and back up for a few seconds.
         .overlay(alignment: .top) {
-            statusBanner
+            BackgroundStatusBanner()
         }
         .onPreferenceChange(VisibleSidebarSelectionKey.self) { showsSidebarSelection = $0 }
         .environment(\.sidebarSelectionEscape, batchEscape)

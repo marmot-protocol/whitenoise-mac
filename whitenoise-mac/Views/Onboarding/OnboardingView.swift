@@ -20,6 +20,7 @@ import SwiftUI
 /// the only thing any pane is allowed to change about the scaffold. See `OnboardingScaffold`.
 struct OnboardingView: View {
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.onboardingPresentation) private var presentation
     let model: OnboardingCoordinator?
@@ -50,24 +51,60 @@ struct OnboardingView: View {
                 Self.showsAccountSetup(model)
                     || (expectsSetup && (model.recoveryRequired || (!model.hasReadCheckpoint && model.error != nil)))
             {
+                let needsSetup =
+                    model.snapshot?.ready == false && model.snapshot?.cancellationPending == false
+                    && !model.recoveryRequired
                 AccountSetupView(model: model)
+                    .environment(\.onboardingHeaderChatLink, chatLink(needsSetup ? .setup : .received))
             } else if expectsSetup && model?.hasReadCheckpoint != true {
                 // The new account owns the sheet while its existing checkpoint loads.
                 OnboardingLoadingPane()
+                    .environment(\.onboardingHeaderChatLink, chatLink(.received))
             } else {
                 switch workspace.authenticationMode {
                 case .landing:
-                    OnboardingWelcomeView()
+                    OnboardingWelcomeView(chatLink: chatLink(isEnteringAccount ? .received : .welcome))
                 case .login:
                     OnboardingSignInView(addProfile: addProfile)
+                        .environment(\.onboardingHeaderChatLink, chatLink(.welcome))
                 case .remoteSigner:
                     OnboardingRemoteSignerView(addProfile: addProfile)
+                        .environment(\.onboardingHeaderChatLink, chatLink(.welcome))
                 case .signUp:
+                    let hasIdentity = workspace.signUpCreatedAccountRef != nil
                     OnboardingSignUpView()
+                        .environment(\.onboardingHeaderChatLink, chatLink(hasIdentity ? .setup : .welcome))
                 }
             }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: workspace.authenticationMode)
+    }
+
+    /// Welcome can appear while the new checkpoint loads or the shell opens chats.
+    /// Add Profile gets a coordinator only for the new account, never for the one behind it.
+    private var isEnteringAccount: Bool {
+        if workspace.isAuthenticating { return true }
+        guard let account = workspace.activeAccount, !account.signedOut else { return false }
+        guard let model, model.accountRef == account.accountRef else { return addProfile == nil }
+        return !model.hasReadCheckpoint || (model.canEnterChats && !model.hasEnteredChats)
+    }
+
+    private enum ChatLinkHint: String {
+        case welcome = "Sign in or sign up to start a chat from this link."
+        case setup = "Finish setup to open this link."
+        case received = "Chat link received."
+    }
+
+    private func chatLink(_ hint: ChatLinkHint) -> OnboardingChatLinkNotice? {
+        guard workspace.phase == .onboarding, workspace.backgroundNotice == .chatLink,
+            workspace.pendingDeepLinkProfileReference != nil
+        else { return nil }
+        return OnboardingChatLinkNotice(
+            message: L10n.string(hint.rawValue, locale: locale),
+            dismiss: WNCalloutAction(title: L10n.string("Dismiss", locale: locale)) {
+                workspace.clearBackgroundStatus()
+            }
+        )
     }
 
     /// Whether the main window is the onboarding card right now (M-108): onboarding fills it, no
@@ -117,15 +154,16 @@ private struct OnboardingNoticeCard<Content: View>: View {
 }
 
 /// The card while a new account's checkpoint loads. It keeps the header row, with no way out yet,
-/// because that row is what carries the offline notice.
+/// because that row carries the offline and chat-link notices.
 struct OnboardingLoadingPane: View {
     var body: some View {
-        ProgressView()
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .top) {
-                OnboardingCardHeader(exit: nil)
-                    .padding(OnboardingLayout.cardEdgeInset)
-            }
+        VStack(spacing: 0) {
+            OnboardingCardHeader(exit: nil)
+                .padding(.horizontal, OnboardingLayout.cardEdgeInset)
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(.top, OnboardingLayout.cardEdgeInset)
     }
 }
 
@@ -146,8 +184,15 @@ private struct OnboardingWindowChrome: ViewModifier {
         .environment(SessionState())
 }
 
-#Preview("Loading, offline") {
+#Preview("Loading, offline with a chat link") {
     OnboardingNoticeCard(isOffline: true) { OnboardingLoadingPane() }
+        .environment(
+            \.onboardingHeaderChatLink,
+            OnboardingChatLinkNotice(
+                message: L10n.string("Chat link received."),
+                dismiss: WNCalloutAction(title: L10n.string("Dismiss")) {}
+            )
+        )
 }
 
 #Preview("Offline card") {
