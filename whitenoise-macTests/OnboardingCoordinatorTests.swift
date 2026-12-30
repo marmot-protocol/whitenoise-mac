@@ -282,6 +282,31 @@ import Testing
         #expect(model.visibleChecklistFailure == nil)
     }
 
+    @Test func failedSignInCancellationStaysOnTheChecklistWhenReviewingAStep() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let profile = F.step(.profile, .needsInput, actions: [.editProfile, .continueWithout])
+        let model = await F.coordinator(F.snapshot(steps: [profile]), runtime: runtime)
+        runtime.beforeOnboardingCancel = { throw FakeMarmotRuntimeError.unused }
+
+        #expect(await model.cancel() == false)
+        let cancellation = try #require(model.visibleChecklistFailure)
+        #expect(cancellation.isCancellation)
+
+        model.review(.profile)
+        try #require(model.reviewingStep == .profile)
+        #expect(model.error == nil)
+        model.endReview()
+        #expect(model.visibleChecklistFailure == cancellation)
+
+        // A refused skip has the same error text but now belongs to the profile step.
+        model.review(.profile)
+        runtime.onboardingState = nil
+        await model.skip(.profile)
+        #expect(model.error == cancellation.message)
+        model.endReview()
+        #expect(model.visibleChecklistFailure?.isCancellation == false)
+    }
+
     @Test func cancellingEndsTheAttempt() async {
         let runtime = FakeMarmotRuntime(accounts: [])
         let model = await F.coordinator(

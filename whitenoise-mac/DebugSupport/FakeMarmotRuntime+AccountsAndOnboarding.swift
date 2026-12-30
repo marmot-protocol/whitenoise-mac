@@ -531,6 +531,7 @@
         }
         func cancelOnboarding(accountRef: String) async throws {
             cancelOnboardingCallCount += 1
+            try await beforeOnboardingCancel?()
             onboardingState = nil
         }
         func recoverOnboarding(accountRef: String, acknowledgeLatestOnlyEvidence: Bool) async throws -> String {

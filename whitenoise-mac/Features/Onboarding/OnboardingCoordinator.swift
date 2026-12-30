@@ -21,10 +21,17 @@ final class OnboardingCoordinator {
     /// nothing runs.
     private var snapshotBeforeCommand: OnboardingSnapshotFfi?
     private(set) var isObserving = false
-    private(set) var error: String? {
+    private var lastError: String? {
         // A fresh failure can arrive while Try Again is still reading the checkpoint,
         // including a failed cancellation with the same message as the previous error.
-        didSet { failureSource = error == nil ? nil : .setup }
+        didSet { failureSource = lastError == nil ? nil : .setup }
+    }
+
+    /// Cancel Sign-In belongs to the checklist. Reviewing a step hides that failure until
+    /// Back, leaving the underlying error in place for command results and automatic retries.
+    var error: String? {
+        if reviewingStep != nil, failureSource == .cancellation { return nil }
+        return lastError
     }
 
     /// The checklist can hide a previous failure while rereading the checkpoint. The original
@@ -156,7 +163,7 @@ final class OnboardingCoordinator {
         hasReadCheckpoint = false
         snapshot = nil
         recoveryRequired = false
-        error = nil
+        lastError = nil
         hasShownIncompleteSetup = false
         hasConfirmedOpenChats = false
         hasEnteredChats = false
@@ -349,7 +356,7 @@ final class OnboardingCoordinator {
             else { throw CancellationError() }
             return try await runtime.proposeOnboardingProfile(accountRef: accountRef, profile: profile)
         }
-        return error == nil && snapshot?.steps.first { $0.step == .profile }?.status == .passed
+        return lastError == nil && snapshot?.steps.first { $0.step == .profile }?.status == .passed
     }
 
     /// Use Default Relays: proposes the recommended relays for `step` and approves the proposal in
@@ -408,7 +415,7 @@ final class OnboardingCoordinator {
             isBusy = false
         } catch {
             isBusy = false
-            self.error = UserFacingError.message(for: error)
+            lastError = UserFacingError.message(for: error)
         }
     }
 
@@ -431,7 +438,7 @@ final class OnboardingCoordinator {
             isBusy = false
             isCancellingSignIn = false
             if !(error is CancellationError) {
-                self.error = UserFacingError.message(for: error)
+                lastError = UserFacingError.message(for: error)
                 failureSource = .cancellation
             }
             return false
@@ -491,7 +498,7 @@ final class OnboardingCoordinator {
             guard !Task.isCancelled else { return }
             isReadingAfterCancellation = false
             isObserving = false
-            self.error = UserFacingError.message(for: error)
+            lastError = UserFacingError.message(for: error)
         }
     }
 
@@ -512,7 +519,7 @@ final class OnboardingCoordinator {
             isBusy = false
             return
         } catch {
-            self.error = UserFacingError.message(for: error)
+            lastError = UserFacingError.message(for: error)
         }
         isBusy = false
         runAutomaticallyIfNeeded()
@@ -562,7 +569,7 @@ final class OnboardingCoordinator {
         snapshot = replacement
         if !replacement.ready { hasShownIncompleteSetup = true }
         recoveryRequired = replacement.recoveryEpoch != nil
-        error = nil
+        lastError = nil
         closeFinishedReview()
     }
 
@@ -590,15 +597,15 @@ final class OnboardingCoordinator {
         let operation: @MainActor (OnboardingCoordinator) async -> Void
         // Not after an error: a run that throws rather than returning a failed step would
         // otherwise be retried at once, forever. Try Again (`start()`) clears it.
-        if error == nil, currentStep?.status == .pending {
+        if lastError == nil, currentStep?.status == .pending {
             operation = { await $0.run() }
-        } else if error == nil,
+        } else if lastError == nil,
             Self.acknowledgesSingleDeviceAutomatically(snapshot, deviceGroupsEnabled: offersLinkingAfterSetup),
             lastAutomaticRevision != snapshot.revision
         {
             lastAutomaticRevision = snapshot.revision
             operation = { await $0.acknowledgeSingleDevice() }
-        } else if error == nil, let followsAction = Self.automaticFollowsAction(snapshot),
+        } else if lastError == nil, let followsAction = Self.automaticFollowsAction(snapshot),
             lastAutomaticRevision != snapshot.revision
         {
             lastAutomaticRevision = snapshot.revision
