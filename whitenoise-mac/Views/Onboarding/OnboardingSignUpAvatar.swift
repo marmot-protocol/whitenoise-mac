@@ -21,7 +21,11 @@ import SwiftUI
 struct OnboardingSignUpAvatar: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
-    @State private var photoError: String?
+    @Binding private var photoError: String?
+
+    init(photoError: Binding<String?> = .constant(nil)) {
+        _photoError = photoError
+    }
 
     private var isBusy: Bool {
         workspace.isAuthenticating || workspace.isUploadingProfileImage

@@ -45,6 +45,7 @@ struct OnboardingSignUpView: View {
     @FocusState private var isAboutFocused: Bool
     /// Back on a draft that holds something asks before throwing it away: the alert on screen.
     @State private var pendingExit: OnboardingSignUpExitAlert?
+    @State private var photoError: String?
 
     private var isCreating: Bool {
         workspace.authenticationActivity == .signUp
@@ -78,7 +79,7 @@ struct OnboardingSignUpView: View {
             title: L10n.string(workspace.signUpCreatedAccountRef != nil ? "Finish Setup" : "Create Your Profile"),
             maximumHeroToContentSpacing: OnboardingLayout.signUpHeroToContentSpacing
         ) {
-            OnboardingSignUpAvatar()
+            OnboardingSignUpAvatar(photoError: $photoError)
         } content: {
             VStack(alignment: .leading, spacing: OnboardingLayout.titleToFieldsSpacing) {
                 VStack(alignment: .leading, spacing: OnboardingLayout.fieldSpacing) {
@@ -125,6 +126,7 @@ struct OnboardingSignUpView: View {
                 isLoading: isCreating
             ) {
                 guard canCreate else { return }
+                photoError = nil
                 Task { await workspace.completeSignUp() }
             }
             // Enabled while creating, so it keeps its ink with the spinner on it; it takes no
