@@ -9,31 +9,36 @@ import SwiftUI
 
 /// The quiet sentence about where a search goes, said before the results rather than under them.
 struct ProfileImageSearchPrivacyNote: View {
+    private let intent = WNCalloutIntent.primary
+
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "hand.raised")
-                .font(.body)
-                .foregroundStyle(WNColor.fillContentTertiary)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(intent.accent)
+                .frame(width: 22, height: 22)
                 .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.string("Search privacy"))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(L10n.string("Search Privacy"))
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(WNColor.fillContentSecondary)
+                    .foregroundStyle(intent.accent)
 
                 Text(
                     L10n.string("Search terms are sent to Openverse. Selected images are copied to Blossom before use.")
                 )
-                .font(.caption)
-                .foregroundStyle(WNColor.fillContentTertiary)
+                .font(.subheadline)
+                .foregroundStyle(intent.detail)
                 .fixedSize(horizontal: false, vertical: true)
             }
-
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(10)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
         // Fill only, like every other note in the app: no outline (M-137).
-        .background(WNColor.fillSecondary, in: .rect(cornerRadius: 8))
+        .background(
+            intent.background, in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
+        )
         .accessibilityElement(children: .combine)
     }
 }

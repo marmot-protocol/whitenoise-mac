@@ -72,7 +72,7 @@ struct WebImageSearchSheet<Header: View, Sources: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 18)
-            .padding(.top, 16)
+            .padding(.top, 8)
             .padding(.bottom, 12)
 
             WebImageSearchResults(
@@ -132,7 +132,7 @@ enum WebImageSearchFocus: Hashable {
 /// The sheet's title block: what the picture is for, beside the picture it would replace.
 struct WebImageSearchHeader<Avatar: View>: View {
     let title: String
-    var subtitle: String = L10n.string("Search for a picture, then pick one.")
+    var subtitle: String?
     @ViewBuilder var avatar: () -> Avatar
 
     var body: some View {
@@ -143,10 +143,12 @@ struct WebImageSearchHeader<Avatar: View>: View {
                 Text(title)
                     .font(.title3.weight(.semibold))
                     .lineLimit(1)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(WNColor.backgroundContentSecondary)
-                    .lineLimit(1)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             Spacer()
@@ -376,9 +378,9 @@ private struct WebImageSearchEmptyState: View {
             )
         case .idle, .loaded:
             ContentUnavailableView(
-                L10n.string("Search images"),
+                L10n.string("Search Images"),
                 systemImage: "photo.on.rectangle.angled",
-                description: Text(L10n.string("Enter a search to find an image."))
+                description: Text(L10n.string("Enter a search term and press Return."))
             )
         }
     }
