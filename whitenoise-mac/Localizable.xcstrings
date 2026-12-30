@@ -143638,6 +143638,72 @@
         }
       }
     },
+    "The earlier profile check timed out.": {
+      "comment": "Previous profile lookup result, shown separately from a later action failure.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei der vorherigen Profilprüfung wurde das Zeitlimit überschritten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se agotó el tiempo de espera de la comprobación anterior del perfil."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profiilin aiempi tarkistus aikakatkaistiin."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le délai de la vérification précédente du profil a expiré."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "È scaduto il tempo per la verifica precedente del profilo."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O tempo de espera da verificação anterior do perfil se esgotou."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Время ожидания предыдущей проверки профиля истекло."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önceki profil kontrolü zaman aşımına uğradı."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次检查个人资料时超时了。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次檢查個人檔案時已逾時。"
+          }
+        }
+      }
+    },
     "The emoji didn’t match, so the devices weren’t linked.": {
       "comment": "Device linking: Settings → Devices and the link sheets.",
       "extractionState": "manual",

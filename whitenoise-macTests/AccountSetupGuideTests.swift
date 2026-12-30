@@ -462,9 +462,13 @@ import Testing
         let signer = F.step(
             .profile, .waitingForSigner, findings: [.preview(issue: .signerUnavailable, endpoint: nil)],
             actions: [.reconnectSigner])
+        let timeout = F.step(
+            .profile, .retryableFailure, findings: [.preview(issue: .timedOut, endpoint: nil)],
+            actions: [.retry, .continueWithout])
         let profileActions: [(OnboardingStepStateFfi, OnboardingRepairProposalFfi?)] = [
             (F.step(.profile, .needsInput, actions: [.editProfile]), nil),
             (F.step(.profile, .retryableFailure, actions: [.retry, .continueWithout]), nil),
+            (timeout, nil),
             (F.step(.profile, .retryableFailure, actions: [.retry]), nil),
             (F.step(.profile, .needsInput, actions: [.continueWithout]), nil),
             (F.step(.profile, .needsInput, actions: [.approveRepair, .cancelRepair]), proposal),
@@ -475,7 +479,8 @@ import Testing
             var snapshot = F.snapshot(steps: [step])
             snapshot.proposal = draft
             let plan = AccountSetupProfilePlan(snapshot: snapshot)
-            keys += [plan.titleKey, plan.resultKey, plan.retryProgressKey] + plan.messageKeys
+            keys += [plan.titleKey, plan.resultKey(), plan.resultKey(afterActionError: true), plan.retryProgressKey]
+            keys += plan.messageKeys
             if let heading = plan.headingKey { keys.append(heading) }
         }
         let relayActions: [[OnboardingActionFfi]] = [

@@ -14,6 +14,7 @@ import UniformTypeIdentifiers
 /// Save is pressed.
 struct AccountSetupProfileStep: View {
     @Environment(\.locale) private var locale
+    @Environment(\.accountSetupStepProgress) private var progress
     let model: OnboardingCoordinator
     @State private var displayName = ""
     @State private var about = ""
@@ -166,12 +167,17 @@ struct AccountSetupProfileStep: View {
         Group {
             if let challenge = model.signerAuthChallenge {
                 OnboardingCardScroll {
-                    RemoteSignerAuthChallengeCard(
-                        challenge: challenge,
-                        hasAcknowledged: model.hasAcknowledgedSignerAuth,
-                        onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
-                        onCancel: { model.cancelSignerAuthChallenge() }
-                    )
+                    VStack(spacing: AccountSetupStepLayoutMetrics.progressToHeroSpacing) {
+                        if let progress {
+                            AccountSetupStepProgress(guide: progress.guide, step: progress.step)
+                        }
+                        RemoteSignerAuthChallengeCard(
+                            challenge: challenge,
+                            hasAcknowledged: model.hasAcknowledgedSignerAuth,
+                            onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
+                            onCancel: { model.cancelSignerAuthChallenge() }
+                        )
+                    }
                     .frame(width: OnboardingLayout.contentWidth)
                     .padding(.top, OnboardingLayout.cardHeaderToHeroSpacing)
                     .padding(.bottom, OnboardingLayout.cardBottomInset)
@@ -262,12 +268,19 @@ struct AccountSetupProfileStep: View {
 
         func introKeys(hasEdits: Bool, locale: Locale) -> [String] {
             if showsProgress { return [plan.retryProgressKey] }
-            if !plan.canEdit && (plan.offersNoAction || actionError != nil) {
-                return actionError == L10n.string(plan.resultKey, locale: locale) ? [] : [plan.resultKey]
+            if !plan.canEdit, let actionError {
+                let context = plan.resultKey(afterActionError: true)
+                if actionError == L10n.string(plan.resultKey(), locale: locale)
+                    || actionError == L10n.string(context, locale: locale)
+                {
+                    return []
+                }
+                return [context]
             }
-            if active == AccountSetupProfileStep.skippingKey {
-                if !plan.canEdit { return [plan.resultKey] }
-                if hasEdits { return ["Your name, photo, and About won’t be saved."] }
+            let isSkipping = active == AccountSetupProfileStep.skippingKey
+            if !plan.canEdit && (plan.offersNoAction || isSkipping) { return [plan.resultKey()] }
+            if isSkipping && hasEdits {
+                return ["Your name, photo, and About won’t be saved."]
             }
             guard plan.profile != nil, plan.canEdit else { return [] }
             return isWorking ? ["These changes haven’t been shared yet."] : plan.messageKeys
