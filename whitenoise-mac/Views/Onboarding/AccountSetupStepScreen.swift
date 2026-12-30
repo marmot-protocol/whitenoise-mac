@@ -241,15 +241,15 @@ struct AccountSetupActionColumn<Actions: View>: View {
     }
 }
 
-/// The status box at the top of a step screen — iOS's `AccountSetupRecoveryCallout`: a symbol, a
-/// title saying where the step stands, and the lines explaining it.
+/// A setup notice with a symbol and an optional heading. A submission error that already
+/// names the problem can stand on its own above the actions.
 ///
 /// Drawn as `WNCallout` draws a notice — a fill with no outline, neutral unless the step failed —
 /// so it reads as a note about the screen, apart from the outlined lists the user acts on.
 struct AccountSetupCallout<Lines: View>: View {
     @Environment(\.locale) private var locale
     @Environment(\.wnNoteFill) private var noteFill
-    let titleKey: String
+    let titleKey: String?
     let symbol: String
     var isError = false
     var isLoading = false
@@ -272,10 +272,12 @@ struct AccountSetupCallout<Lines: View>: View {
             .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(L10n.string(titleKey, locale: locale))
-                    .font(.headline)
-                    .foregroundStyle(isError ? WNColor.intentionErrorContent : Color(nsColor: .labelColor))
-                    .accessibilityAddTraits(.isHeader)
+                if let titleKey {
+                    Text(L10n.string(titleKey, locale: locale))
+                        .font(.headline)
+                        .foregroundStyle(isError ? WNColor.intentionErrorContent : Color(nsColor: .labelColor))
+                        .accessibilityAddTraits(.isHeader)
+                }
                 VStack(alignment: .leading, spacing: 6) {
                     lines
                 }
@@ -318,6 +320,9 @@ struct AccountSetupFindingLines: View {
             if hasActionError, [.signerRejected, .signerUnavailable].contains(finding.issue) { return nil }
             if step == .profile, finding.issue == .missing {
                 return ("We couldn’t get your profile details.", finding.endpoint)
+            }
+            if step == .follows, finding.issue == .timedOut {
+                return ("The service we checked took too long to respond.", finding.endpoint)
             }
             if step == .singleDevice, finding.issue == .discoveryIncomplete {
                 return ("Other sign-ins could not be checked.", finding.endpoint)
@@ -369,7 +374,7 @@ struct AccountSetupErrorLine: View {
             if let feedback, feedback.step == .profile, message == feedback.error,
                 AccountSetupProfilePlan(snapshot: feedback.snapshot).canEdit
             {
-                AccountSetupCallout(titleKey: "Setup Didn’t Finish", symbol: "person", isError: true) {
+                AccountSetupCallout(titleKey: nil, symbol: "exclamationmark.circle", isError: true) {
                     Text(message)
                 }
             } else {
@@ -595,15 +600,6 @@ struct AccountSetupCheckStep: View {
 
     private func guidance() -> some View {
         Group {
-            if model.isBusy && active == nil {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text(
-                        L10n.string(
-                            check.step == .keyPackage ? "Preparing secure messaging…" : check.progressKey,
-                            locale: locale))
-                }
-            }
             if check.step == .singleDevice {
                 let notice = model.settledSnapshot?.singleDeviceNotice
                 Text(L10n.string(AccountSetupGuide.descriptionKey(.singleDevice), locale: locale))
@@ -615,6 +611,15 @@ struct AccountSetupCheckStep: View {
                 }
             } else if check.step == .keyPackage {
                 Text(L10n.string(AccountSetupGuide.descriptionKey(check.step), locale: locale))
+            }
+            if model.isBusy && active == nil {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text(
+                        L10n.string(
+                            check.step == .keyPackage ? "Preparing secure messaging…" : check.progressKey,
+                            locale: locale))
+                }
             }
         }
         .font(.body)
@@ -632,23 +637,26 @@ struct AccountSetupCheckStep: View {
     }
 
     @ViewBuilder private func result(_ state: OnboardingStepStateFfi) -> some View {
-        let findings = state.findings.filter { check.step != .singleDevice || $0.issue != .discoveryIncomplete }
-        let hasReason = !AccountSetupFindingLines.problems(in: findings).isEmpty
+        let choice = choiceKey(state.actions)
+        let problems = AccountSetupFindingLines.problems(in: state.findings, step: check.step)
+        let hasReason = !problems.isEmpty
         let failed =
             state.status == .retryableFailure || state.status == .waitingForSigner
             || (check.step == .follows && hasReason)
-        let choice = choiceKey(state.actions)
         let showFailure = !isWorking && (failed || model.error != nil)
         // When a check supplied no reason, explain the available choice in the notice itself.
         let explainChoice = showFailure && !hasReason && model.error == nil && choice != nil
-        if let choice, !explainChoice {
+        // Keep the finding and its relay when the notice already explains the choice.
+        let choiceInFindings = showFailure && problems.contains { $0.key == choice }
+        if let choice, !explainChoice, !choiceInFindings {
             Text(L10n.string(choice, locale: locale)).foregroundStyle(.secondary)
         }
         if showFailure {
             let title = failed ? check.failureKey : "Setup Didn’t Finish"
             let canRetry = state.actions.contains(.retry) && !state.actions.contains(.continueAnyway)
             AccountSetupCallout(titleKey: title, symbol: "exclamationmark.circle", isError: true) {
-                AccountSetupFindingLines(findings: findings, canResumePublication: canRetry, actionError: model.error)
+                AccountSetupFindingLines(
+                    findings: state.findings, canResumePublication: canRetry, actionError: model.error)
                 if let choice, explainChoice {
                     Text(L10n.string(choice, locale: locale))
                 } else if model.error == nil, !hasReason || (check.step == .follows && choice == nil) {
