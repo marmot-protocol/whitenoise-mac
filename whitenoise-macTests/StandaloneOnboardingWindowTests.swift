@@ -560,11 +560,9 @@ import Testing
         return window
     }
 
-    private static func shell(_ workspace: WorkspaceState, addProfile: AddProfileSheetModel = AddProfileSheetModel())
-        -> some View
-    {
+    private static func shell(_ workspace: WorkspaceState, addProfile: AddProfileSheetModel? = nil) -> some View {
         MessengerShellView(
-            settings: SettingsWindowCoordinator(workspace: workspace), addProfile: addProfile
+            settings: SettingsWindowCoordinator(workspace: workspace), addProfile: addProfile ?? AddProfileSheetModel()
         )
         .environment(workspace)
         .environment(SessionState())
