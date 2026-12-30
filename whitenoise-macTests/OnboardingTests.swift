@@ -693,7 +693,7 @@ import Testing
         }
         for phrase in [
             "name, photo, and About", "public", "other apps", "nickname",
-            "uploaded photos", "stay online", "remove them",
+            "uploaded photos", "stay online", "after removal",
         ] {
             #expect(DrawnText.contains(phrase, in: card), "Missing privacy information: \(phrase)")
         }

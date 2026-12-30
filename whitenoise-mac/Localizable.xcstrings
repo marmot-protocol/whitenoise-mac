@@ -174542,7 +174542,7 @@
         }
       }
     },
-    "Your name, photo, and About are public, even in other apps on this network. You can use a nickname. Uploaded photos may stay online after you remove them.": {
+    "Your name, photo, and About are public, even in other apps on this network. You can use a nickname. Uploaded photos may stay online after removal.": {
       "comment": "Public profile notice below About during onboarding.",
       "extractionState": "manual",
       "localizations": {
