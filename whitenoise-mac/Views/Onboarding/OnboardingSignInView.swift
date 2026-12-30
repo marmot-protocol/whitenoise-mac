@@ -69,6 +69,7 @@ struct OnboardingSignInView: View {
         let isBunkerLink = isCheckingLink || BunkerLinkDraft.looksLikeBunkerLink(workspace.loginIdentity)
         let hint = isBunkerLink ? "You’ll review permissions before connecting." : "It starts with nsec."
         let submitTitle = isBunkerLink ? "Continue" : "Sign In"
+        let workingTitle = isCheckingLink ? "Checking Link…" : "Signing In…"
         let placeholder = isBunkerLink ? "bunker://…" : "nsec1…"
         let isLoading = isLoggingIn || isCheckingLink
         // Either error can wrap when editing across the bunker:// prefix. Centre both modes
@@ -103,11 +104,18 @@ struct OnboardingSignInView: View {
                     isEnabled: !workspace.isAuthenticating && !isCheckingLink,
                     // The pane is opened to paste a key, so typing starts without a click.
                     focusOnAppear: true,
-                    placeholderKey: isCheckingLink ? "Checking Link…" : placeholder,
+                    placeholderKey: placeholder,
                     showLabelKey: isBunkerLink ? "Show bunker link" : "Show private key",
                     hideLabelKey: isBunkerLink ? "Hide bunker link" : "Hide private key",
                     onSubmit: submit
                 )
+                .transaction { [isCheckingLink] transaction in
+                    // Scrubbing the link swaps Clear for Paste as the controls hide. Skip both
+                    // the pane's crossfade and the eye's own animation for this field update.
+                    guard isCheckingLink else { return }
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
+                }
 
                 OnboardingMessageLine(
                     message: message(isBunkerLink: isBunkerLink),
@@ -130,7 +138,7 @@ struct OnboardingSignInView: View {
             }
 
             OnboardingActionButton(
-                title: L10n.string(isLoggingIn ? "Signing In…" : submitTitle),
+                title: L10n.string(isLoading ? workingTitle : submitTitle),
                 tier: .primary,
                 isLoading: isLoading,
                 action: submit
