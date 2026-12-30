@@ -76,6 +76,26 @@ nonisolated final class ProtectedLocalMetadataFileStore<Record: Codable> {
         }
     }
 
+    /// The record kept under `key`, nil when there is none. Unlike `loadAll`, a file that is there and
+    /// cannot be read right now throws, so that nobody takes it for no record and writes over it. One
+    /// that was read and makes no sense never will, and counts as none.
+    func load(forKey key: String) throws -> Record? {
+        let data: Data
+        do {
+            data = try Data(contentsOf: recordURL(forKey: key, directory: directoryURL()))
+        } catch let error where StorageErrorDiagnostics.isNotFound(error) {
+            return nil
+        }
+        do {
+            return try JSONDecoder().decode(Record.self, from: data)
+        } catch {
+            protectedLocalMetadataLogger.error(
+                "Failed to decode local metadata record in \(self.directoryName, privacy: .public): \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
+            return nil
+        }
+    }
+
     func write(_ record: Record, forKey key: String) throws {
         let directory = try preparedDirectoryURL()
         let url = recordURL(forKey: key, directory: directory)

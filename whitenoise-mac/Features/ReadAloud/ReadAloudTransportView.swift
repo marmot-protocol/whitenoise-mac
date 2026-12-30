@@ -1,10 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// The transport for the passage being read, above the composer: previous sentence, pause or
-/// resume, next sentence, and stop. Every control is a button with its own label, so it is reached
-/// with Tab (Full Keyboard Access) and named by VoiceOver; the Conversation menu offers the same
-/// commands with shortcuts (`ReadAloudMenuItems`).
+/// The transport for the passage being read, above the composer of whichever chat is open: previous
+/// sentence, pause or resume, next sentence, and stop. Every control is a button with its own label,
+/// so it is reached with Tab (Full Keyboard Access) and named by VoiceOver; the Conversation menu
+/// offers the same commands with shortcuts (`ReadAloudMenuItems`).
 struct ReadAloudTransportView: View {
     let model: ReadAloudViewModel
     @Environment(\.locale) private var locale
@@ -17,9 +17,12 @@ struct ReadAloudTransportView: View {
                     .frame(width: MessagesLayout.composerInlineControlSize)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(L10n.string("Reading Aloud"))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(WNColor.textPrimary)
+                    Text(
+                        L10n.string(
+                            model.isReadingAnotherChat ? "Reading Aloud from Another Chat" : "Reading Aloud")
+                    )
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(WNColor.textPrimary)
                     Text(verbatim: progressLabel(passage))
                         .font(.caption)
                         .foregroundStyle(WNColor.backgroundContentSecondary)
@@ -97,6 +100,19 @@ struct ReadAloudFooterItems: View {
     }
 }
 
+/// The same at the foot of the empty pane, when no chat is open. It takes no room while there is
+/// nothing to show, so the pane's own message stays centered.
+struct ReadAloudEmptyPaneFooter: View {
+    let model: ReadAloudViewModel
+
+    var body: some View {
+        if model.isActive || model.notice != nil {
+            VStack { ReadAloudFooterItems(model: model) }
+                .scenePadding()
+        }
+    }
+}
+
 /// What Read Aloud has to say: no voice installed, a fallback voice, or a passage that went away.
 struct ReadAloudNoticeView: View {
     let notice: ReadAloudNotice
@@ -160,6 +176,7 @@ private final class PreviewReadAloudSpeaker: ReadAloudSpeaking {
         preferredLanguages: { ["en-US"] },
         makeSpeaker: { PreviewReadAloudSpeaker() }
     )
+    model.conversationDidOpen(groupIdHex: "", firstUnreadMessageId: nil)
     model.start(
         ReadAloudRequest(
             messageId: "m1",
@@ -187,6 +204,7 @@ private final class PreviewReadAloudSpeaker: ReadAloudSpeaking {
             language: "en"))
     return VStack(spacing: 8) {
         ReadAloudFooterItems(model: model)
+        ReadAloudEmptyPaneFooter(model: model)
     }
     .padding()
     .frame(width: 520)

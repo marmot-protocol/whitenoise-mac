@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// The one thing in a conversation that may be making sound: Read Aloud or a voice message. Whoever
+/// The one thing in an account's chats that may be making sound: Read Aloud or a voice message. Whoever
 /// starts claims it, and the previous holder is told to yield (a voice message stops, Read Aloud
 /// pauses where it is), so two never play over each other.
 ///
-/// Owned by `ConversationViewModel`, so it goes with the conversation.
+/// Owned by `AccountScope` and shared by its conversations: Read Aloud goes on when its chat is left,
+/// so a voice message in the next chat has to be able to pause it.
 @MainActor
 final class MessagePlaybackFocus {
     private var holder: (id: UUID, yield: () -> Void)?
@@ -19,6 +20,9 @@ final class MessagePlaybackFocus {
         previous?.yield()
         return id
     }
+
+    /// Whether anything is making sound.
+    var isHeld: Bool { holder != nil }
 
     func holds(_ id: UUID?) -> Bool {
         guard let id else { return false }
@@ -40,6 +44,6 @@ final class MessagePlaybackFocus {
 }
 
 extension EnvironmentValues {
-    /// The conversation's `MessagePlaybackFocus`, for the transcript's voice message players.
+    /// The account's `MessagePlaybackFocus`, for the transcript's voice message players.
     @Entry var messagePlaybackFocus: MessagePlaybackFocus? = nil
 }
