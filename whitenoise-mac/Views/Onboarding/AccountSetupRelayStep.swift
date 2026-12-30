@@ -151,11 +151,9 @@ private struct AccountSetupRelayOverview: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 AccountSetupNoActionLines(step: step, snapshot: model.settledSnapshot)
-            }
-        } actions: {
-            if !isWorking {
                 failure(plan)
             }
+        } actions: {
             AccountSetupRelayActions(plan: plan, model: model, active: active) { action in
                 start(action, plan: plan)
             }
@@ -188,12 +186,12 @@ private struct AccountSetupRelayOverview: View {
                 let showDetails = !plan.showsFailureNotice || model.error != nil
                 let hint = showDetails ? plan.signerHintKey : nil
                 let findings = showDetails && plan.proposal == nil ? plan.listedFindings : []
-                let messages = plan.messageKeys
+                let messages = plan.messageKeys(hasActionError: model.error != nil)
                 if hint != nil || !messages.isEmpty || !AccountSetupFindingLines.problems(in: findings).isEmpty {
                     VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
                         if let hint { Text(L10n.string(hint, locale: locale)) }
-                        AccountSetupFindingLines(findings: findings)
                         ForEach(messages, id: \.self) { Text(L10n.string($0, locale: locale)) }
+                        AccountSetupFindingLines(findings: findings)
                     }
                 }
             }
@@ -207,7 +205,9 @@ private struct AccountSetupRelayOverview: View {
     private func failure(_ plan: AccountSetupRelayPlan) -> some View {
         if plan.isInterrupted && plan.showsFailureNotice {
             AccountSetupCallout(titleKey: plan.statusTitleKey, symbol: "network", isError: true) {
-                ForEach(plan.messageKeys, id: \.self) { Text(L10n.string($0, locale: locale)) }
+                ForEach(plan.messageKeys(hasActionError: model.error != nil), id: \.self) {
+                    Text(L10n.string($0, locale: locale))
+                }
                 if let error = model.error { Text(error) }
             }
         } else if let error = model.error {

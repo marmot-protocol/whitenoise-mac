@@ -241,6 +241,19 @@ import Testing
         #expect(list.flatMap { AccountSetupRelayPlan.sharedRoleKey($0.entries) } == "Read and write")
     }
 
+    @Test func aDefaultsErrorKeepsThePublicationGuidanceAndOmitsOnlyTheSearchHint() {
+        for step in [OnboardingStepFfi.relays, .inboxRelays] {
+            let state = F.step(step, .needsInput, actions: [.useRecommendedRelays, .editDiscoveryRelays])
+            let plan = AccountSetupRelayPlan(snapshot: F.snapshot(steps: [state]), step: step)
+            let hint = "Find My Relays checks an address you enter for your settings without publishing changes."
+            let idle = plan.messageKeys(hasActionError: false)
+            let failed = plan.messageKeys(hasActionError: true)
+            #expect(idle.contains(hint))
+            #expect(failed == idle.filter { $0 != hint })
+            #expect(failed.contains { $0 == plan.publicationKey })
+        }
+    }
+
     /// Both defaults headings name the missing list. Other problems still need their own lines.
     @Test func theDefaultsCalloutDoesNotRepeatAMissingList() {
         let findings: [OnboardingFindingFfi] = [
@@ -522,7 +535,7 @@ import Testing
                 let plan = AccountSetupRelayPlan(
                     snapshot: F.snapshot(steps: [F.step(step, .needsInput, actions: actions)]), step: step
                 )
-                keys += [plan.statusTitleKey] + plan.messageKeys
+                keys += [plan.statusTitleKey] + plan.messageKeys(hasActionError: false)
                 keys += allRelayActions.flatMap {
                     [plan.titleKey($0, isPrimary: true), plan.titleKey($0, isPrimary: false)]
                 }
@@ -532,7 +545,7 @@ import Testing
             ])
             snapshot.proposal = F.proposal(step, reads: ["wss://a.example"], writes: [])
             let plan = AccountSetupRelayPlan(snapshot: snapshot, step: step)
-            keys += [plan.statusTitleKey] + plan.messageKeys
+            keys += [plan.statusTitleKey] + plan.messageKeys(hasActionError: false)
             keys += [plan.addressList(defaultRelays: [], searchRelays: [])?.headerKey].compactMap { $0 }
         }
         keys += ["Read and write", "Write only", "Read only", "Default Relays", "Relays to Search"]

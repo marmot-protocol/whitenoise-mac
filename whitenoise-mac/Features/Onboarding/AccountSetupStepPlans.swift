@@ -270,7 +270,7 @@ struct AccountSetupRelayPlan: Equatable {
 
     /// Only describe choices available on this step. A proposal replaces a list, while
     /// Use Default Relays adds to it. A search never publishes either one.
-    var messageKeys: [String] {
+    func messageKeys(hasActionError: Bool) -> [String] {
         if isInterrupted {
             var keys: [String] = []
             if let signerIssue, let reason = AccountSetupGuide.issueKey(signerIssue) { keys.append(reason) }
@@ -286,6 +286,8 @@ struct AccountSetupRelayPlan: Equatable {
             keys.append("Inbox relays receive invitations to new chats and groups.")
         }
         if let publicationKey { keys.append(publicationKey) }
+        // Make room for the error on the defaults screen. Keep what using the list publishes.
+        if hasActionError, proposal == nil, primaryAction == .useDefaults { return keys }
         if canSearchDefaults {
             keys.append(
                 "Search Default Relays checks the relays below for your settings. Find My Relays checks an address you enter. Neither search publishes changes."
