@@ -344,6 +344,37 @@
             if let relayListsError { throw relayListsError }
             return relayLists
         }
+        func accountRelayHealth(accountRef: String) async throws -> AccountRelayHealthFfi {
+            // The answer is fixed when the read starts, so a held read answers with what is old by then.
+            let (call, answer) = recordedStateLock.withLock {
+                _relayHealthCallCount += 1
+                return (_relayHealthCallCount, _relayHealthRecord)
+            }
+            try await relayHealthHandler?(call)
+            return answer
+        }
+        func proposeRelayRepair(accountRef: String, scope: RelayRepairScopeFfi) async throws
+            -> RelayRepairProposalFfi
+        {
+            recordedStateLock.withLock { _relayRepairScopes.append(scope) }
+            guard relayRepairError == nil, let relayRepair else {
+                throw relayRepairError ?? FakeMarmotRuntimeError.unused
+            }
+            return relayRepair
+        }
+        func applyRelayRepair(accountRef: String, proposal: RelayRepairProposalFfi) async throws
+            -> RelayRepairApplyOutcomeFfi
+        {
+            let nip65Error = await applyRelayRepairHandler?()
+            guard proposal == relayRepair else { throw MarmotKitError.StaleRelayRepairProposal }
+            relayLists.inbox = RelayListFfi(
+                kind: relayLists.inbox.kind, relays: (proposal.retaining + proposal.adding).map(\.url))
+            relayHealthRecord.warnings = []
+            relayRepair = nil
+            return RelayRepairApplyOutcomeFfi(
+                inboxPublished: true, nip65Published: false, inboxEventId: nil, nip65EventId: nil, inboxError: nil,
+                nip65Error: nip65Error, health: relayHealthRecord)
+        }
         func localAccountKeyPackages(accountRef: String) throws -> [AccountKeyPackageInventoryEntryFfi] {
             localAccountKeyPackagesCallCount += 1
             let inventory = keyPackages.map {

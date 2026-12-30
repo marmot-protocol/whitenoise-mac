@@ -139,7 +139,7 @@ struct RelayEndpointItem: Identifiable, Equatable, Sendable {
 /// relays this app seeds an account with get a name of their own — they are ours, they are what
 /// a fresh account is entirely made of, and `relay.eu.whitenoise.chat` above
 /// `wss://relay.eu.whitenoise.chat` is one line of information printed twice.
-enum RelayDisplayName {
+nonisolated enum RelayDisplayName {
     /// Unlocalized on purpose: these are names, not sentences.
     private static let named: [String: String] = [
         "relay.eu.whitenoise.chat": "White Noise EU",

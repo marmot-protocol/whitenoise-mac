@@ -62,6 +62,16 @@ nonisolated protocol MarmotRuntime: Sendable {
     func uploadProfileImage(accountRef: String, data: Data, mediaType: String, blossomServer: String?) async throws
         -> String
     func accountRelayLists(accountRef: String) throws -> AccountRelayListsFfi
+    /// The account's relays and MDK's warnings about them. A local read that never dials; re-read on
+    /// `relayHealthChanged`.
+    func accountRelayHealth(accountRef: String) async throws -> AccountRelayHealthFfi
+    /// The changes MDK proposes for relay lists that need fixing. A local read that never dials,
+    /// signs or publishes.
+    func proposeRelayRepair(accountRef: String, scope: RelayRepairScopeFfi) async throws -> RelayRepairProposalFfi
+    /// Publishes a proposal the reader confirmed. Refused as stale once the lists, MDK's rules or the
+    /// relays' health have changed.
+    func applyRelayRepair(accountRef: String, proposal: RelayRepairProposalFfi) async throws
+        -> RelayRepairApplyOutcomeFfi
     func localAccountKeyPackages(accountRef: String) throws -> [AccountKeyPackageInventoryEntryFfi]
     func refreshAccountKeyPackages(accountRef: String, bootstrapRelays: [String]) async throws
         -> [AccountKeyPackageInventoryEntryFfi]

@@ -225,6 +225,35 @@
         var accountDevicesReadiness: [String: AccountDevicesReadinessFfi] = [:]
         var enabledAccountDevicesGroupIds: [String] = []
         var groupRecoveryStatuses: [String: GroupRecoveryStatusFfi] = [:]
+        /// `accountRelayHealth`: no warnings by default.
+        var relayHealthRecord: AccountRelayHealthFfi {
+            get { recordedStateLock.withLock { _relayHealthRecord } }
+            set { recordedStateLock.withLock { _relayHealthRecord = newValue } }
+        }
+        var _relayHealthRecord = AccountRelayHealthFfi(
+            inboxList: .published, rows: [], warnings: [], highestSeverity: nil,
+            fallsBackToDefaults: false, activeHighestSeverity: nil)
+        var relayHealthCallCount: Int { recordedStateLock.withLock { _relayHealthCallCount } }
+        var _relayHealthCallCount = 0
+        /// Runs before the numbered read answers, to hold it or fail it.
+        var relayHealthHandler: (@Sendable (Int) async throws -> Void)? {
+            get { recordedStateLock.withLock { _relayHealthHandler } }
+            set { recordedStateLock.withLock { _relayHealthHandler = newValue } }
+        }
+        var _relayHealthHandler: (@Sendable (Int) async throws -> Void)?
+        /// `proposeRelayRepair`'s answer. `applyRelayRepair` takes only this one, then puts its relays in
+        /// the inbox list and clears the warnings.
+        var relayRepair: RelayRepairProposalFfi? {
+            get { recordedStateLock.withLock { _relayRepair } }
+            set { recordedStateLock.withLock { _relayRepair = newValue } }
+        }
+        var _relayRepair: RelayRepairProposalFfi?
+        var relayRepairScopes: [RelayRepairScopeFfi] { recordedStateLock.withLock { _relayRepairScopes } }
+        var _relayRepairScopes: [RelayRepairScopeFfi] = []
+        /// Thrown by `proposeRelayRepair`.
+        var relayRepairError: Error?
+        /// Runs before `applyRelayRepair` answers, to hold it; what it returns is the answer's `nip65Error`.
+        var applyRelayRepairHandler: (@Sendable () async -> String?)?
         /// The account's "history may be incomplete" notices. `dismissHistoryNotice` removes by id and
         /// answers `false` for an id it no longer holds, as the core does for a re-armed occurrence.
         var historyNoticeRecords: [HistoryNoticeFfi] = []

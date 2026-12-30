@@ -56,6 +56,7 @@ struct MessengerShellView: View {
                     ChatListDrawerView(
                         model: session.accountScope?.chatListModel,
                         historyNotices: session.accountScope?.historyNotices,
+                        relayHealth: session.accountScope?.relayHealth,
                         recoveryStatus: session.accountScope?.recoveryStatus,
                         selection: session.accountScope?.chatListSelection,
                         search: session.accountScope?.chatListSearch,
@@ -83,6 +84,7 @@ struct MessengerShellView: View {
                         onOpenSettings: { settings.open() },
                         onAddProfile: { addProfile.begin(in: workspace) },
                         onOpenDevicesSettings: { settings.open(at: .devices) },
+                        onOpenRelaysSettings: { settings.open(at: .relays) },
                         onOpenGlobalSearchResult: { result, query in
                             session.accountScope?.globalMessageSearch.openResult(
                                 result, query: query,

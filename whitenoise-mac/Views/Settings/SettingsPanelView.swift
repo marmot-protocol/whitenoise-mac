@@ -62,7 +62,7 @@ struct SettingsPanelView: View {
                     }
                 )
             case .relays:
-                RelaySettingsView(model: model.relays)
+                RelaySettingsView(model: model.relays, relayHealth: model.relayHealth)
             case .keyPackages:
                 KeyPackageSettingsView(model: model.keyPackageSettings)
             case .appearance:
