@@ -44954,6 +44954,72 @@
         }
       }
     },
+    "Couldn’t Continue Setup": {
+      "comment": "Heading when setup checks stopped and can be retried.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einrichtung konnte nicht fortgesetzt werden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo continuar con la configuración"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Määritystä ei voitu jatkaa"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de poursuivre la configuration"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile proseguire con la configurazione"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível continuar a configuração"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось продолжить настройку"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuruluma Devam Edilemedi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法继续设置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法繼續設定"
+          }
+        }
+      }
+    },
     "Couldn’t Find Your Relay Settings": {
       "extractionState": "manual",
       "localizations": {
@@ -71357,6 +71423,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hermes"
+          }
+        }
+      }
+    },
+    "Hide %lld issues": {
+      "comment": "Collapse the details for two or more relay issues. The number counts issues, which can share an address.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Probleme ausblenden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ocultar %lld problemas"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Piilota %lld ongelmaa"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masquer les %lld problèmes"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nascondi %lld problemi"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ocultar %lld problemas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скрыть проблемы (%lld)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld sorunu gizle"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐藏 %lld 个问题"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隱藏 %lld 個問題"
           }
         }
       }
@@ -114157,6 +114289,138 @@
         }
       }
     },
+    "Reconnect your signer or try again.": {
+      "comment": "Reconnection and retry are both available for this setup check.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinde deinen Signer erneut oder versuche es noch einmal."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a conectar tu firmante o inténtalo de nuevo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yhdistä allekirjoittaja uudelleen tai yritä uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnectez votre signataire ou réessayez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riconnetti il firmatario o riprova."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconecte o assinador ou tente novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переподключите подписанта или повторите попытку."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İmzalayıcını yeniden bağla veya tekrar dene."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请重新连接签名器或重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請重新連線簽章器或再試一次。"
+          }
+        }
+      }
+    },
+    "Reconnect your signer to continue.": {
+      "comment": "Reconnection is available without a separate retry action.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinde deinen Signer erneut, um fortzufahren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a conectar tu firmante para continuar."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jatka yhdistämällä allekirjoittaja uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnectez votre signataire pour continuer."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riconnetti il firmatario per continuare."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconecte o assinador para continuar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы продолжить, переподключите подписанта."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Devam etmek için imzalayıcını yeniden bağla."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请重新连接签名器以继续。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請重新連線簽章器以繼續。"
+          }
+        }
+      }
+    },
     "Reconnect Signer…": {
       "extractionState": "manual",
       "localizations": {
@@ -131429,6 +131693,72 @@
         }
       }
     },
+    "Show %lld issues": {
+      "comment": "Expand the details for two or more relay issues. The number counts issues, which can share an address.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Probleme anzeigen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar %lld problemas"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Näytä %lld ongelmaa"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher les %lld problèmes"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra %lld problemi"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar %lld problemas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показать проблемы (%lld)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld sorunu göster"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示 %lld 个问题"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顯示 %lld 個問題"
+          }
+        }
+      }
+    },
     "Show Chat Info": {
       "extractionState": "manual",
       "localizations": {
@@ -136293,71 +136623,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "部分中繼伺服器沒有回應，因此 White Noise 無法檢查它們是否有較新的中繼設定。現在儲存可能會取代你在其他地方所做的設定。"
-          }
-        }
-      }
-    },
-    "Some relays didn’t answer. They may have newer settings.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Einige Relays haben nicht geantwortet. Sie enthalten möglicherweise neuere Einstellungen."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Algunos relays no respondieron. Podrían tener ajustes más recientes."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jotkin releet eivät vastanneet. Niissä voi olla uudempia asetuksia."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Certains relais n’ont pas répondu. Ils peuvent contenir des réglages plus récents."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Alcuni relay non hanno risposto. Potrebbero avere impostazioni più recenti."
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Alguns relays não responderam. Eles podem ter configurações mais recentes."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Некоторые релеи не ответили. На них могут быть более новые настройки."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bazı röleler yanıt vermedi. Bu rölelerde daha yeni ayarlar olabilir."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "部分中继未响应，其中可能有更新的设置。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "部分中繼沒有回應，其中可能有較新的設定。"
           }
         }
       }
@@ -143952,6 +144217,72 @@
         }
       }
     },
+    "The check was incomplete. Some relays may have newer settings.": {
+      "comment": "Warning before publishing a relay proposal based on an inconclusive check.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Prüfung war unvollständig. Einige Relays haben möglicherweise neuere Einstellungen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La comprobación quedó incompleta. Algunos relays podrían tener ajustes más recientes."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarkistus jäi kesken. Joillakin releillä voi olla uudempia asetuksia."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La vérification est incomplète. Certains relais peuvent avoir des réglages plus récents."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La verifica è rimasta incompleta. Alcuni relay potrebbero avere impostazioni più recenti."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A verificação ficou incompleta. Alguns relays podem ter configurações mais recentes."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка не завершена. На некоторых релеях могут быть более новые настройки."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontrol tamamlanamadı. Bazı rölelerde daha yeni ayarlar olabilir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查未完成。部分中继可能有更新的设置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢查未完成。部分中繼可能有較新的設定。"
+          }
+        }
+      }
+    },
     "The chosen folder can’t be opened": {
       "comment": "Storage settings, Save downloads to row: the folder the user picked for downloads is unavailable (for example on an ejected drive).",
       "extractionState": "manual",
@@ -148936,71 +149267,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "尚不支援此類 Nostr 連結。"
-          }
-        }
-      }
-    },
-    "This step needs a response from your signer.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Für diesen Schritt ist eine Antwort deines Signers erforderlich."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este paso requiere una respuesta de tu firmante."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tämä vaihe vaatii vastauksen allekirjoittajaltasi."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cette étape nécessite une réponse de votre signataire."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Per questo passaggio serve una risposta dal tuo firmatario."
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esta etapa requer uma resposta do seu assinador."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Для этого шага нужен ответ от вашего подписанта."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu adım için imzalayıcının yanıt vermesi gerekiyor."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这一步需要你的签名器响应。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "這個步驟需要你的簽署器回應。"
           }
         }
       }
@@ -168612,6 +168878,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "White Noise 私密金鑰"
+          }
+        }
+      }
+    },
+    "White Noise couldn’t finish checking for newer relay settings. Saving now may replace settings you made elsewhere.": {
+      "comment": "Confirm publication only after explaining that the relay check was inconclusive.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise konnte die Suche nach neueren Relay-Einstellungen nicht abschließen. Wenn du jetzt speicherst, werden möglicherweise Einstellungen ersetzt, die du anderswo vorgenommen hast."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise no pudo terminar de comprobar si hay ajustes de relays más recientes. Si guardas ahora, podrías reemplazar ajustes que hiciste en otro lugar."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise ei voinut tarkistaa uudempia releasetuksia loppuun. Jos tallennat nyt, muualla tekemäsi asetukset voivat korvautua."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise n’a pas pu terminer la recherche de réglages de relais plus récents. Enregistrer maintenant pourrait remplacer des réglages faits ailleurs."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise non ha potuto completare la ricerca di impostazioni dei relay più recenti. Salvando ora potresti sostituire impostazioni fatte altrove."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O White Noise não conseguiu concluir a busca por configurações de relays mais recentes. Salvar agora pode substituir configurações feitas em outro lugar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise не удалось завершить поиск более новых настроек релеев. Сохранение сейчас может заменить настройки, сделанные в другом месте."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise, daha yeni röle ayarları olup olmadığını kontrol etmeyi tamamlayamadı. Şimdi kaydetmek başka yerde yaptığınız ayarların yerini alabilir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 未能完成对新版中继设置的检查。现在保存可能会替换你在其他地方所做的设置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 未能完成對較新中繼設定的檢查。現在儲存可能會取代你在其他地方所做的設定。"
           }
         }
       }

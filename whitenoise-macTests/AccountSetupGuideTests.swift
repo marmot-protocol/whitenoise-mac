@@ -299,25 +299,108 @@ import Testing
         #expect(plan.checkHintKey == "Try again to continue.")
     }
 
+    @Test func savingDefaultsKeepsAKnownResultButClearsAnEarlierCheckFailure() {
+        for step in [OnboardingStepFfi.relays, .inboxRelays] {
+            for status in [OnboardingStatusFfi.needsInput, .retryableFailure] {
+                let state = F.step(step, status, actions: [.retry, .useRecommendedRelays])
+                let plan = AccountSetupRelayPlan(snapshot: F.snapshot(steps: [state]), step: step)
+                let idle = plan.headingKey(isBusy: false, active: nil)
+                let saving = plan.headingKey(isBusy: true, active: .useDefaults)
+                #expect(idle != nil)
+                #expect(saving == (status == .needsInput ? idle : nil))
+                #expect(plan.contextKeys.contains { $0 == plan.publicationKey })
+            }
+        }
+    }
+
+    @Test func relayIssuesCountReasonsAndGroupAddressesSeparatelyFromSearchDestinations() {
+        let findings: [OnboardingFindingFfi] = [
+            .preview(issue: .inspectionCompleted, endpoint: "wss://ok.example"),
+            .preview(issue: .noUsableRoute, endpoint: "wss://first.example"),
+            .preview(issue: .unreachable, endpoint: "wss://second.example"),
+            .preview(issue: .paymentRequired, endpoint: "wss://first.example"),
+            .preview(issue: .malformed, endpoint: nil),
+        ]
+        for step in [OnboardingStepFfi.relays, .inboxRelays] {
+            let state = F.step(
+                step, .needsInput, findings: findings, actions: [.retry, .editRelays, .editDiscoveryRelays])
+            let plan = AccountSetupRelayPlan(snapshot: F.snapshot(steps: [state]), step: step)
+            let issues = plan.issueLists.details
+            #expect(issues.count == 4)
+            #expect(issues.groups.map(\.endpoint) == ["wss://first.example", "wss://second.example", nil])
+            #expect(issues.groups.first?.reasons == ["No usable relay route was found.", "A relay requires payment."])
+            let search = plan.addressList(defaultRelays: [], searchRelays: ["wss://lookup.example"])
+            #expect(search?.entries.map(\.address) == ["wss://lookup.example"])
+        }
+    }
+
+    @Test func aFailedCheckWithSeveralIssuesOnlyPromptsForAnAvailableRetry() {
+        let findings: [OnboardingFindingFfi] = [
+            .preview(issue: .rateLimited, endpoint: "wss://first.example"),
+            .preview(issue: .unreachable, endpoint: "wss://second.example"),
+        ]
+        for step in [OnboardingStepFfi.relays, .inboxRelays] {
+            for canRetry in [true, false] {
+                let state = F.step(
+                    step, .retryableFailure, findings: findings,
+                    actions: canRetry ? [.retry, .editDiscoveryRelays] : [.editDiscoveryRelays])
+                let plan = AccountSetupRelayPlan(snapshot: F.snapshot(steps: [state]), step: step)
+                let reason =
+                    canRetry ? "A relay is limiting requests. Try again in a moment." : "A relay is limiting requests."
+                #expect(plan.issueLists.details.groups.first?.reasons == [reason])
+                #expect(plan.issueLists.details.count == 2)
+                #expect(plan.issueLists.cause.count == 0)
+                #expect(plan.showsFailureNotice == canRetry)
+                #expect(plan.checkHintKey == (canRetry ? "Try again to continue." : nil))
+                #expect(plan.headingKey(isBusy: false, active: nil) == (canRetry ? nil : plan.statusTitleKey))
+            }
+        }
+    }
+
+    @Test func aDeclinedSignerRequestNamesOnlyAvailableRecoveryActions() {
+        let reason = OnboardingFindingFfi.preview(issue: .signerRejected, endpoint: nil)
+        let cases: [([OnboardingActionFfi], String)] = [
+            ([.retry, .reconnectSigner], "Reconnect your signer or try again."),
+            ([.reconnectSigner], "Reconnect your signer to continue."),
+            ([.retry], "Try again to continue."),
+        ]
+        for (actions, hint) in cases {
+            let state = F.step(.inboxRelays, .waitingForSigner, findings: [reason], actions: actions)
+            let plan = AccountSetupRelayPlan(snapshot: F.snapshot(steps: [state]), step: .inboxRelays)
+            #expect(plan.issueLists.cause.groups.first?.reasons == ["Your signer declined the request."])
+            #expect(plan.checkHintKey == hint)
+            #expect(plan.contextKeys.isEmpty)
+        }
+    }
+
     @Test func aFailedRetryReplacesTheSignerFailureButKeepsTheRelayFault() async {
         let cases: [(OnboardingStepFfi, OnboardingIssueFfi)] = [
             (.relays, .signerRejected), (.inboxRelays, .signerUnavailable),
         ]
         for (step, issue) in cases {
-            let signer = OnboardingFindingFfi.preview(issue: issue, endpoint: nil)
+            let signer = OnboardingFindingFfi.preview(issue: issue, endpoint: "wss://signer.example")
             let fault = OnboardingFindingFfi.preview(issue: .timedOut, endpoint: "wss://a.example")
             let state = F.step(
                 step, .waitingForSigner, findings: [signer, fault], actions: [.reconnectSigner, .retry])
             let runtime = FakeMarmotRuntime(accounts: [])
             let model = await F.coordinator(F.snapshot(steps: [state]), runtime: runtime)
+            let initial = AccountSetupRelayPlan(model: model, step: step).issueLists
+            #expect(initial.cause.count == 1)
+            #expect(initial.cause.groups.first?.reasons.first == AccountSetupGuide.issueKey(issue))
+            #expect(initial.cause.groups.first?.endpoint == signer.endpoint)
+            #expect(initial.details.count == 1)
+            #expect(initial.details.groups.first?.endpoint == fault.endpoint)
             runtime.onboardingState = nil
             await model.retry(step)
 
             let plan = AccountSetupRelayPlan(model: model, step: step)
             #expect(plan.error != nil && plan.error == model.error)
+            #expect(plan.errorTitleKey == "Couldn’t Finish Relay Setup")
             #expect(plan.listedFindings == [signer, fault])
-            #expect(plan.guidanceFindings == [fault])
-            #expect(plan.retryFacts.isEmpty)
+            #expect(plan.issueLists.cause.count == 0)
+            #expect(plan.issueLists.details.count == 1)
+            #expect(plan.issueLists.details.groups.first?.endpoint == fault.endpoint)
+            #expect(plan.checkHintKey == nil)
             #expect(plan.primaryAction == .retry)
             #expect(plan.secondaryActions == [.reconnectSigner])
 
@@ -326,7 +409,11 @@ import Testing
             model.review(step)
             let reopened = AccountSetupRelayPlan(model: model, step: step)
             #expect(reopened.error == plan.error)
-            #expect(reopened.guidanceFindings == [signer, fault])
+            #expect(reopened.errorTitleKey == "Couldn’t Continue Setup")
+            #expect(reopened.headingKey(isBusy: false, active: nil) == reopened.statusTitleKey)
+            #expect(reopened.messageKeys.contains("Reconnect your signer or try again."))
+            #expect(reopened.issueLists.details.groups.map(\.endpoint) == [fault.endpoint])
+            #expect(reopened.issueLists.cause.groups.first?.reasons.first == AccountSetupGuide.issueKey(issue))
         }
     }
 
@@ -344,16 +431,16 @@ import Testing
             let runtime = FakeMarmotRuntime(accounts: [])
             let model = await F.coordinator(F.snapshot(steps: [state]), runtime: runtime)
             let initial = AccountSetupRelayPlan(model: model, step: step)
-            #expect(initial.retryFacts.isEmpty)
+            #expect(initial.issueLists.details.groups.first?.reasons.first == AccountSetupGuide.issueKey(.rateLimited))
 
             runtime.onboardingState = nil
             await model.retry(step)
             let failed = AccountSetupRelayPlan(model: model, step: step)
             #expect(failed.error != nil && failed.error == model.error)
-            let facts = failed.retryFacts
+            let facts = failed.issueLists.details.groups
             #expect(facts.map(\.endpoint) == [limited.endpoint, down.endpoint, publication.endpoint])
             #expect(
-                facts.map(\.key) == [
+                facts.flatMap(\.reasons) == [
                     "A relay is limiting requests.", "A relay could not be reached.",
                     "Your relay changes haven’t finished publishing. Your progress is saved.",
                 ])
@@ -379,7 +466,7 @@ import Testing
         try #require(await waitFor { model.error == nil })
         let repeated = AccountSetupRelayPlan(model: model, step: .relays)
         #expect(repeated.error == message)
-        #expect(repeated.guidanceFindings.isEmpty)
+        #expect(repeated.issueLists.details.count == 0)
         #expect(AccountSetupRelayPlan(model: model, step: .inboxRelays).error == nil)
 
         subscription.deliver(F.snapshot(steps: [state], revision: 2))
@@ -511,7 +598,7 @@ import Testing
         let reconnectPlan = AccountSetupRelayPlan(snapshot: reconnectable, step: .relays)
         #expect(reconnectPlan.primaryAction == .reconnectSigner)
         #expect(reconnectPlan.secondaryActions.isEmpty)
-        #expect(reconnectPlan.checkHintKey == "This step needs a response from your signer.")
+        #expect(reconnectPlan.checkHintKey == "Reconnect your signer to continue.")
         #expect(!reconnectPlan.offersNoAction)
         #expect(AccountSetupNoActionLines.messageKeys(.relays, in: reconnectable).isEmpty)
 

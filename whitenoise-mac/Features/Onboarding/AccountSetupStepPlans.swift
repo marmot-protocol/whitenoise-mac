@@ -234,21 +234,28 @@ struct AccountSetupRelayPlan: Equatable {
         proposal == nil && (status == .retryableFailure || status == .waitingForSigner)
     }
 
-    private var hasProblem: Bool {
-        findings.contains { AccountSetupGuide.issueKey($0.issue) != nil }
+    private var hasSingleProblem: Bool {
+        findings.lazy.filter { AccountSetupGuide.issueKey($0.issue) != nil }.prefix(2).count == 1
+    }
+
+    private var offersRetry: Bool {
+        primaryAction == .retry || secondaryActions.contains(.retry)
     }
 
     private var signerHintKey: String? {
-        guard status == .waitingForSigner, allows(.reconnectSigner), signerIssue == nil, !isInterrupted else {
-            return nil
+        guard !retryFailed, !isInterrupted, status == .waitingForSigner || signerReasonKey != nil else { return nil }
+        if allows(.reconnectSigner) {
+            return offersRetry ? "Reconnect your signer or try again." : "Reconnect your signer to continue."
         }
-        return "This step needs a response from your signer."
+        return offersRetry ? "Try again to continue." : nil
     }
 
-    /// A check can fail without a reported fault. Only offer a retry if the button is present.
+    /// A single fault explains the failure directly. For a collapsed list or a check with
+    /// no findings, name the next action only if its button is present.
     var checkHintKey: String? {
+        guard !retryFailed else { return nil }
         if let signerHintKey { return signerHintKey }
-        if checkFailed, !hasProblem, primaryAction == .retry || secondaryActions.contains(.retry) {
+        if checkFailed, !hasSingleProblem, offersRetry {
             return "Try again to continue."
         }
         return nil
@@ -258,7 +265,26 @@ struct AccountSetupRelayPlan: Equatable {
     /// when there is nothing to press, even for a publication that was interrupted.
     var showsFailureNotice: Bool {
         guard !offersNoAction else { return false }
-        return isInterrupted || (checkFailed && (hasProblem || checkHintKey != nil))
+        return isInterrupted
+            || (checkFailed && (hasSingleProblem || signerReasonKey != nil || checkHintKey != nil || retryFailed))
+    }
+
+    /// The coordinator's general error may come from the checklist or observation. Only a
+    /// failed retry identifies this step and supersedes its previous recovery instructions.
+    var errorTitleKey: String {
+        retryFailed ? "Couldn’t Finish Relay Setup" : "Couldn’t Continue Setup"
+    }
+
+    /// A save keeps the proposal or known result in view. A failed lookup can also offer
+    /// defaults; its failure is no longer the title once that save starts.
+    func headingKey(isBusy: Bool, active: Action?) -> String? {
+        guard !offersNoAction || isInterrupted else { return nil }
+        if showsFailureNotice, error == nil || retryFailed || isInterrupted { return nil }
+        switch active {
+        case .approve, .useDefaults: return checkFailed ? nil : statusTitleKey
+        case nil: return isBusy ? nil : statusTitleKey
+        default: return nil
+        }
     }
 
     var statusTitleKey: String {
@@ -275,8 +301,11 @@ struct AccountSetupRelayPlan: Equatable {
 
     private static let signerIssues: [OnboardingIssueFfi] = [.signerUnavailable, .signerRejected]
 
-    private var signerIssue: OnboardingIssueFfi? {
-        findings.lazy.map(\.issue).first { Self.signerIssues.contains($0) }
+    private var signerReasonKey: String? {
+        guard !retryFailed, let finding = findings.first(where: { Self.signerIssues.contains($0.issue) }) else {
+            return nil
+        }
+        return AccountSetupGuide.issueKey(finding.issue)
     }
 
     /// Only describe choices available on this step. A proposal replaces a list, while
@@ -287,7 +316,7 @@ struct AccountSetupRelayPlan: Equatable {
             // error replaces the checkpoint's signer reason and recovery instructions.
             guard !retryFailed else { return [] }
             var keys: [String] = []
-            if let signerIssue, let reason = AccountSetupGuide.issueKey(signerIssue) { keys.append(reason) }
+            if let signerReasonKey { keys.append(signerReasonKey) }
             if primaryAction == .reconnectSigner {
                 keys.append("Reconnect your signer to finish publishing your changes.")
             } else if primaryAction == .retry {
@@ -296,7 +325,16 @@ struct AccountSetupRelayPlan: Equatable {
             return keys
         }
         var keys: [String] = []
-        if !retryFailed, !showsFailureNotice || error != nil, let signerHintKey { keys.append(signerHintKey) }
+        if proposal != nil, let signerReasonKey { keys.append(signerReasonKey) }
+        if !showsFailureNotice || error != nil, let checkHintKey { keys.append(checkHintKey) }
+        return keys + contextKeys
+    }
+
+    /// These explanations still apply while the pressed action works. Earlier failures and
+    /// instructions to retry or reconnect do not.
+    var contextKeys: [String] {
+        guard !isInterrupted else { return [] }
+        var keys: [String] = []
         if isInbox, proposal != nil || primaryAction == .useDefaults {
             keys.append("Inbox relays receive invitations to new chats and groups.")
         }
@@ -313,35 +351,61 @@ struct AccountSetupRelayPlan: Equatable {
         return keys
     }
 
-    /// A thrown command keeps the last checkpoint. Its relay faults still identify affected
-    /// addresses, but an earlier signer response no longer describes the failed attempt.
-    var guidanceFindings: [OnboardingFindingFfi] {
-        guard proposal == nil else { return [] }
-        if retryFailed { return listedFindings.filter { !Self.signerIssues.contains($0.issue) } }
-        return showsFailureNotice && error == nil ? [] : listedFindings
+    struct Issues {
+        struct Group: Identifiable {
+            let endpoint: String?
+            var reasons: [String]
+            var id: String? { endpoint }
+        }
+
+        let groups: [Group]
+        var count: Int { groups.reduce(0) { $0 + $1.reasons.count } }
     }
 
-    /// When the checkpoint includes retry advice, keep the faults and their addresses together
-    /// but let the latest error explain when to try again. Other lists use the shared findings.
-    var retryFacts: [(key: String, endpoint: String?)] {
-        guard retryFailed, findings.contains(where: { $0.issue == .rateLimited || $0.issue == .publicationFailed })
-        else { return [] }
-        return guidanceFindings.compactMap { finding in
-            switch finding.issue {
-            case .rateLimited:
-                return ("A relay is limiting requests.", finding.endpoint)
-            case .publicationFailed:
-                return ("Your relay changes haven’t finished publishing. Your progress is saved.", finding.endpoint)
-            default:
-                return AccountSetupGuide.issueKey(finding.issue).map { ($0, finding.endpoint) }
+    /// Keep the order in which addresses first appeared. A relay may have several problems,
+    /// and a successful inspection counts as none. A proposal has its own publication notice.
+    var issueLists: (details: Issues, cause: Issues) {
+        let empty = Issues(groups: [])
+        guard proposal == nil else { return (empty, empty) }
+        // Keep the signer response beside its recovery action, including any address.
+        // Count only the remaining faults in the disclosure above the search choices.
+        let explainCheck = checkFailed && !offersNoAction && !retryFailed
+        var cause = empty
+        var indices: [String?: Int] = [:]
+        var groups: [Issues.Group] = []
+        for finding in listedFindings {
+            guard let key = reasonKey(finding.issue) else { continue }
+            if explainCheck, cause.groups.isEmpty, Self.signerIssues.contains(finding.issue) {
+                cause = Issues(groups: [.init(endpoint: finding.endpoint, reasons: [key])])
+                continue
+            }
+            if let index = indices[finding.endpoint] {
+                groups[index].reasons.append(key)
+            } else {
+                indices[finding.endpoint] = groups.count
+                groups.append(.init(endpoint: finding.endpoint, reasons: [key]))
             }
         }
+        let details = Issues(groups: groups)
+        if explainCheck, cause.groups.isEmpty, details.count == 1 { return (empty, details) }
+        return (details, cause)
+    }
+
+    /// A thrown retry leaves the last checkpoint in place. Keep its facts and addresses, but
+    /// let the latest error replace the previous signer response and retry instructions.
+    private func reasonKey(_ issue: OnboardingIssueFfi) -> String? {
+        if retryFailed, Self.signerIssues.contains(issue) { return nil }
+        if issue == .rateLimited, retryFailed || !offersRetry { return "A relay is limiting requests." }
+        if issue == .publicationFailed {
+            return "Your relay changes haven’t finished publishing. Your progress is saved."
+        }
+        return AccountSetupGuide.issueKey(issue)
     }
 
     /// The defaults heading already explains a missing list. Keep any other findings.
     var listedFindings: [OnboardingFindingFfi] {
         guard !checkFailed, primaryAction == .useDefaults else { return findings }
-        return findings.filter { $0.issue != .missing }
+        return findings.filter { $0.issue != .missing || $0.endpoint != nil }
     }
 
     /// The use every listed address shares, as a catalog key, or nil when they differ or have

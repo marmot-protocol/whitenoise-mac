@@ -134,28 +134,40 @@ private struct AccountSetupRelayOverview: View {
     }
 
     private func overview(_ plan: AccountSetupRelayPlan) -> some View {
-        let showsResult = !isWorking && !plan.showsFailureNotice && (!plan.offersNoAction || plan.isInterrupted)
+        let saving = active == .approve || active == .useDefaults
+        let issues = plan.issueLists
         return AccountSetupStepLayout {
-            AccountSetupStepTitle(step: step, headingKey: showsResult ? plan.statusTitleKey : nil)
+            AccountSetupStepTitle(step: step, headingKey: plan.headingKey(isBusy: model.isBusy, active: active))
         } content: {
+            // A disclosure belongs outside the notice, before the separate list of search destinations.
+            if !isWorking, issues.details.count > 0 {
+                AccountSetupRelayIssues(issues: issues.details)
+                    .padding(.bottom, plan.contextKeys.isEmpty ? 0 : OnboardingLayout.actionSpacing)
+            }
+            // A session error owns the notice. Keep this check’s cause beside its guidance.
+            if !isWorking, plan.error != nil, issues.cause.count > 0 {
+                AccountSetupRelayIssues(issues: issues.cause)
+            }
             guidance(plan)
             if let list = plan.addressList(defaultRelays: defaultRelays, searchRelays: MarmotClient.seedRelays) {
                 AccountSetupRelayAddressList(
                     headerKey: list.headerKey, entries: list.entries, isProposal: plan.proposal != nil
                 )
             }
+            if !isWorking || saving, plan.primaryAction == .approve, plan.proposal?.inconclusive == true {
+                Text(L10n.string("The check was incomplete. Some relays may have newer settings.", locale: locale))
+                    .font(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if !isWorking {
-                if plan.primaryAction == .approve, plan.proposal?.inconclusive == true {
-                    Text(L10n.string("Some relays didn’t answer. They may have newer settings.", locale: locale))
-                        .font(.body)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
                 AccountSetupNoActionLines(step: step, snapshot: model.settledSnapshot)
-                failure(plan)
+                failure(plan, issues: issues.cause)
             }
         } actions: {
-            AccountSetupRelayActions(plan: plan, model: model, active: active) { action in
-                start(action, plan: plan)
+            if !model.isBusy || active != nil {
+                AccountSetupRelayActions(plan: plan, model: model, active: active) { action in
+                    start(action, plan: plan)
+                }
             }
         }
         .alert(L10n.string("Save Relays Anyway?", locale: locale), isPresented: $confirmsInconclusive) {
@@ -166,7 +178,7 @@ private struct AccountSetupRelayOverview: View {
         } message: {
             Text(
                 L10n.string(
-                    "Some relays didn’t answer, so White Noise couldn’t check them for newer relay settings. Saving now may replace settings you made elsewhere.",
+                    "White Noise couldn’t finish checking for newer relay settings. Saving now may replace settings you made elsewhere.",
                     locale: locale))
         }
     }
@@ -180,23 +192,9 @@ private struct AccountSetupRelayOverview: View {
                 }
             } else if active == .discard || (active == .edit && plan.proposal != nil) {
                 Text(L10n.string("These changes haven’t been shared yet.", locale: locale))
-            } else if active == .approve || active == .useDefaults {
-                if let key = plan.publicationKey { Text(L10n.string(key, locale: locale)) }
-            } else if !isWorking, !plan.isInterrupted || plan.offersNoAction {
-                let messages = plan.messageKeys
-                let findings = plan.guidanceFindings
-                if !messages.isEmpty || !AccountSetupFindingLines.problems(in: findings).isEmpty {
-                    let facts = plan.retryFacts
-                    VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
-                        ForEach(messages, id: \.self) { Text(L10n.string($0, locale: locale)) }
-                        if facts.isEmpty {
-                            AccountSetupFindingLines(findings: findings)
-                        } else {
-                            ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
-                                retryFact(key: fact.key, endpoint: fact.endpoint)
-                            }
-                        }
-                    }
+            } else if !plan.isInterrupted || plan.offersNoAction {
+                ForEach(isWorking ? plan.contextKeys : plan.messageKeys, id: \.self) {
+                    Text(L10n.string($0, locale: locale))
                 }
             }
         }
@@ -205,22 +203,8 @@ private struct AccountSetupRelayOverview: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// Give every endpoint the same emphasis when a retry changes the copy for some rows.
-    private func retryFact(key: String, endpoint: String?) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(L10n.string(key, locale: locale))
-            if let endpoint {
-                Text(String(endpoint.prefix(200)))
-                    .font(.caption)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
-            }
-        }
-    }
-
     @ViewBuilder
-    private func failure(_ plan: AccountSetupRelayPlan) -> some View {
+    private func failure(_ plan: AccountSetupRelayPlan, issues: AccountSetupRelayPlan.Issues) -> some View {
         if plan.isInterrupted && plan.showsFailureNotice {
             AccountSetupCallout(titleKey: plan.statusTitleKey, symbol: "network", isError: true) {
                 ForEach(plan.messageKeys, id: \.self) {
@@ -229,13 +213,13 @@ private struct AccountSetupRelayOverview: View {
                 if let error = plan.error { Text(error) }
             }
         } else if let error = plan.error {
-            AccountSetupCallout(titleKey: "Couldn’t Finish Relay Setup", symbol: "network", isError: true) {
+            AccountSetupCallout(titleKey: plan.errorTitleKey, symbol: "network", isError: true) {
                 Text(error)
             }
         } else if plan.showsFailureNotice {
             AccountSetupCallout(titleKey: plan.statusTitleKey, symbol: "network", isError: true) {
+                AccountSetupRelayIssues(issues: issues)
                 if let hint = plan.checkHintKey { Text(L10n.string(hint, locale: locale)) }
-                AccountSetupFindingLines(findings: plan.listedFindings)
             }
         }
     }
@@ -275,6 +259,54 @@ private struct AccountSetupRelayOverview: View {
     }
 }
 
+/// One issue reads directly under the heading or in the failure notice. More than one can
+/// be inspected by address without pushing the search choices off the screen.
+private struct AccountSetupRelayIssues: View {
+    @Environment(\.locale) private var locale
+    let issues: AccountSetupRelayPlan.Issues
+    @State private var expanded = false
+
+    var body: some View {
+        if issues.count > 1 {
+            DisclosureGroup(isExpanded: $expanded) {
+                VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
+                    ForEach(issues.groups) { group in
+                        reasons(group)
+                    }
+                }
+                .padding(.top, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } label: {
+                let key = expanded ? "Hide %lld issues" : "Show %lld issues"
+                Text(L10n.plural(key, Int64(issues.count), locale: locale))
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.primary)
+            }
+            .controlSize(.regular)
+        } else if let group = issues.groups.first {
+            reasons(group)
+        }
+    }
+
+    private func reasons(_ group: AccountSetupRelayPlan.Issues.Group) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let endpoint = group.endpoint {
+                Text(verbatim: endpoint)
+                    .font(.caption)
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    .textSelection(.enabled)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(group.reasons.enumerated()), id: \.offset) { _, key in
+                    Text(L10n.string(key, locale: locale))
+                        .foregroundStyle(Color(nsColor: .labelColor))
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 /// A relay step's buttons, stacked at the card's focused width: the alternatives first, and the
 /// primary action — usually Use Default Relays — at the bottom, where the eye ends (M-108).
 struct AccountSetupRelayActions: View {
@@ -298,8 +330,10 @@ struct AccountSetupRelayActions: View {
     private func button(_ action: AccountSetupRelayPlan.Action, primary: Bool) -> some View {
         let loading = active == action
         let key = loading ? plan.progressKey(action) : plan.titleKey(action, isPrimary: primary)
+        let quiet = action == .retry || (action == .edit && plan.proposal == nil)
         return OnboardingActionButton(
-            title: L10n.string(key, locale: locale), tier: primary ? .primary : .secondary, isLoading: loading
+            title: L10n.string(key, locale: locale), tier: primary ? .primary : quiet ? .plain : .secondary,
+            isLoading: loading
         ) {
             guard canRun else { return }
             perform(action)
@@ -602,6 +636,21 @@ struct AccountSetupRelayDraftEditor: View {
             step: .relays, status: .needsInput,
             findings: [.preview(issue: .missing, endpoint: nil)],
             actions: [.useRecommendedRelays, .editRelays, .editDiscoveryRelays, .retry], checkedAt: nil
+        )
+    ])
+    AccountSetupStepScreen(model: model, step: .relays)
+}
+
+#Preview("Relays: issues by address") {
+    let model = OnboardingCoordinator.preview(steps: [
+        OnboardingStepStateFfi(
+            step: .relays, status: .needsInput,
+            findings: [
+                .preview(issue: .noUsableRoute, endpoint: "wss://relay.example.org"),
+                .preview(issue: .paymentRequired, endpoint: "wss://relay.example.org"),
+                .preview(issue: .unreachable, endpoint: "wss://another.example.org"),
+            ],
+            actions: [.retry, .editRelays, .editDiscoveryRelays], checkedAt: nil
         )
     ])
     AccountSetupStepScreen(model: model, step: .relays)
