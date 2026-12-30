@@ -64,11 +64,17 @@ struct AccountSetupProfileStep: View {
                         avatar: avatar,
                         displayName: displayName,
                         isEnabled: isEnabled,
+                        photoError: photoError,
                         choosePhoto: {
+                            guard isEnabled else { return }
                             photoError = nil
                             isFileImporterPresented = true
                         },
-                        removePhoto: { avatar = nil }
+                        removePhoto: {
+                            guard isEnabled else { return }
+                            avatar = nil
+                            photoError = nil
+                        }
                     )
                 }
             } else {
@@ -110,7 +116,7 @@ struct AccountSetupProfileStep: View {
             }
 
             AccountSetupNoActionLines(step: .profile, snapshot: model.settledSnapshot)
-            AccountSetupErrorLine(message: photoError ?? model.error)
+            AccountSetupErrorLine(message: model.error)
         } actions: {
             if model.showsActions { profileActions(plan) }
         }
@@ -146,6 +152,7 @@ struct AccountSetupProfileStep: View {
         }
         if plan.canCancelRepair {
             profileButton("Discard Changes", working: "Discarding Changes…", tier: .secondary) {
+                photoError = nil
                 await model.cancelRepair()
             }
         }
@@ -156,11 +163,15 @@ struct AccountSetupProfileStep: View {
                 isEnabled: hasSomethingToSave,
                 isDefault: !isAboutFocused
             ) {
-                await model.saveProfile(displayName: displayName, about: about, avatar: avatar)
+                // A failed save leaves the draft and its separate photo issue in place.
+                if await model.saveProfile(displayName: displayName, about: about, avatar: avatar) {
+                    photoError = nil
+                }
             }
             .accessibilityIdentifier("onboarding.account-setup.save-profile")
         case .retry:
             profileButton("Try Again", working: plan.retryProgressKey, isDefault: true) {
+                photoError = nil
                 await model.retry(.profile)
             }
             .accessibilityIdentifier("onboarding.account-setup.retry-profile")
@@ -252,12 +263,9 @@ struct AccountSetupProfileStep: View {
             model: model,
             active: Binding(get: { active }, set: { active = $0 == nil ? nil : working }),
             isEnabled: isEnabled,
-            isDefault: isDefault
-        ) {
-            // A failed photo pick must not mask the result of the new submission.
-            photoError = nil
-            await action()
-        }
+            isDefault: isDefault,
+            action: action
+        )
     }
 
     /// The coordinator keeps the previous failure until a replacement snapshot arrives.
@@ -401,6 +409,7 @@ struct AccountSetupProfileAvatar: View {
     let avatar: SignUpProfileImage?
     let displayName: String
     var isEnabled = true
+    var photoError: String?
     let choosePhoto: () -> Void
     let removePhoto: () -> Void
 
@@ -429,6 +438,7 @@ struct AccountSetupProfileAvatar: View {
             .onboardingActionTier(.secondary)
             .controlSize(OnboardingLayout.signUpPhotoPillControlSize)
             .disabled(!isEnabled)
+            .onboardingPhotoControl(error: photoError)
         }
         .frame(maxWidth: .infinity)
     }
