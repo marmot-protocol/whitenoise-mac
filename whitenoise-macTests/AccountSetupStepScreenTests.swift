@@ -462,6 +462,51 @@ import Testing
         model.stop()
     }
 
+    @Test func blockedRelayFindingsLeaveTheNextActionToTheChecklist() {
+        let endpoint = "wss://busy.example.com"
+        let findings: [OnboardingFindingFfi] = [
+            .preview(issue: .rateLimited, endpoint: endpoint),
+            .preview(issue: .recordChanged, endpoint: nil),
+            .preview(issue: .futureDated, endpoint: nil),
+            .preview(issue: .publicationFailed, endpoint: nil),
+            .preview(issue: .inspectionCompleted, endpoint: "wss://ok.example.com"),
+        ]
+        for step in [OnboardingStepFfi.relays, .inboxRelays] {
+            let model = OnboardingCoordinator.preview(steps: [F.step(step, .retryableFailure, findings: findings)])
+            let feedback = AccountSetupStepFeedback(model: model, step: step)
+            #expect(feedback.recovery == .cancelSignIn)
+            let reasons = AccountSetupFindingLines.problems(in: findings, feedback: feedback)
+            #expect(
+                reasons.map(\.key) == [
+                    "A relay is limiting requests.", "The published settings changed.",
+                    "The published settings have a future date.", "Publishing didn’t finish. Your progress is saved.",
+                ])
+            #expect(reasons.compactMap(\.endpoint) == [endpoint])
+        }
+
+        let retry = F.step(.keyPackage, .retryableFailure, findings: [findings[0]], actions: [.retry])
+        let feedback = AccountSetupStepFeedback(model: .preview(steps: [retry]), step: .keyPackage)
+        #expect(feedback.recovery == nil)
+        let reasons = AccountSetupFindingLines.problems(in: retry.findings, feedback: feedback)
+        #expect(reasons.first?.key == AccountSetupGuide.issueKey(.rateLimited))
+    }
+
+    @Test func aBlockedProfileExplainsTheLookupFailure() {
+        let cases: [(OnboardingIssueFfi, String)] = [
+            (.missing, "We couldn’t get your profile details."),
+            (.malformed, "We found profile information, but couldn’t read it."),
+            (.unreachable, "We couldn’t connect to the service that provides your profile."),
+            (.timedOut, "The service we checked took too long to respond."),
+        ]
+        for (issue, reason) in cases {
+            let step = F.step(.profile, .retryableFailure, findings: [.preview(issue: issue, endpoint: nil)])
+            let feedback = AccountSetupStepFeedback(model: .preview(steps: [step]), step: .profile)
+            #expect(feedback.recovery == .cancelSignIn)
+            let reasons = AccountSetupFindingLines.problems(in: step.findings, feedback: feedback)
+            #expect(reasons.map(\.key) == [reason])
+        }
+    }
+
     /// Every fault MarmotKit can report has its own line of copy; a relay that answered has none.
     @Test func everyFindingHasItsOwnLine() {
         let issues: [OnboardingIssueFfi] = [

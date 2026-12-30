@@ -15757,6 +15757,71 @@
         }
       }
     },
+    "A relay is limiting requests.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Relay begrenzt Anfragen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relé está limitando las solicitudes."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Välitin rajoittaa pyyntöjä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relais limite les requêtes."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relay sta limitando le richieste."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um relay está limitando as solicitações."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ретранслятор ограничивает запросы."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir röle istekleri sınırlıyor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "某个中继正在限制请求。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "某個中繼正在限制請求。"
+          }
+        }
+      }
+    },
     "A relay is limiting requests. Retry in a moment.": {
       "comment": "Account setup finding: a relay answered that it is rate limiting this client.",
       "extractionState": "manual",
@@ -146220,6 +146285,72 @@
         }
       }
     },
+    "The published settings changed.": {
+      "comment": "Relay setup finding when no further check is offered or a later attempt has its own error.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die veröffentlichten Einstellungen haben sich geändert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los ajustes publicados cambiaron."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Julkaistut asetukset muuttuivat."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les paramètres publiés ont changé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le impostazioni pubblicate sono cambiate."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As configurações publicadas mudaram."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Опубликованные настройки изменились."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yayınlanmış ayarlar değişti."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已发布的设置已更改。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已發布的設定已變更。"
+          }
+        }
+      }
+    },
     "The published settings changed. Check again before approving a repair.": {
       "extractionState": "manual",
       "localizations": {
@@ -146429,6 +146560,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "已發布的設定日期在未來。請檢查裝置時鐘後重試。"
+          }
+        }
+      }
+    },
+    "The published settings have a future date.": {
+      "comment": "Setup finding when the step has no available action on this Mac.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die veröffentlichten Einstellungen haben ein zukünftiges Datum."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los ajustes publicados tienen una fecha futura."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Julkaistuissa asetuksissa on tuleva päivämäärä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les réglages publiés sont datés dans le futur."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le impostazioni pubblicate hanno una data futura."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As configurações publicadas têm uma data futura."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Опубликованные настройки датированы будущим."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yayımlanan ayarların tarihi gelecekte."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已发布的设置日期在未来。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已發佈的設定日期在未來。"
           }
         }
       }

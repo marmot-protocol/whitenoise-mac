@@ -32,13 +32,13 @@ struct AccountSetupStepScreen: View {
             case .relays, .inboxRelays:
                 AccountSetupRelayStep(model: model, step: step)
             case .singleDevice:
-                AccountSetupCheckStep(model: model, check: .devices, error: feedback.actionError)
+                AccountSetupCheckStep(model: model, check: .devices, feedback: feedback)
                     .accountSetupStepBack(.backToSetup { model.endReview() }, isEnabled: !model.isBusy)
             case .keyPackage:
-                AccountSetupCheckStep(model: model, check: .secureMessaging, error: feedback.actionError)
+                AccountSetupCheckStep(model: model, check: .secureMessaging, feedback: feedback)
                     .accountSetupStepBack(.backToSetup { model.endReview() }, isEnabled: !model.isBusy)
             case .follows:
-                AccountSetupCheckStep(model: model, check: .follows, error: feedback.actionError)
+                AccountSetupCheckStep(model: model, check: .follows, feedback: feedback)
                     .accountSetupStepBack(.backToSetup { model.endReview() }, isEnabled: !model.isBusy)
             }
         }
@@ -312,36 +312,43 @@ struct AccountSetupFindingLines: View {
     /// A failed action can carry its own recovery instructions. Keep the publication
     /// checkpoint without telling the user to retry twice, or to press a missing button.
     static func problems(
-        in findings: [OnboardingFindingFfi], step: OnboardingStepFfi? = nil, canResumePublication: Bool = false,
-        hasRetryError: Bool = false
+        in findings: [OnboardingFindingFfi], feedback: AccountSetupStepFeedback? = nil,
+        canResumePublication: Bool = false, hasRetryError: Bool = false
     ) -> [(key: String, endpoint: String?)] {
         findings.compactMap { finding in
             // Only a retry of this step supersedes its signer result. A session error can
             // arrive independently, for example while subscribing to checkpoint updates.
             if hasRetryError, [.signerRejected, .signerUnavailable].contains(finding.issue) { return nil }
-            if step == .profile, finding.issue == .missing {
-                return ("We couldn’t get your profile details.", finding.endpoint)
-            }
-            if step == .follows, finding.issue == .timedOut {
-                return ("The service we checked took too long to respond.", finding.endpoint)
-            }
-            if step == .singleDevice, finding.issue == .discoveryIncomplete {
-                return ("Other sign-ins could not be checked.", finding.endpoint)
-            }
-            if finding.issue == .publicationFailed {
-                let key =
-                    canResumePublication
-                    ? "Publishing didn’t finish. Try again to continue where you left off."
-                    : "Publishing didn’t finish. Your progress is saved."
-                return (key, finding.endpoint)
-            }
-            return AccountSetupGuide.issueKey(finding.issue).map { ($0, finding.endpoint) }
+            let key = reasonKey(for: finding.issue, feedback: feedback, canResumePublication: canResumePublication)
+            return key.map { ($0, finding.endpoint) }
+        }
+    }
+
+    /// On a blocked step, only the checklist can offer a way forward. Its instruction
+    /// follows the findings, so each finding here should explain only what happened.
+    private static func reasonKey(
+        for issue: OnboardingIssueFfi, feedback: AccountSetupStepFeedback?, canResumePublication: Bool
+    ) -> String? {
+        switch (feedback?.step, issue) {
+        case (.profile, .missing): "We couldn’t get your profile details."
+        case (.profile, .malformed): "We found profile information, but couldn’t read it."
+        case (.profile, .unreachable): "We couldn’t connect to the service that provides your profile."
+        case (.profile, .timedOut), (.follows, .timedOut): "The service we checked took too long to respond."
+        case (.singleDevice, .discoveryIncomplete): "Other sign-ins could not be checked."
+        case (_, .rateLimited) where feedback?.recovery != nil: "A relay is limiting requests."
+        case (_, .recordChanged) where feedback?.recovery != nil: "The published settings changed."
+        case (_, .futureDated) where feedback?.recovery != nil: "The published settings have a future date."
+        case (_, .publicationFailed):
+            canResumePublication
+                ? "Publishing didn’t finish. Try again to continue where you left off."
+                : "Publishing didn’t finish. Your progress is saved."
+        default: AccountSetupGuide.issueKey(issue)
         }
     }
 
     var body: some View {
         let problems = Self.problems(
-            in: findings, step: feedback?.step, canResumePublication: canResumePublication && actionError == nil,
+            in: findings, feedback: feedback, canResumePublication: canResumePublication && actionError == nil,
             hasRetryError: actionError != nil && feedback?.retryError != nil)
         if let actionError { Text(actionError) }
         if isFailure, problems.isEmpty, actionError == nil {
@@ -561,7 +568,7 @@ struct AccountSetupCheckStep: View {
     @Environment(\.locale) private var locale
     let model: OnboardingCoordinator
     let check: Check
-    let error: String?
+    let feedback: AccountSetupStepFeedback
     @State private var active: String?
 
     struct Check {
@@ -640,8 +647,9 @@ struct AccountSetupCheckStep: View {
     }
 
     @ViewBuilder private func result(_ state: OnboardingStepStateFfi) -> some View {
+        let error = feedback.actionError
         let choice = choiceKey(state.actions)
-        let problems = AccountSetupFindingLines.problems(in: state.findings, step: check.step)
+        let problems = AccountSetupFindingLines.problems(in: state.findings, feedback: feedback)
         let hasReason = !problems.isEmpty
         let failed =
             state.status == .retryableFailure || state.status == .waitingForSigner
