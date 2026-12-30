@@ -36,12 +36,11 @@ struct ProfileImageSourceMenu<Label: View>: View {
                     guard let url = urls.first else { return }
                     cropFile(at: url)
                 case .failure(let error):
-                    let message = UserFacingError.message(for: error)
                     switch destination {
                     case .activeAccount:
-                        workspace.setSettingsError(message)
+                        workspace.setSettingsError(UserFacingError.message(for: error))
                     case .signUpDraft:
-                        draftPhotoError?.wrappedValue = message
+                        draftPhotoError?.wrappedValue = OnboardingPhotoImport.message(for: error)
                     }
                 }
             }

@@ -65,10 +65,23 @@ struct OnboardingSignUpAvatar: View {
     }
 }
 
+/// Both draft pickers use the same recovery step for an unreadable file. Keep specific
+/// failures, such as missing permission, so the user knows what to fix.
+enum OnboardingPhotoImport {
+    static func message(for error: Error) -> String {
+        switch (error as? CocoaError)?.code {
+        case .fileReadCorruptFile, .fileReadUnknown:
+            L10n.string("This photo couldn’t be opened. Choose another photo.")
+        default:
+            UserFacingError.message(for: error)
+        }
+    }
+}
+
 extension View {
     /// Both drafts keep import errors under the photo control, aligned with the field labels.
     func onboardingPhotoControl(error: String?) -> some View {
-        VStack(spacing: OnboardingLayout.actionSpacing) {
+        VStack(spacing: WNInputMetrics.labelSpacing) {
             self
                 .onboardingActionTier(.secondary)
                 .controlSize(OnboardingLayout.signUpPhotoPillControlSize)

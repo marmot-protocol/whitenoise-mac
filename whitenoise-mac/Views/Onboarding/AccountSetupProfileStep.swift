@@ -182,7 +182,7 @@ struct AccountSetupProfileStep: View {
                     }
                 )
             case .failure(let error):
-                photoError = UserFacingError.message(for: error)
+                photoError = OnboardingPhotoImport.message(for: error)
             }
         }
         .avatarCropSheet($cropModel)

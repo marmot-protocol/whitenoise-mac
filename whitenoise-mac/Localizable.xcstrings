@@ -153443,6 +153443,72 @@
         }
       }
     },
+    "This photo couldn’t be opened. Choose another photo.": {
+      "comment": "Under the photo picker on the two onboarding profile forms when a selected file is unreadable.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Foto konnte nicht geöffnet werden. Wähle ein anderes Foto."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo abrir esta foto. Elige otra foto."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tätä kuvaa ei voitu avata. Valitse toinen kuva."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’ouvrir cette photo. Choisissez une autre photo."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile aprire questa foto. Scegli un’altra foto."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível abrir esta foto. Escolha outra foto."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось открыть это фото. Выберите другое фото."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu fotoğraf açılamadı. Başka bir fotoğraf seçin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法打开这张照片。请选择另一张照片。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法開啟這張照片。請選擇另一張照片。"
+          }
+        }
+      }
+    },
     "This poll can’t be displayed.": {
       "extractionState": "manual",
       "localizations": {
