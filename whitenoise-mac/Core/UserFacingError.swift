@@ -56,6 +56,8 @@ nonisolated enum UserFacingError {
             return failure(L10n.string("White Noise is shutting down."))
         case .Io:
             return failure(L10n.string("White Noise couldn’t read or write a file on this Mac."))
+        case .TransportClosed:
+            return failure(L10n.string("A relay could not be reached."))
         case .RuntimeBusy:
             return StartupFailure(
                 cause: .other,

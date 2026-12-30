@@ -28,6 +28,16 @@ struct OnboardingView: View {
     var addProfile: AddProfileSheetModel?
 
     var body: some View {
+        // Account setup inherits the card's hint. Other panes choose their own wording or placement.
+        let needsSetup =
+            model?.snapshot?.ready == false && model?.snapshot?.cancellationPending == false
+            && model?.recoveryRequired == false
+        presentedCard()
+            .environment(\.onboardingHeaderChatLink, chatLink(needsSetup ? .setup : .received))
+    }
+
+    @ViewBuilder
+    private func presentedCard() -> some View {
         // One card, wherever it stands (M-108): the Add Profile sheet over the signed-in app; in the
         // window's own content, the window itself when no other profile is signed in, and centred
         // in the window otherwise.
@@ -52,11 +62,7 @@ struct OnboardingView: View {
                 Self.showsAccountSetup(model)
                     || (expectsSetup && (model.recoveryRequired || (!model.hasReadCheckpoint && model.error != nil)))
             {
-                let needsSetup =
-                    model.snapshot?.ready == false && model.snapshot?.cancellationPending == false
-                    && !model.recoveryRequired
                 AccountSetupView(model: model)
-                    .environment(\.onboardingHeaderChatLink, chatLink(needsSetup ? .setup : .received))
             } else if expectsSetup && model?.hasReadCheckpoint != true {
                 // The new account owns the sheet while its existing checkpoint loads.
                 OnboardingLoadingPane()
@@ -65,6 +71,7 @@ struct OnboardingView: View {
                 switch workspace.authenticationMode {
                 case .landing:
                     OnboardingWelcomeView(chatLink: chatLink(isEnteringAccount ? .received : .welcome))
+                        .environment(\.onboardingHeaderChatLink, nil)
                 case .login:
                     OnboardingSignInView(addProfile: addProfile)
                         .environment(\.onboardingHeaderChatLink, chatLink(.received))

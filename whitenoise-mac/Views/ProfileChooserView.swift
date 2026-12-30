@@ -55,11 +55,11 @@ struct ProfileChooserView: View {
             }
             .frame(maxHeight: .infinity)
 
-            Button(action: onAddProfile) {
-                Text(L10n.string("Add Profile…", locale: locale))
-                    .frame(maxWidth: .infinity)
-            }
-            .wnSecondaryButtonStyle()
+            OnboardingActionButton(
+                title: L10n.string("Add Profile…", locale: locale),
+                tier: .secondary,
+                action: onAddProfile
+            )
             .onboardingPaneControls()
             .disabled(isBusy)
         }
