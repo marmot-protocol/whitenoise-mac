@@ -123,12 +123,31 @@ import Testing
                 actions: [.reconnectSigner, .retry])
         ])
         let waiting = AccountSetupProfilePlan(snapshot: snapshot)
-        #expect(waiting.messageKeys == ["Your signer is unavailable."])
+        #expect(waiting.messageKeys == ["Your signer is unavailable.", "Reconnect your signer or try again."])
         #expect(waiting.actionErrorContextKey == nil)
 
         snapshot.proposal = F.proposal(.profile, profile: F.profile(name: "Ada"))
         let interrupted = AccountSetupProfilePlan(snapshot: snapshot)
         #expect(interrupted.actionErrorContextKey == "Your Profile Update Didn’t Finish")
+        #expect(interrupted.messageKeys == waiting.messageKeys)
+    }
+
+    @Test func aDeclinedProfileRequestNamesOnlyTheAvailableRecoveryAction() {
+        var snapshot = F.snapshot(steps: [
+            F.step(
+                .profile, .waitingForSigner, findings: [.preview(issue: .signerRejected, endpoint: nil)],
+                actions: [.reconnectSigner])
+        ])
+        let reason = "Your signer declined the request."
+        #expect(
+            AccountSetupProfilePlan(snapshot: snapshot).messageKeys == [reason, "Reconnect your signer to continue."])
+        snapshot.proposal = F.proposal(.profile, profile: F.profile(name: "Ada"))
+        #expect(
+            AccountSetupProfilePlan(snapshot: snapshot).messageKeys == [
+                reason, "Reconnect your signer to finish publishing your changes.",
+            ])
+        snapshot.steps[0].actions = [.retry]
+        #expect(AccountSetupProfilePlan(snapshot: snapshot).messageKeys == [reason, "Try again to continue."])
     }
 
     @Test func anInterruptedProfilePublicationCanOnlyBeFinished() {

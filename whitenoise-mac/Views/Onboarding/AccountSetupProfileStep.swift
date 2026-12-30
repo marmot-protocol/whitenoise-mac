@@ -23,6 +23,7 @@ struct AccountSetupProfileStep: View {
     @State private var cropModel: AvatarCropViewModel?
     @State private var photoError: String?
     @State private var active: String?
+    @State private var noticeHeight: CGFloat = 0
     @State private var hasPrefilled = false
     /// The form as it opened, so leaving asks first only when something was changed since.
     @State private var initialDisplayName = ""
@@ -84,23 +85,31 @@ struct AccountSetupProfileStep: View {
                     hasPrefilledName: !(plan.profile?.displayName ?? plan.profile?.name ?? "").isEmpty,
                     isAboutFocused: $isAboutFocused
                 )
-            } else if !model.isWorking && !plan.offersNoAction {
+            } else if model.isRetrying {
+                // A checkpoint can clear the error mid-retry. Reserve the old notice's
+                // height so the pressed button stays in place as its spinner runs.
+                Color.clear.frame(height: noticeHeight)
+            } else if !plan.offersNoAction && !model.isWorking {
                 AccountSetupCallout(
-                    titleKey: model.actionError == nil ? plan.titleKey : "Unable to Continue Profile Setup",
+                    titleKey: model.noticeTitleKey,
                     symbol: "person.crop.circle", isError: true
                 ) {
-                    if let error = model.actionError {
-                        Text(error)
-                    } else {
-                        ForEach(plan.messageKeys, id: \.self) { Text(L10n.string($0, locale: locale)) }
+                    if let error = model.actionError { Text(error) }
+                    ForEach(model.noticeKeys(locale: locale), id: \.self) { key in
+                        Text(L10n.string(key, locale: locale))
                     }
+                }
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height
+                } action: {
+                    noticeHeight = $0
                 }
             }
 
             AccountSetupNoActionLines(step: .profile, snapshot: model.settledSnapshot)
             AccountSetupErrorLine(message: photoError ?? model.error)
         } actions: {
-            profileActions(plan)
+            if model.showsActions { profileActions(plan) }
         }
     }
 
@@ -257,31 +266,60 @@ struct AccountSetupProfileStep: View {
         let active: String?
         let isWorking: Bool
         let actionError: String?
+        private let isRetryFailure: Bool
 
         init(coordinator: OnboardingCoordinator, active: String?) {
             settledSnapshot = coordinator.settledSnapshot
             plan = AccountSetupProfilePlan(snapshot: settledSnapshot)
             self.active = active
             isWorking = coordinator.isBusy || active != nil
-            actionError = isWorking ? nil : (coordinator.retryError(for: .profile) ?? coordinator.error)
+            let retryError = coordinator.retryError(for: .profile)
+            isRetryFailure = retryError != nil
+            actionError = retryError ?? coordinator.error
         }
 
-        var error: String? { plan.canEdit || plan.offersNoAction ? actionError : nil }
+        var error: String? { !isWorking && (plan.canEdit || plan.offersNoAction) ? actionError : nil }
+        var isRetrying: Bool { active == plan.retryProgressKey }
         var showsProgress: Bool { isWorking && active == nil }
+
+        // A check started after reconnection has no pressed button. The old signer
+        // choices have expired, but a retry started here keeps its button and spinner.
+        var showsActions: Bool { !showsProgress || !plan.canReconnectSigner || plan.canEdit }
+
+        var noticeTitleKey: String {
+            actionError == nil || plan.isInterrupted ? plan.titleKey : "Unable to Continue Profile Setup"
+        }
+
+        // Only a failed profile retry supersedes the checkpoint's diagnosis.
+        private func contextKey(locale: Locale) -> String? {
+            guard let actionError else { return plan.resultKey }
+            let context = isRetryFailure ? plan.actionErrorContextKey : plan.resultKey
+            guard let context, actionError != L10n.string(plan.profileResultKey, locale: locale),
+                actionError != L10n.string(context, locale: locale)
+            else { return nil }
+            return context
+        }
+
+        func noticeKeys(locale: Locale) -> [String] {
+            guard let actionError else { return plan.messageKeys }
+            var keys: [String] = []
+            if let key = contextKey(locale: locale), key != noticeTitleKey { keys.append(key) }
+            if let key = plan.reconnectKey {
+                keys.append(key)
+            } else if plan.primaryAction == .retry,
+                actionError == L10n.string("Your signer declined the request.", locale: locale)
+                    || actionError == L10n.string("Your signer is unavailable.", locale: locale)
+            {
+                keys.append("Try again to continue.")
+            }
+            return keys
+        }
 
         func introKeys(hasEdits: Bool, locale: Locale) -> [String] {
             if showsProgress { return [plan.retryProgressKey] }
-            if !plan.canEdit, let actionError {
-                guard let context = plan.actionErrorContextKey else { return [] }
-                if actionError == L10n.string(plan.profileResultKey, locale: locale)
-                    || actionError == L10n.string(context, locale: locale)
-                {
-                    return []
-                }
-                return [context]
-            }
+            if plan.offersNoAction { return [contextKey(locale: locale)].compactMap { $0 } }
             let isSkipping = active == AccountSetupProfileStep.skippingKey
-            if !plan.canEdit && (plan.offersNoAction || isSkipping) { return [plan.resultKey] }
+            if !plan.canEdit && isSkipping { return [plan.resultKey] }
             if isSkipping && hasEdits {
                 return ["Your name, photo, and About won’t be saved."]
             }

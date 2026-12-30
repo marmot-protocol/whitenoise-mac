@@ -215,11 +215,57 @@ import Testing
         let repeated = AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: nil)
         #expect(repeated.actionError == failure)
         #expect(repeated.introKeys(hasEdits: false, locale: .current).isEmpty)
+        #expect(repeated.noticeKeys(locale: .current) == ["Reconnect your signer or try again."])
 
         let editable = F.step(.profile, .needsInput, actions: [.editProfile])
         subscription.deliver(F.snapshot(steps: [editable], revision: 2))
         try #require(await waitFor { model.snapshot?.revision == 2 })
         #expect(AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: nil).actionError == nil)
+    }
+
+    @Test func onlyAnExplicitProfileRetryKeepsTheSignerButtonsWhileChecking() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let waiting = F.step(.profile, .waitingForSigner, actions: [.reconnectSigner, .retry])
+        let model = await F.coordinator(F.snapshot(steps: [waiting]), runtime: runtime)
+        model.review(.profile)
+        runtime.onboardingRunGate.isEnabled = true
+        let check = Task { await model.run() }
+        await runtime.onboardingRunGate.waitUntilReached()
+
+        // Same settled checkpoint, but the step has no pressed button after reconnection.
+        let resumed = AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: nil)
+        #expect(!resumed.showsActions)
+        #expect(resumed.introKeys(hasEdits: false, locale: .current) == ["Checking Your Profile…"])
+        let retry = AccountSetupProfileStep.ProfilePresentation(
+            coordinator: model, active: resumed.plan.retryProgressKey)
+        #expect(retry.showsActions)
+        #expect(retry.introKeys(hasEdits: false, locale: .current).isEmpty)
+
+        runtime.onboardingRunGate.release()
+        await check.value
+        #expect(AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: nil).showsActions)
+    }
+
+    @Test(arguments: [false, true])
+    func aSeparateSetupFailureDoesNotReplaceTheProfileDiagnosis(canRetry: Bool) async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let unreadable = F.step(
+            .profile, .retryableFailure, findings: [.preview(issue: .malformed, endpoint: nil)],
+            actions: canRetry ? [.retry] : [])
+        let model = await F.coordinator(F.snapshot(steps: [unreadable]), runtime: runtime)
+        runtime.runOnboardingError = MarmotKitError.ExternalSignerRejected
+        await model.run()
+        model.review(.profile)
+
+        let profile = AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: nil)
+        #expect(profile.actionError == L10n.string("Your signer declined the request."))
+        let diagnosis = "We found profile information, but couldn’t read it."
+        let locale = AppLanguage.currentLocale
+        if canRetry {
+            #expect(profile.noticeKeys(locale: locale) == [diagnosis, "Try again to continue."])
+        } else {
+            #expect(profile.introKeys(hasEdits: false, locale: locale) == [diagnosis])
+        }
     }
 
     /// A pending check whose run throws, instead of returning a failed step, is not run again

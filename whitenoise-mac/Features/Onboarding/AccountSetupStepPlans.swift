@@ -65,14 +65,18 @@ struct AccountSetupProfilePlan: Equatable {
         return profileResultKey
     }
 
-    /// A failed retry can leave the previous signer finding in the snapshot. Only the
-    /// profile lookup or unfinished publication still gives context to the new failure.
+    /// A failed command can leave old findings in the snapshot. Keep the publication
+    /// state and explicitly historical timeout, never another current-sounding failure.
     var actionErrorContextKey: String? {
-        if !isInterrupted, profile == nil {
-            if lookupIssue == .timedOut { return "The earlier profile check timed out." }
-            if lookupIssue == nil, signerIssue != nil { return nil }
-        }
-        return profileResultKey
+        if isInterrupted || profile != nil { return profileResultKey }
+        return lookupIssue == .timedOut ? "The earlier profile check timed out." : nil
+    }
+
+    var reconnectKey: String? {
+        guard canReconnectSigner else { return nil }
+        if primaryAction == .retry { return "Reconnect your signer or try again." }
+        return isInterrupted
+            ? "Reconnect your signer to finish publishing your changes." : "Reconnect your signer to continue."
     }
 
     var profileResultKey: String {
@@ -91,10 +95,13 @@ struct AccountSetupProfilePlan: Equatable {
         if isInterrupted {
             var keys: [String] = []
             if let signerIssue, let reason = AccountSetupGuide.issueKey(signerIssue) { keys.append(reason) }
-            if primaryAction == .reconnectSigner {
-                keys.append("Reconnect your signer to finish publishing your changes.")
-            } else if canRetry && keys.isEmpty {
-                keys.append("We couldn’t finish sharing your changes. Try again to complete the update.")
+            if let reconnectKey {
+                keys.append(reconnectKey)
+            } else if canRetry {
+                keys.append(
+                    signerIssue == nil
+                        ? "We couldn’t finish sharing your changes. Try again to complete the update."
+                        : "Try again to continue.")
             }
             return keys
         }
@@ -104,14 +111,15 @@ struct AccountSetupProfilePlan: Equatable {
                 "These changes haven’t been shared yet. Check the details below, then save to update your public profile."
             ]
         }
-        let result = resultKey
-        if !canRetry || signerIssue != nil || profile != nil {
-            return canSkip ? [result, "You can continue signing in without changing your profile."] : [result]
+        var keys = [resultKey]
+        if let reconnectKey { keys.append(reconnectKey) }
+        if canRetry && !canReconnectSigner && profile == nil {
+            keys.append(
+                canSkip ? "Try again, or continue signing in without changing your profile." : "Try again to continue.")
+        } else if canSkip {
+            keys.append("You can continue signing in without changing your profile.")
         }
-        return [
-            result,
-            canSkip ? "Try again, or continue signing in without changing your profile." : "Try again to continue.",
-        ]
+        return keys
     }
 
     /// The metadata Save publishes, or nil when the form holds nothing to publish. The single Name
