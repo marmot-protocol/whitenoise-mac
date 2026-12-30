@@ -187,6 +187,9 @@ extension WorkspaceState {
         if let client {
             missingChatIds.formUnion(
                 ReadAloudAutoReadFileStore.chats(accountId: account.id, storageRootPath: client.storageRootPath))
+            missingChatIds.formUnion(
+                MessageTranslationSettingsFileStore.chatsWithChoice(
+                    accountId: account.id, storageRootPath: client.storageRootPath))
         }
         missingChatIds.subtract(rows.map(\.row.groupIdHex))
         var successors: [String: String] = [:]
@@ -361,6 +364,9 @@ extension WorkspaceState {
             ReadAloudAutoReadFileStore.moveChat(
                 from: predecessorGroupIdHex, to: successorGroupIdHex, accountId: accountId,
                 storageRootPath: client.storageRootPath)
+            MessageTranslationSettingsFileStore.moveChat(
+                from: predecessorGroupIdHex, to: successorGroupIdHex, accountId: accountId,
+                storageRootPath: client.storageRootPath)
             ChatReplacement(
                 accountId: accountId, oldGroupIdHex: predecessorGroupIdHex, newGroupIdHex: successorGroupIdHex
             ).announce(from: client)
@@ -368,8 +374,11 @@ extension WorkspaceState {
         let oldKey = ComposerDraftKey(accountId: accountId, chatId: predecessorGroupIdHex)
         let newKey = ComposerDraftKey(accountId: accountId, chatId: successorGroupIdHex)
         // The composer moves as a whole, and only while the new chat has none of its own: once that one
-        // has read the draft MDK moved, the old composer is out of date.
-        if composerDraftRestores[newKey] != .settled {
+        // has read the draft MDK moved, the old composer is out of date. A chat that only its stored
+        // settings still name has no composer to move, and leaves the new chat's as it is.
+        let oldChatHasComposer =
+            editingMessageContextByConversation[oldKey] != nil || !composerDraftContents(for: oldKey).isEmpty
+        if oldChatHasComposer, composerDraftRestores[newKey] != .settled {
             draftTextByConversation[newKey] = draftTextByConversation.removeValue(forKey: oldKey)
             composerMentionSelectionsByConversation[newKey] =
                 composerMentionSelectionsByConversation.removeValue(forKey: oldKey)

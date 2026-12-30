@@ -59,7 +59,8 @@ nonisolated enum AutomaticTranslationMode: Hashable, Sendable {
 }
 
 /// The account's translation choices: which language messages are translated into, whether they are
-/// translated without being asked, and whether Apple Translation exists here at all. Lives on `AccountScope`, so switching accounts swaps it.
+/// translated without being asked, and whether Apple Translation exists here at all. Lives on
+/// `AccountScope`, so switching accounts swaps it.
 @MainActor
 @Observable
 final class MessageTranslationSettingsViewModel {
@@ -187,6 +188,15 @@ final class MessageTranslationSettingsViewModel {
             }
         guard saveAutomatic({ $0.automaticByChat[groupIdHex] = choice }) else { return }
         automaticByChat[groupIdHex] = choice
+        automaticDidChange?()
+    }
+
+    /// MDK replaced a chat, and its stored choice has moved to the new one: the copy here follows.
+    func chatWasReplaced(_ oldGroupIdHex: String, by newGroupIdHex: String) {
+        var record = MessageTranslationSettingsRecord(automaticByChat: automaticByChat)
+        record.moveChat(from: oldGroupIdHex, to: newGroupIdHex)
+        guard record.automaticByChat != automaticByChat else { return }
+        automaticByChat = record.automaticByChat
         automaticDidChange?()
     }
 
