@@ -289,25 +289,23 @@ private struct AccountSetupRelayEditorPane: View {
             requestedReview = false
             listProblem = nil
         }
-        // Edits to another row or to Read/Write don't correct a bad URL.
+        // Keep each error with its row until that issue is resolved or the row is removed.
         rowProblems = rowProblems.filter { id, issue in
-            guard let row = current.entries.first(where: { $0.id == id }) else { return false }
-            if issue == .invalidAddress {
-                return previous.entries.first(where: { $0.id == id })?.address == row.address
-            }
-            return row.needsCorrection(for: issue)
+            current.entries.first(where: { $0.id == id })?.problem(for: step) == issue
         }
     }
 
     private func review(using proxy: ScrollViewProxy) async {
         switch draft.selection(for: step) {
         case .failure(let found):
-            let rows = draft.entries.filter { $0.needsCorrection(for: found) }
-            rowProblems = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, found) })
+            // A missing role can precede a malformed URL. Reveal the first problem in screen order.
+            let rows = draft.entries.compactMap { entry in
+                entry.problem(for: step).map { (entry.id, $0) }
+            }
+            rowProblems = Dictionary(uniqueKeysWithValues: rows)
             listProblem = rows.isEmpty ? found : nil
-            // A long list can put the first field that needs attention well above the button.
-            if let row = rows.first {
-                proxy.scrollTo(row.id, anchor: .center)
+            if let (id, _) = rows.first {
+                proxy.scrollTo(id, anchor: .center)
             } else {
                 proxy.scrollTo(AccountSetupRelayFormTarget.submit, anchor: .center)
             }
@@ -356,7 +354,7 @@ private struct AccountSetupRelaySearchPane: View {
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
 
-            VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
+            VStack(alignment: .leading, spacing: WNInputMetrics.labelSpacing) {
                 WNInput(
                     label: L10n.string("Relay URL", locale: locale),
                     prompt: "wss://relay.example.com",
@@ -387,22 +385,43 @@ private struct AccountSetupRelaySearchPane: View {
             return
         }
         await model.setDiscoveryRelays([trimmed])
-        let result = model.settledSnapshot?.steps.first { $0.step == step }
-        let connectionFailed = result?.findings.contains { $0.issue == .unreachable || $0.issue == .timedOut } == true
-        if model.error == nil, result?.status != .retryableFailure {
-            close()
-        } else if model.error == UserFacingError.message(for: MarmotKitError.TransportClosed)
-            || (model.error == nil && connectionFailed)
-        {
-            // A thrown error only carries localized copy. Use findings for a returned failure,
-            // never to override a more specific error with advice from an earlier snapshot.
-            searchError = L10n.string("Please check your connection and try again.", locale: locale)
-        } else {
+        // A thrown error leaves the last snapshot in place. Its findings belong to an earlier check.
+        if let error = model.error {
             searchError =
-                model.error
-                ?? L10n.string(
-                    "Try again or enter another relay address you’ve used with this profile.", locale: locale)
+                error == UserFacingError.message(for: MarmotKitError.TransportClosed)
+                ? L10n.string("Please check your connection and try again.", locale: locale) : error
+        } else if let result = model.settledSnapshot?.steps.first(where: { $0.step == step }),
+            result.status == .retryableFailure
+        {
+            searchError = L10n.string(searchFailureKey(result.findings), locale: locale)
+        } else {
+            close()
         }
+    }
+
+    private func searchFailureKey(_ findings: [OnboardingFindingFfi]) -> String {
+        // Only explain a lookup failure here. A problem with a published list or a previous
+        // repair does not describe the search the user just made.
+        let issues = findings.filter {
+            ($0.context == .recordDiscovery || $0.context == .unknown)
+                && $0.purpose != .eventPublication && $0.outcome != .success
+        }.map(\.issue)
+        if issues.contains(.rateLimited) {
+            return "Too many requests. Try searching again in a moment."
+        }
+        if issues.contains(.authenticationRequired) {
+            return "A relay requires authentication. Try a different relay address."
+        }
+        if issues.contains(.paymentRequired) {
+            return "A relay requires payment. Try a different relay address."
+        }
+        if issues.contains(.accessRestricted) {
+            return "A relay restricted access. Try a different relay address."
+        }
+        if issues.contains(.unreachable) || issues.contains(.timedOut) {
+            return "Please check your connection and try again."
+        }
+        return "Try again or enter another relay address you’ve used with this profile."
     }
 }
 
@@ -434,17 +453,19 @@ private struct AccountSetupRelayForm<Content: View>: View {
         AccountSetupStepLayout {
             AccountSetupStepTitle(step: step, headingKey: headingKey)
         } content: {
-            content(idle)
-                .onSubmit(submitIfEnabled)
-        } actions: {
-            // Cancel can open a discard confirmation. Keep the notice in place behind it so
-            // the form only scrolls when the failure appears after a review.
-            if !model.isBusy, !working, let failure {
-                AccountSetupCallout(titleKey: failureTitleKey, symbol: "network", isError: true) {
-                    Text(failure)
+            VStack(alignment: .leading, spacing: 24) {
+                content(idle)
+                // Keep the notice in place behind a discard confirmation. Only a fresh failure
+                // should scroll the form back down to the actions.
+                if !model.isBusy, !working, let failure {
+                    AccountSetupCallout(titleKey: failureTitleKey, symbol: "network", isError: true) {
+                        Text(failure)
+                    }
+                    .onAppear(perform: revealFailure)
                 }
-                .onAppear(perform: revealFailure)
             }
+            .onSubmit(submitIfEnabled)
+        } actions: {
             AccountSetupStepButton(
                 titleKey: "Cancel", tier: .secondary, model: model, active: $active, isCancel: true
             ) {
@@ -533,18 +554,15 @@ private extension AccountSetupRelayDraft {
 }
 
 private extension AccountSetupRelayDraft.Entry {
-    func needsCorrection(for problem: AccountSetupRelayDraft.Problem) -> Bool {
-        guard !normalizedAddress.isEmpty else { return false }
-        switch problem {
-        case .invalidAddress: return !isValidAddress
-        case .missingUse: return !reads && !writes
-        case .empty, .noWriteRelay, .tooMany: return false
-        }
+    func problem(for step: OnboardingStepFfi) -> AccountSetupRelayDraft.Problem? {
+        guard !normalizedAddress.isEmpty else { return nil }
+        if !isValidAddress { return .invalidAddress }
+        if step != .inboxRelays, !reads, !writes { return .missingUse }
+        return nil
     }
 }
 
-/// The relay list being edited: one address field per relay with its Read and Write uses, a
-/// remove button, and Add Relay under them.
+/// Add Relay opens a field and puts the caret there. Removing the last row leaves an empty draft.
 struct AccountSetupRelayDraftEditor: View {
     @Environment(\.locale) private var locale
     @Binding var draft: AccountSetupRelayDraft
@@ -552,71 +570,34 @@ struct AccountSetupRelayDraftEditor: View {
     var isEnabled = true
     var rowProblems: [UUID: AccountSetupRelayDraft.Problem] = [:]
     var listProblem: AccountSetupRelayDraft.Problem?
-    /// The field that takes the caret as the editor opens: the first one still empty, so opening
-    /// the editor on an empty list starts typing without a click. Settled once, on appearance, so
-    /// filling that field never hands focus on to the next empty one.
-    @State private var initialFocusID: AccountSetupRelayDraft.Entry.ID?
+    @FocusState private var focusedID: UUID?
 
     var body: some View {
-        let empty = !draft.hasAddress
-        let addressRows = VStack(alignment: .leading, spacing: 24) {
-            ForEach($draft.entries) { $entry in
-                let rowProblem = rowProblems[entry.id]
-                VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
-                    HStack(alignment: .bottom, spacing: OnboardingLayout.actionSpacing) {
-                        WNInput(
-                            label: L10n.string("Relay URL", locale: locale),
-                            prompt: "wss://relay.example.com",
-                            text: $entry.address,
-                            isEnabled: isEnabled,
-                            disablesAutocorrection: true,
-                            focusOnAppear: entry.id == initialFocusID
-                        )
-                        .tint(WNColor.textPrimary)
-                        Button {
+        let needsAddress = !draft.hasAddress
+        VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
+            if draft.entries.isEmpty {
+                Text(L10n.string("No relays added", locale: locale))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+            } else {
+                VStack(alignment: .leading, spacing: WNInputMetrics.labelSpacing) {
+                    Text(L10n.string("Relay URLs", locale: locale))
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.leading, WNInputMetrics.horizontalPadding)
+                    VStack(alignment: .leading, spacing: 16) {
+                        ForEach($draft.entries) { $entry in
                             let id = entry.id
-                            draft.entries.removeAll { $0.id == id }
-                        } label: {
-                            Image(systemName: "trash").font(.title3)
-                        }
-                        .buttonBorderShape(.circle)
-                        .onboardingActionTier(.secondary)
-                        .wnButtonShape(.circle)
-                        .frame(width: WNInputMetrics.singleLineHeight, height: WNInputMetrics.singleLineHeight)
-                        .help(L10n.string("Remove", locale: locale))
-                        .accessibilityLabel(L10n.string("Remove", locale: locale))
-                        .disabled(draft.entries.count == 1)
-                    }
-                    // Keep messages and roles outside the row so the trash stays centred on the field.
-                    if empty, entry.id == draft.entries.first?.id {
-                        OnboardingMessageLine(
-                            message: nil, hint: L10n.string("Enter at least one relay address.", locale: locale),
-                            minimumHeight: 0
-                        )
-                        .padding(.leading, WNInputMetrics.horizontalPadding)
-                    } else if let rowProblem, rowProblem == .invalidAddress {
-                        AccountSetupErrorLine(message: L10n.string(rowProblem.messageKey, locale: locale))
-                            .padding(.leading, WNInputMetrics.horizontalPadding)
-                    }
-                    if showsRoles {
-                        HStack(spacing: OnboardingLayout.actionSpacing) {
-                            WNToggle(L10n.string("Read", locale: locale), isOn: $entry.reads, presentation: .checkbox)
-                            WNToggle(L10n.string("Write", locale: locale), isOn: $entry.writes, presentation: .checkbox)
-                        }
-                        .controlSize(.regular)
-                        .padding(.leading, WNInputMetrics.horizontalPadding)
-                        if let rowProblem, rowProblem == .missingUse {
-                            AccountSetupErrorLine(message: L10n.string(rowProblem.messageKey, locale: locale))
-                                .padding(.leading, WNInputMetrics.horizontalPadding)
+                            AccountSetupRelayDraftRow(
+                                entry: $entry, focusedID: $focusedID, showsRoles: showsRoles,
+                                showHint: needsAddress && id == draft.entries.first?.id, problem: rowProblems[id]
+                            ) {
+                                draft.entries.removeAll { $0.id == id }
+                            }
+                            .id(id)
                         }
                     }
                 }
-                .id(entry.id)
             }
-        }
-
-        VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
-            addressRows
             if let listProblem {
                 AccountSetupErrorLine(message: L10n.string(listProblem.messageKey, locale: locale))
                     .padding(.leading, WNInputMetrics.horizontalPadding)
@@ -637,10 +618,98 @@ struct AccountSetupRelayDraftEditor: View {
             }
         }
         .disabled(!isEnabled)
-        .onAppear {
-            initialFocusID = draft.entries.first { $0.normalizedAddress.isEmpty }?.id
+        .onChange(of: draft.entries.count) { previous, current in
+            if current > previous { focusedID = draft.entries.last?.id }
         }
     }
+}
+
+/// The list shares a single label. Use the sign-in field's inline accessory layout so the
+/// remove target has its own space even when the URL scrolls horizontally.
+private struct AccountSetupRelayDraftRow: View {
+    @Environment(\.locale) private var locale
+    @Environment(\.wnButtonShape) private var buttonShape
+    @Binding var entry: AccountSetupRelayDraft.Entry
+    let focusedID: FocusState<UUID?>.Binding
+    let showsRoles: Bool
+    let showHint: Bool
+    let problem: AccountSetupRelayDraft.Problem?
+    let remove: () -> Void
+    @State private var hasShownRoles = false
+
+    var body: some View {
+        let shape = WNButtonMetrics.backgroundShape(buttonShape, for: .large)
+        let valid = entry.isValidAddress
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: WNInputMetrics.labelSpacing) {
+                HStack(spacing: WNInputMetrics.accessorySpacing) {
+                    TextField(text: $entry.address, prompt: Text(verbatim: "wss://relay.example.com")) {
+                        Text(L10n.string("Relay URL", locale: locale))
+                    }
+                    .labelsHidden()
+                    .textFieldStyle(.plain)
+                    .font(.body)
+                    .lineLimit(1)
+                    .tint(WNColor.textPrimary)
+                    .autocorrectionDisabled()
+                    .focused(focusedID, equals: entry.id)
+                    .accessibilityValue(Text(entry.address))
+
+                    Button(action: remove) {
+                        Image(systemName: "trash")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                            .frame(width: WNInputMetrics.singleLineHeight, height: WNInputMetrics.singleLineHeight)
+                            .contentShape(.circle)
+                    }
+                    .buttonStyle(.borderless)
+                    .controlSize(.regular)
+                    .help(L10n.string("Remove", locale: locale))
+                    .accessibilityLabel(L10n.string("Remove", locale: locale))
+                }
+                .padding(.leading, WNInputMetrics.horizontalPadding)
+                .background { shape.fill(WNColor.fillSecondary) }
+                .clipShape(shape)
+                .wnInputFocusIndicator(shape, isFocused: focusedID.wrappedValue == entry.id)
+
+                if showHint {
+                    OnboardingMessageLine(
+                        message: nil, hint: L10n.string("Enter at least one relay address.", locale: locale),
+                        minimumHeight: 0
+                    )
+                    .padding(.leading, WNInputMetrics.horizontalPadding)
+                } else if let problem, problem == .invalidAddress {
+                    AccountSetupErrorLine(message: L10n.string(problem.messageKey, locale: locale))
+                        .padding(.leading, WNInputMetrics.horizontalPadding)
+                }
+            }
+            if showsRoles, valid || hasShownRoles {
+                VStack(alignment: .leading, spacing: WNInputMetrics.labelSpacing) {
+                    HStack(spacing: OnboardingLayout.actionSpacing) {
+                        WNToggle(L10n.string("Read", locale: locale), isOn: $entry.reads, presentation: .checkbox)
+                        WNToggle(L10n.string("Write", locale: locale), isOn: $entry.writes, presentation: .checkbox)
+                    }
+                    .controlSize(.regular)
+                    .disabled(!valid)
+                    if let problem, problem == .missingUse {
+                        AccountSetupErrorLine(message: L10n.string(problem.messageKey, locale: locale))
+                    }
+                }
+                .padding(.leading, WNInputMetrics.horizontalPadding)
+                // Once revealed, keep the choices in place during edits, even through a typo.
+                .onAppear { hasShownRoles = true }
+            }
+        }
+    }
+}
+
+#Preview("Relay draft row") {
+    @Previewable @State var entry = AccountSetupRelayDraft.Entry(address: "wss://relay.example.com")
+    @Previewable @FocusState var focusedID: UUID?
+    AccountSetupRelayDraftRow(
+        entry: $entry, focusedID: $focusedID, showsRoles: true, showHint: false, problem: nil, remove: {}
+    )
+    .frame(width: OnboardingLayout.contentWidth)
 }
 
 #Preview("Relay form: review failed") {

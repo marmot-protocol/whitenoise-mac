@@ -15965,6 +15965,71 @@
         }
       }
     },
+    "A relay requires authentication. Try a different relay address.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Relay erfordert eine Authentifizierung. Versuche es mit einer anderen Relay-Adresse."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relay requiere autenticación. Prueba con otra dirección de relay."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rele vaatii todennuksen. Kokeile toista releosoitetta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relais exige une authentification. Essayez une autre adresse de relais."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relay richiede l’autenticazione. Prova un altro indirizzo relay."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um relay exige autenticação. Tente outro endereço de relay."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Релей требует аутентификации. Попробуйте другой адрес релея."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir röle kimlik doğrulaması gerektiriyor. Başka bir röle adresi dene."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "某个中继要求身份验证。请尝试其他中继地址。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "某個中繼要求身分驗證。請嘗試其他中繼位址。"
+          }
+        }
+      }
+    },
     "A relay requires payment.": {
       "extractionState": "manual",
       "localizations": {
@@ -16036,6 +16101,71 @@
         }
       }
     },
+    "A relay requires payment. Try a different relay address.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Relay erfordert eine Zahlung. Versuche es mit einer anderen Relay-Adresse."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relay requiere un pago. Prueba con otra dirección de relay."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rele vaatii maksun. Kokeile toista releosoitetta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relais exige un paiement. Essayez une autre adresse de relais."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relay richiede un pagamento. Prova un altro indirizzo relay."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um relay exige pagamento. Tente outro endereço de relay."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Релей требует оплаты. Попробуйте другой адрес релея."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir röle ödeme gerektiriyor. Başka bir röle adresi dene."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "某个中继要求付款。请尝试其他中继地址。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "某個中繼要求付款。請嘗試其他中繼位址。"
+          }
+        }
+      }
+    },
     "A relay restricted access.": {
       "extractionState": "manual",
       "localizations": {
@@ -16103,6 +16233,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "某個中繼限制了存取。"
+          }
+        }
+      }
+    },
+    "A relay restricted access. Try a different relay address.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Relay hat den Zugriff eingeschränkt. Versuche es mit einer anderen Relay-Adresse."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relay restringió el acceso. Prueba con otra dirección de relay."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rele rajoitti pääsyä. Kokeile toista releosoitetta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relais a restreint l’accès. Essayez une autre adresse de relais."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relay ha limitato l’accesso. Prova un altro indirizzo relay."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um relay restringiu o acesso. Tente outro endereço de relay."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Релей ограничил доступ. Попробуйте другой адрес релея."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir röle erişimi kısıtladı. Başka bir röle adresi dene."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "某个中继限制了访问。请尝试其他中继地址。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "某個中繼限制了存取。請嘗試其他中繼位址。"
           }
         }
       }
@@ -93429,6 +93624,71 @@
         }
       }
     },
+    "No relays added": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Relays hinzugefügt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se han añadido relays"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Releitä ei ole lisätty"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun relais ajouté"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun relay aggiunto"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum relay adicionado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Релеи не добавлены"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Röle eklenmedi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未添加中继"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未新增中繼"
+          }
+        }
+      }
+    },
     "No Results": {
       "extractionState": "manual",
       "localizations": {
@@ -114419,6 +114679,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "Relay URL’si"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中继 URL"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中繼 URL"
+          }
+        }
+      }
+    },
+    "Relay URLs": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay-URLs"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL de los relays"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Releiden URL-osoitteet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL des relais"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL dei relay"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URLs dos relays"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL релеев"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Röle URL’leri"
           }
         },
         "zh-Hans": {
@@ -156067,6 +156392,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "連結請求過多。請於%@重試。"
+          }
+        }
+      }
+    },
+    "Too many requests. Try searching again in a moment.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu viele Anfragen. Versuche die Suche gleich noch einmal."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demasiadas solicitudes. Vuelve a buscar en un momento."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liikaa pyyntöjä. Yritä hakua uudelleen hetken kuluttua."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trop de requêtes. Relancez la recherche dans un instant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Troppe richieste. Riprova a cercare tra poco."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muitas solicitações. Tente pesquisar novamente em instantes."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Слишком много запросов. Повторите поиск чуть позже."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çok fazla istek var. Birazdan tekrar aramayı dene."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求过多。请稍后重新搜索。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請求過多。請稍後重新搜尋。"
           }
         }
       }
