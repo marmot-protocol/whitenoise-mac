@@ -258,6 +258,47 @@ nonisolated enum AgentItemPresentation {
         )
     }
 
+    /// Whether the viewer is known not to be the session's stated owner. Returns `false` when the
+    /// agent does not state an owner (or when no local account id is supplied).
+    static func isViewerNonOwner(
+        ownerAccountIdHex: String?,
+        localAccountIdHex: String
+    ) -> Bool {
+        guard let owner = ownerAccountIdHex?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+            !owner.isEmpty
+        else { return false }
+        let local = localAccountIdHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !local.isEmpty else { return false }
+        return owner != local
+    }
+
+    /// Whether `localAccountIdHex` can change `setting` in a session owned by `ownerAccountIdHex`.
+    ///
+    /// Settings marked `owner_only` are read-only for everyone except the stated owner. Settings
+    /// without `owner_only`, and sessions without a stated owner, remain editable as before.
+    static func canEditSetting(
+        _ setting: AgentSetting,
+        ownerAccountIdHex: String?,
+        localAccountIdHex: String
+    ) -> Bool {
+        guard setting.owner_only else { return true }
+        return !isViewerNonOwner(
+            ownerAccountIdHex: ownerAccountIdHex,
+            localAccountIdHex: localAccountIdHex
+        )
+    }
+
+    /// Accessibility label and value for a read-only agent setting so VoiceOver announces it as a
+    /// static setting value (never as a button).
+    static func readOnlySettingAccessibility(for setting: AgentSetting) -> (label: String, value: String) {
+        let display = setting.value.map { settingOptionDisplay(setting: setting, value: $0) }
+        let title = display?.title ?? "—"
+        if let subtitle = display?.parameterSubtitle, !subtitle.isEmpty {
+            return (label: setting.label, value: "\(title), \(subtitle)")
+        }
+        return (label: setting.label, value: title)
+    }
+
     /// Human-readable display title and optional parameter subtitle for a setting option value
     /// (`D-201`); wire value stays unchanged when sending `kind 1202` `set` requests.
     static func settingOptionDisplay(setting: AgentSetting, value: String) -> AgentSettingOptionDisplay {
