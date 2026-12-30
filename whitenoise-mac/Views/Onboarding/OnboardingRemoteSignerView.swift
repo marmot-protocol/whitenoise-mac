@@ -433,14 +433,11 @@ struct RemoteSignerAuthChallengeCard: View {
     }
 
     private var instructions: String {
-        String(
-            format: L10n.string(
-                "Your signer asked to open an approval page on %@. Finish approval in your browser, then return here.",
-                locale: locale
-            ),
-            locale: locale,
-            challenge.displayHost
-        )
+        let key =
+            isAccountSetup
+            ? "Approve the request on %@, then return here and click “I’ve Finished”."
+            : "Your signer asked to open an approval page on %@. Finish approval in your browser, then return here."
+        return String(format: L10n.string(key, locale: locale), locale: locale, challenge.displayHost)
     }
 
     @ViewBuilder

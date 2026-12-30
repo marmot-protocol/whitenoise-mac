@@ -82,9 +82,11 @@ private struct AccountSetupChecklistPane: View {
     }
 
     var body: some View {
+        let showsApprovalHeading = model.signerAuthChallenge != nil && !model.hasAcknowledgedSignerAuth
         OnboardingScaffold(
             exit: exit,
-            maximumHeroToContentSpacing: OnboardingLayout.accountSetupHeroToContentSpacing,
+            maximumHeroToContentSpacing: showsApprovalHeading
+                ? OnboardingLayout.heroMarkToTitleSpacing : OnboardingLayout.accountSetupHeroToContentSpacing,
             hero: {
                 if model.signerAuthChallenge != nil {
                     OnboardingMarkHero(markWidth: OnboardingLayout.accountSetupMarkWidth)
@@ -214,6 +216,8 @@ struct AccountSetupChecklist: View {
 
 private struct AccountSetupChecklistRow: View {
     @Environment(\.locale) private var locale
+    // Keep the icon and title centered when an interrupted check loses its status line.
+    @ScaledMetric(relativeTo: .headline) private var twoLineHeight: CGFloat = 32
     let step: OnboardingStepStateFfi
     let isReviewable: Bool
     let state: AccountSetupGuide.CheckState?
@@ -241,6 +245,7 @@ private struct AccountSetupChecklistRow: View {
                     .accessibilityHidden(true)
             }
         }
+        .frame(minHeight: twoLineHeight)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(
