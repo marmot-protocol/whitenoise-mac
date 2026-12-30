@@ -209,9 +209,7 @@ private struct AccountSetupRelayOverview: View {
             } else if active == .discard || (active == .edit && plan.proposal != nil) {
                 Text(L10n.string("These changes haven’t been shared yet.", locale: locale))
             } else if !plan.isInterrupted || plan.offersNoAction {
-                ForEach(isWorking ? plan.contextKeys : plan.messageKeys, id: \.self) {
-                    Text(L10n.string($0, locale: locale))
-                }
+                messages(isWorking ? plan.contextKeys : plan.messageKeys, signerReasonKey: plan.signerReasonKey)
             }
         }
         .font(.body)
@@ -219,14 +217,23 @@ private struct AccountSetupRelayOverview: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    private func messages(_ keys: [String], signerReasonKey: String?) -> some View {
+        ForEach(keys, id: \.self) { key in
+            let line = Text(L10n.string(key, locale: locale))
+            if key == signerReasonKey {
+                line.foregroundStyle(Color(nsColor: .labelColor))
+            } else {
+                line
+            }
+        }
+    }
+
     @ViewBuilder
     private func failure(_ plan: AccountSetupRelayPlan, issues: AccountSetupRelayPlan.Issues) -> some View {
         if plan.isInterrupted && plan.showsFailureNotice {
             AccountSetupCallout(titleKey: plan.statusTitleKey, symbol: "network", isError: true) {
                 AccountSetupRelayIssues(issues: issues, expanded: .constant(false))
-                ForEach(plan.messageKeys, id: \.self) {
-                    Text(L10n.string($0, locale: locale))
-                }
+                messages(plan.messageKeys, signerReasonKey: plan.signerReasonKey)
                 if let error = plan.error { Text(error) }
             }
         } else if let error = plan.error {

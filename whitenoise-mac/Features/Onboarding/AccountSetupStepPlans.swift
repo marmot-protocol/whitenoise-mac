@@ -307,7 +307,7 @@ struct AccountSetupRelayPlan: Equatable {
 
     private static let signerIssues: [OnboardingIssueFfi] = [.signerUnavailable, .signerRejected]
 
-    private var signerReasonKey: String? {
+    var signerReasonKey: String? {
         guard !retryFailed, let finding = findings.first(where: { Self.signerIssues.contains($0.issue) }) else {
             return nil
         }
