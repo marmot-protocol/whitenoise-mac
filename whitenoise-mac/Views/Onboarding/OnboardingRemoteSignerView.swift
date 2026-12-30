@@ -504,15 +504,12 @@ struct RemoteSignerPermissionsReviewSection: View {
 private struct SignerApprovalPrompt: View {
     @Environment(\.locale) private var locale
     let challenge: RemoteSignerAuthChallenge
-    var showsHeading = true
 
     var body: some View {
         VStack(spacing: OnboardingLayout.heroTitleToSubtitleSpacing) {
-            if showsHeading {
-                Text(L10n.string("Signer Approval Required", locale: locale))
-                    .font(OnboardingLayout.paneHeadingFont)
-                    .accessibilityAddTraits(.isHeader)
-            }
+            Text(L10n.string("Signer Approval Required", locale: locale))
+                .font(OnboardingLayout.paneHeadingFont)
+                .accessibilityAddTraits(.isHeader)
             Text(
                 String(
                     format: L10n.string(
@@ -602,7 +599,7 @@ struct RemoteSignerAuthChallengeCard: View {
         } else {
             // Setup can share the column with an unfinished form. Keep the full labels at regular size.
             VStack(spacing: OnboardingLayout.actionSpacing) {
-                SignerApprovalPrompt(challenge: challenge, showsHeading: false)
+                SignerApprovalPrompt(challenge: challenge)
                     .font(.subheadline)
                 if let onCancel {
                     OnboardingActionButton(title: L10n.string("Cancel", locale: locale), tier: .secondary) {
