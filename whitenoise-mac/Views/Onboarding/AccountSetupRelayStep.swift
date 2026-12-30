@@ -163,6 +163,9 @@ private struct AccountSetupRelayOverview: View {
         let showPlainCause =
             showSettledDetails && !context.isInterrupted && !keepCheckNotice && issues.cause.count > 0
             && (context.error != nil || active == .useDefaults)
+        let showAdvisory =
+            plan.primaryAction == .approve && plan.proposal?.inconclusive == true
+            && (showSettledDetails || isWithdrawingProposal(in: plan))
         let cause = AccountSetupRelayIssues(issues: issues.cause, expanded: .constant(false))
         return AccountSetupStepLayout {
             AccountSetupStepTitle(step: step, headingKey: plan.headingKey(isBusy: model.isBusy, active: active))
@@ -181,7 +184,7 @@ private struct AccountSetupRelayOverview: View {
                 )
             }
             if showPlainCause, belowDefaults { cause }
-            if showSettledDetails, plan.primaryAction == .approve, plan.proposal?.inconclusive == true {
+            if showAdvisory {
                 Text(L10n.string("The check was incomplete. Some relays may have newer settings.", locale: locale))
                     .font(.body)
                     .fixedSize(horizontal: false, vertical: true)
@@ -212,6 +215,10 @@ private struct AccountSetupRelayOverview: View {
         }
     }
 
+    private func isWithdrawingProposal(in plan: AccountSetupRelayPlan) -> Bool {
+        active == .discard || (active == .edit && plan.proposal != nil)
+    }
+
     private func guidance(_ plan: AccountSetupRelayPlan) -> some View {
         Group {
             if model.isBusy, active == nil {
@@ -219,7 +226,7 @@ private struct AccountSetupRelayOverview: View {
                     ProgressView().controlSize(.small)
                     Text(L10n.string(plan.progressKey(.retry), locale: locale))
                 }
-            } else if active == .discard || (active == .edit && plan.proposal != nil) {
+            } else if isWithdrawingProposal(in: plan) {
                 Text(L10n.string("These changes haven’t been shared yet.", locale: locale))
             } else if !plan.isInterrupted || plan.offersNoAction {
                 messages(isWorking ? plan.contextKeys : plan.messageKeys, signerReasonKey: plan.signerReasonKey)
