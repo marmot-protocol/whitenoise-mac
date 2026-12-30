@@ -49,6 +49,7 @@ struct MessengerShellView: View {
     }
 
     var body: some View {
+        let isCardWindow = OnboardingView.isCardWindow(workspace, coveredByAddProfile: isCoveredByAddProfile)
         let batchEscape = sidebarSelectionEscape
         Group {
             if workspace.showsMessengerChrome || showsChatsUnderAddProfile {
@@ -124,12 +125,11 @@ struct MessengerShellView: View {
                     settings: settings, addProfile: addProfile,
                     isDeletingMessageSelection: $isDeletingMessageSelection
                 )
+                .environment(\.onboardingStatusBanner, isCardWindow ? BackgroundStatusBanner() : nil)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     // The standalone card lays the bubble out under its own header.
-                    if showsOfflineNotice
-                        && !OnboardingView.isCardWindow(workspace, coveredByAddProfile: isCoveredByAddProfile)
-                    {
+                    if showsOfflineNotice && !isCardWindow {
                         OfflineNoticeBubble()
                             .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                     }
@@ -137,7 +137,7 @@ struct MessengerShellView: View {
                 .background {
                     // None while the window is the onboarding card: the card's rounded corners
                     // are the window's, and a background would square them off (M-108).
-                    if !OnboardingView.isCardWindow(workspace, coveredByAddProfile: isCoveredByAddProfile) {
+                    if !isCardWindow {
                         MessagesWindowBackground()
                     }
                 }
@@ -165,7 +165,7 @@ struct MessengerShellView: View {
         // A dismissible, transient failure keeps floating over the content instead of
         // shifting the transcript down and back up for a few seconds.
         .overlay(alignment: .top) {
-            BackgroundStatusBanner()
+            if !isCardWindow { BackgroundStatusBanner() }
         }
         .onPreferenceChange(VisibleSidebarSelectionKey.self) { showsSidebarSelection = $0 }
         .environment(\.sidebarSelectionEscape, batchEscape)

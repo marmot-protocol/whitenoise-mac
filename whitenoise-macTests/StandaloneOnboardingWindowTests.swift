@@ -129,6 +129,37 @@ import Testing
             })
     }
 
+    @Test func aBackgroundNoticeMakesRoomBelowTheHeaderUntilDismissed() async throws {
+        let workspace = WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: []) })
+        await workspace.bootstrap()
+        let window = Self.window(hosting: Self.shell(workspace))
+        defer { window.close() }
+        try #require(await waitFor(attempts: 500) { Self.isWelcomeSize(window.frame.size) })
+        let welcome = window.frame
+        let host = try #require(window.contentView)
+        host.layoutSubtreeIfNeeded()
+        let initial = try #require(OnboardingFixtures.scrollGeometry(in: host))
+        let headerHeight = welcome.height - initial.viewportHeight
+
+        workspace.backgroundStatus = "Couldn’t reach your relays. Check your connection and try again."
+        try #require(
+            await waitFor(attempts: 500) {
+                host.layoutSubtreeIfNeeded()
+                guard let current = OnboardingFixtures.scrollGeometry(in: host) else { return false }
+                return window.frame.height - current.viewportHeight > headerHeight
+                    && Self.hasGrownOrFilledScreen(window, from: welcome)
+            })
+        #expect(window.frame.width == welcome.width)
+        #expect(window.frame.maxY == welcome.maxY)
+        workspace.clearBackgroundStatus()
+        try #require(
+            await waitFor(attempts: 500) {
+                host.layoutSubtreeIfNeeded()
+                return window.frame == welcome
+                    && OnboardingFixtures.scrollGeometry(in: host)?.viewportHeight == initial.viewportHeight
+            })
+    }
+
     @Test func goingBackShrinksFromTheBottomAfterMovingTheCard() async throws {
         let workspace = WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: []) })
         await workspace.bootstrap()

@@ -67,6 +67,7 @@ private struct OnboardingWindowLayout: Layout {
 /// edge, where the window's close button would be, and the pane's title centred on the same line.
 /// Offline, the notice goes under the row, never above it: the way out keeps its corner.
 struct OnboardingCardHeader: View {
+    @Environment(\.onboardingStatusBanner) private var statusBanner
     @Environment(\.onboardingCardIsOffline) private var isOffline
     let exit: OnboardingExitControl?
     var isExitEnabled = true
@@ -93,6 +94,9 @@ struct OnboardingCardHeader: View {
                 }
             }
 
+            if let statusBanner {
+                statusBanner.frame(width: OnboardingLayout.contentWidth)
+            }
             if isOffline { OfflineNoticeBubble(ground: .card) }
         }
     }
@@ -110,6 +114,9 @@ struct OnboardingCardHeader: View {
 }
 
 extension EnvironmentValues {
+    /// The standalone window measures its banner below Close or Back so it cannot cover the mark.
+    @Entry var onboardingStatusBanner: BackgroundStatusBanner?
+
     /// Whether the card's header says the network is down. Set only by a card that covers whatever
     /// else would say so; see `OnboardingNoticeCard`.
     @Entry var onboardingCardIsOffline = false
