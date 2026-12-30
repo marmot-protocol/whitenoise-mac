@@ -17,7 +17,7 @@ enum OnboardingActionTier {
     /// Native glass (macOS 26; `.bordered` before it).
     case secondary
     /// A borderless text button in primary ink, as wide as its title: an opt-out under the pane's
-    /// full-width primary ("Not Now"), so the pair never reads as two equal bars.
+    /// full-width primary, so the pair never reads as two equal bars.
     case plain
 }
 
