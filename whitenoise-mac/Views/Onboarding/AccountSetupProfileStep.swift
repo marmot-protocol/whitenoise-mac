@@ -75,16 +75,19 @@ struct AccountSetupProfileStep: View {
                 AccountSetupStepTitle(step: .profile)
             }
         } content: {
-            let introduction = model.introKeys(hasEdits: hasUnsavedEdits, locale: locale)
-            if !introduction.isEmpty {
-                AccountSetupProfileIntro(messageKeys: introduction, isLoading: model.showsProgress)
-            }
+            let introKeys = model.introKeys(hasEdits: hasUnsavedEdits, locale: locale)
+            let intro = AccountSetupProfileIntro(messageKeys: introKeys, isLoading: model.showsProgress)
             if plan.canEdit {
-                AccountSetupProfileForm(
-                    displayName: $displayName, about: $about, isEnabled: isEnabled,
-                    hasPrefilledName: !(plan.profile?.displayName ?? plan.profile?.name ?? "").isEmpty,
-                    isAboutFocused: $isAboutFocused
-                )
+                VStack(alignment: .leading, spacing: OnboardingLayout.accountSetupHeroToContentSpacing) {
+                    if !introKeys.isEmpty { intro }
+                    AccountSetupProfileForm(
+                        displayName: $displayName, about: $about, isEnabled: isEnabled,
+                        hasPrefilledName: !(plan.profile?.displayName ?? plan.profile?.name ?? "").isEmpty,
+                        isAboutFocused: $isAboutFocused
+                    )
+                }
+            } else if !introKeys.isEmpty {
+                intro
             } else if model.isRetrying {
                 // A checkpoint can clear the error mid-retry. Reserve the old notice's
                 // height so the pressed button stays in place as its spinner runs.
