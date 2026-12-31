@@ -150,6 +150,11 @@ private struct AccountSetupChecklistPane: View {
                 cancelTitle: L10n.string("Keep Setting Up", locale: locale)
             )
         }
+        // Hiding Cancel during a command must not move the checklist or the pressed button.
+        .environment(
+            \.onboardingReservesExit,
+            guide.phase != .ready && guide.phase != .cancelling && model.signerAuthChallenge == nil
+        )
         // Once there is nothing left to cancel (setup reached ready, a command started, or a
         // cancellation is already finishing), the question goes away with the header control
         // that asked it.

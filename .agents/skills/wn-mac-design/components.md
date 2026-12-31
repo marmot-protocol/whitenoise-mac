@@ -70,7 +70,7 @@ Paths are relative to `whitenoise-mac/`.
 
 | For | Use | Path |
 | --- | --- | --- |
-| An inline notice | `WNCallout`, neutral unless it is an error (E07) | `Views/WNCallout.swift` |
+| An inline notice | `WNCallout` in the sidebar or `WNInlineCallout` when the host supplies the background and insets (E07) | `Views/WNCallout.swift` |
 | A notice above the composer | `ComposerNotice` | `Views/ComposerNotice.swift` |
 | Nothing here, or no results | `ContentUnavailableView` in the sidebar and detail (N08, E01); `WNEmptyStateView` in other small panes | `Views/WNEmptyStateView.swift` |
 | History still loading | `AccountCatchingUpRow` | `Views/RecoveryStatusViews.swift` |

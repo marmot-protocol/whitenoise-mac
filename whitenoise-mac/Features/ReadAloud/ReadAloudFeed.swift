@@ -14,7 +14,8 @@ nonisolated enum ReadAloudFeedEvent: Equatable, Sendable {
 nonisolated enum ReadAloudFeedTarget: Equatable, Sendable {
     /// The newest messages, for arrivals.
     case tail
-    /// One message, for its edits and its deletion.
+    /// One message and the rows around it: for its edits and its deletion, and for what comes after it
+    /// when the listener chose where to start.
     case message(String)
 }
 
@@ -35,6 +36,8 @@ final class ReadAloudFeed: ReadAloudFeeding {
     static let maximumFailures = 3
     /// More than `ReadAloudQueue.limit`, since not every row is one to read.
     static let tailRows: UInt32 = 100
+    /// MarmotKit puts the message in the middle, so about half of these come after it.
+    static let messageRows: UInt32 = 41
 
     private let account: AccountItem
     private let groupIdHex: String
@@ -96,7 +99,7 @@ final class ReadAloudFeed: ReadAloudFeeding {
         let rows: UInt32
         switch target {
         case .tail: (mode, messageId, rows) = (.latest, nil, Self.tailRows)
-        case .message(let id): (mode, messageId, rows) = (.message, id, 1)
+        case .message(let id): (mode, messageId, rows) = (.message, id, Self.messageRows)
         }
         let subscription = try await runtime.openConversationWindow(
             accountRef: account.accountRef, groupIdHex: groupIdHex, mode: mode, messageIdHex: messageId,
@@ -126,7 +129,8 @@ final class ReadAloudFeed: ReadAloudFeeding {
                     rows: rows,
                     firstUnreadMessageId: snapshot.readState.unreadCount > 0
                         ? snapshot.readState.firstUnreadMessageIdHex : nil,
-                    hasMoreBefore: snapshot.hasMoreBefore)))
+                    hasMoreBefore: snapshot.hasMoreBefore,
+                    hasMoreAfter: snapshot.hasMoreAfter)))
     }
 
     private func rows(in snapshot: ConversationWindowSnapshotFfi) async throws -> [ReadAloudWindow.Row] {
@@ -137,9 +141,13 @@ final class ReadAloudFeed: ReadAloudFeeding {
                 activeAccount: account, nicknames: nicknames(),
                 npubForAccountIdHex: { runtime.npub(accountIdHex: $0) })
             let accountIdHex = account.accountIdHex
+            // History from another device is no arrival, but reading on from a chosen message includes it.
+            let readsImported = target != .tail
             // Rendering a message's Markdown is the costly part.
             let rows = try await FFIExecutor.run {
-                Self.rows(from: changed, accountIdHex: accountIdHex, mentionNames: mentionNames)
+                Self.rows(
+                    from: changed, accountIdHex: accountIdHex, mentionNames: mentionNames,
+                    readsImported: readsImported)
             }
             for (record, row) in zip(changed, rows) {
                 prepared[record.messageIdHex] = (record, row)
@@ -157,14 +165,16 @@ final class ReadAloudFeed: ReadAloudFeeding {
     }
 
     nonisolated private static func rows(
-        from records: [TimelineMessageRecordFfi], accountIdHex: String, mentionNames: MarkdownMentionNames
+        from records: [TimelineMessageRecordFfi], accountIdHex: String, mentionNames: MarkdownMentionNames,
+        readsImported: Bool
     ) -> [ReadAloudWindow.Row] {
         let messages = MessageItem.timeline(
             from: TimelinePageFfi(messages: records, hasMoreBefore: false, hasMoreAfter: false),
             activeAccountIdHex: accountIdHex,
             mentionNames: mentionNames)
         return zip(records, messages).map { record, message in
-            let isPassedOver = message.isOutgoing || message.isImportedHistory || message.agent?.item != nil
+            let isPassedOver =
+                message.isOutgoing || (message.isImportedHistory && !readsImported) || message.agent?.item != nil
             return ReadAloudWindow.Row(
                 messageId: record.messageIdHex,
                 senderAccountIdHex: record.sender,

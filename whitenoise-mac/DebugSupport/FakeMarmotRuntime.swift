@@ -131,8 +131,24 @@
         var attachmentAssetReadHook: (@Sendable (String) async -> Void)?
         var avatarAssets: [AvatarAssetFfi] = []
         var avatarBytes: [AvatarBytesFfi] = []
-        var requestedAvatarTargetBatches: [[String]] = []
-        var readAvatarReferenceBatches: [[String]] = []
+        var requestedAvatarTargetBatches: [[String]] {
+            recordedStateLock.withLock { recordedAvatarTargetBatches }
+        }
+        var recordedAvatarTargetBatches: [[String]] = []
+        var explicitAvatarRequests: [(accountRef: String, targets: [String])] {
+            recordedStateLock.withLock { recordedExplicitAvatarRequests }
+        }
+        var recordedExplicitAvatarRequests: [(accountRef: String, targets: [String])] = []
+        var requestExplicitAvatarAssetsHandler: (@Sendable (String, [String]) async throws -> [AvatarAssetFfi])? {
+            get { recordedStateLock.withLock { _requestExplicitAvatarAssetsHandler } }
+            set { recordedStateLock.withLock { _requestExplicitAvatarAssetsHandler = newValue } }
+        }
+        private var _requestExplicitAvatarAssetsHandler:
+            (@Sendable (String, [String]) async throws -> [AvatarAssetFfi])?
+        var readAvatarReferenceBatches: [[String]] {
+            recordedStateLock.withLock { recordedAvatarReferenceBatches }
+        }
+        var recordedAvatarReferenceBatches: [[String]] = []
         var readAvatarAssetsGate: AsyncFfiGate {
             get { recordedStateLock.withLock { _readAvatarAssetsGate } }
             set { recordedStateLock.withLock { _readAvatarAssetsGate = newValue } }
@@ -225,6 +241,12 @@
         var accountDevicesReadiness: [String: AccountDevicesReadinessFfi] = [:]
         var enabledAccountDevicesGroupIds: [String] = []
         var groupRecoveryStatuses: [String: GroupRecoveryStatusFfi] = [:]
+        var groupRecoveryStatusError: Error?
+        var requestSiblingChatResyncHandler: (@Sendable (String, String) async throws -> GroupRecoveryStatusFfi)?
+        var requestSiblingChatResyncError: Error?
+        var requestSiblingChatResyncCalls: [String] = []
+        var contentReportsError: Error?
+        var contentReportsHandler: (@Sendable () throws -> ContentReportPageFfi)?
         /// The account's "history may be incomplete" notices. `dismissHistoryNotice` removes by id and
         /// answers `false` for an id it no longer holds, as the core does for a re-armed occurrence.
         var historyNoticeRecords: [HistoryNoticeFfi] = []
@@ -769,6 +791,16 @@
         var admittedGroupChangeAttempts: [String: Int] = [:]
         /// `catchingUp:` / `commitUndelivered:` plus the group, in acknowledgement order.
         var groupChangeAdvisoryAcknowledgements: [String] = []
+        /// Outcome returned by `catchUpGroup`; defaults to `.stillBehind` so tests simulating a
+        /// stuck `GroupCatchingUp` refusal still reach the consent prompt unless they opt in.
+        var catchUpGroupOutcome: GroupCatchUpOutcomeFfi = .stillBehind
+        var catchUpGroupError: Error?
+        /// When `catchUpGroupOutcome` is `.caughtUp` or `.notBehind`, clears a standing
+        /// `.GroupCatchingUp` refusal for that group unless a test sets this to `false` to model
+        /// a group that falls behind again immediately after catch-up.
+        var catchUpGroupClearsRefusal = true
+        var catchUpGroupCalls: [CatchUpGroupCall] = []
+        var catchUpGroupGate = AsyncFfiGate()
         var updatedGroupProfile: UpdatedGroupProfile?
         var updateGroupProfileCallCount = 0
         /// Thrown by `updateGroupProfile` after the call is counted and any advisory refusal is

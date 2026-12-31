@@ -113,7 +113,11 @@ enum OnboardingFixtures {
         )
         window.contentView = host
         host.layoutSubtreeIfNeeded()
+        return scrollGeometry(in: host)
+    }
 
+    @MainActor
+    static func scrollGeometry(in host: NSView) -> ScrollGeometry? {
         guard let scrollView = firstScrollView(in: host), let document = scrollView.documentView else {
             return nil
         }

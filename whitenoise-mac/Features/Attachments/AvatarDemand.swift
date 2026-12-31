@@ -7,21 +7,16 @@
 
 import MarmotKit
 
-/// The avatars a surface shows, and which of them the app must not ask MDK to fetch.
-///
-/// Asking is what fetches: MDK leaves a pending invitation's avatars, a blocked peer's picture and
-/// a blocked member's own picture alone until the host passes their target to
-/// `requestAvatarAssets`, and from then on treats that source as approved and keeps it fresh. Whoever
-/// chose those pictures would learn this Mac's address from the fetch, so the app asks only for
-/// what the user chose to see. A held avatar is still read: MDK may already hold its bytes.
+/// Bulk demand from conversation snapshots. Read retained bytes even under a local
+/// hold. Visible remote avatars can separately ask MDK to evaluate automatic policy.
+/// Only an individual load button can register explicit demand.
 nonisolated struct AvatarDemand: Equatable {
     /// Every avatar on the surface, held or not.
     private(set) var assets: [AvatarAssetFfi] = []
     /// Targets in `assets` the app must not ask MDK to fetch.
     private(set) var heldTargets: Set<String> = []
 
-    /// The avatars of an open conversation: its header and the people in its transcript. A pending
-    /// invitation whose pictures the user has not loaded holds all of them.
+    /// A pending invitation or Lockdown Mode suppresses demand for the whole snapshot.
     ///
     /// `blockedAccountIDs` is nil until the block list has loaded
     /// (`BlockedUsersViewModel.knownBlockedAccountIDs`); until then every person's picture is held.
@@ -45,7 +40,7 @@ nonisolated struct AvatarDemand: Equatable {
 
     /// A chat's own avatar (its chat-list row or conversation header), held while it is the
     /// picture of a peer the account blocked, or may have (`blockedAccountIDs` nil).
-    mutating func addChat(
+    private mutating func addChat(
         _ asset: AvatarAssetFfi?, presentation: ConversationPresentationFfi, blockedAccountIDs: Set<String>?
     ) {
         guard let asset else { return }
@@ -58,7 +53,7 @@ nonisolated struct AvatarDemand: Equatable {
 
     /// A member's own avatar, held while the account has blocked them, or may have
     /// (`blockedAccountIDs` nil).
-    mutating func addMember(_ asset: AvatarAssetFfi?, accountIdHex: String, blockedAccountIDs: Set<String>?) {
+    private mutating func addMember(_ asset: AvatarAssetFfi?, accountIdHex: String, blockedAccountIDs: Set<String>?) {
         guard let asset else { return }
         assets.append(asset)
         if Self.mayBeBlocked(accountIdHex, among: blockedAccountIDs) {
@@ -69,10 +64,5 @@ nonisolated struct AvatarDemand: Equatable {
     private static func mayBeBlocked(_ accountIdHex: String?, among blockedAccountIDs: Set<String>?) -> Bool {
         guard let blockedAccountIDs else { return true }
         return accountIdHex.map { blockedAccountIDs.contains($0.lowercased()) } ?? false
-    }
-
-    mutating func append(_ other: AvatarDemand) {
-        assets += other.assets
-        heldTargets.formUnion(other.heldTargets)
     }
 }

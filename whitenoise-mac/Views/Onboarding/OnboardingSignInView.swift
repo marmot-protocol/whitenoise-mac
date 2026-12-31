@@ -157,6 +157,17 @@ struct OnboardingSignInView: View {
             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { actionHeight = $0 }
         }
         .signInViewport(removedHeight: removedHeight)
+        .background {
+            // While checking, the disabled editor loses focus and no longer receives onExitCommand.
+            if isCheckingLink {
+                Button(L10n.string("Back"), action: goBack)
+                    .keyboardShortcut(.cancelAction)
+                    .focusable(false)
+                    .allowsHitTesting(false)
+                    .opacity(0)
+                    .accessibilityHidden(true)
+            }
+        }
         .onExitCommand(perform: goBack)
     }
 
