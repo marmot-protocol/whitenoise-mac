@@ -175,10 +175,9 @@ struct PendingGroupInviteComposerNotice: View {
     }
 
     /// The other party in a direct chat, and only once a peer has actually resolved — a title
-    /// standing in for an unresolved peer is the shortened group id, which names nobody.
+    /// standing in for an unresolved peer is a shortened hex id, which names nobody.
     private var directPeerName: String? {
-        guard chat.isDirect, chat.directPeerAccountIdHex != nil else { return nil }
-        return chat.title.nilIfBlank
+        chat.rememberedDirectPeerTitle
     }
 
     private var previewSenderName: String? {
