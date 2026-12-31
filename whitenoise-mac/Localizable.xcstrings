@@ -23502,6 +23502,72 @@
         }
       }
     },
+    "Approve the request on %@, then return here and click “I’ve Finished”.": {
+      "comment": "%@ is the host of the signer’s approval page. Match the local I’ve Finished button.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bestätige die Anfrage auf %@, kehre dann hierher zurück und klicke auf „Ich bin fertig“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aprueba la solicitud en %@, vuelve aquí y haz clic en «Ya terminé»."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hyväksy pyyntö sivustolla %@, palaa sitten tänne ja klikkaa ”Olen valmis”."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approuvez la demande sur %@, puis revenez ici et cliquez sur « J’ai terminé »."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approva la richiesta su %@, poi torna qui e fai clic su “Ho finito”."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aprove a solicitação em %@, volte aqui e clique em “Concluí”."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подтвердите запрос на сайте %@, затем вернитесь сюда и нажмите «Готово»."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ üzerindeki isteği onaylayın, ardından buraya dönüp “Tamamladım” düğmesini tıklayın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 上批准请求，然后返回这里并点按“我已完成”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 上核准要求，然後返回這裡並按一下「我已完成」。"
+          }
+        }
+      }
+    },
     "Approve: %@": {
       "comment": "Read-only summary of who may approve agent actions in this chat.",
       "extractionState": "manual",

@@ -589,17 +589,7 @@ struct AccountSetupCheckStep: View {
 
     var body: some View {
         if let challenge = model.signerAuthChallenge {
-            OnboardingCardScroll {
-                RemoteSignerAuthChallengeCard(
-                    challenge: challenge,
-                    hasAcknowledged: model.hasAcknowledgedSignerAuth,
-                    onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
-                    onCancel: { model.cancelSignerAuthChallenge() }
-                )
-                .frame(width: OnboardingLayout.contentWidth)
-                .padding(.top, OnboardingLayout.cardHeaderToHeroSpacing)
-                .padding(.bottom, OnboardingLayout.cardBottomInset)
-            }
+            AccountSetupSignerApproval(model: model, challenge: challenge)
         } else {
             let state = model.settledSnapshot?.steps.first { $0.step == check.step }
             AccountSetupStepLayout(step: check.step) {
