@@ -33,6 +33,54 @@ import Testing
         #expect(guide.reviewStep == nil)
         #expect(guide.steps.map { AccountSetupGuide.checkState($0) } == [.passed, .skipped, .checking, .pending])
         #expect(guide.titleKey == "Getting Ready to Chat")
+        #expect(guide.checkingStep == .relays)
+    }
+
+    @Test func closingSuppressesUnfinishedChecksAndKeepsCompletedResults() {
+        let snapshot = F.snapshot(steps: [
+            F.step(.profile, .passed), F.step(.follows, .skipped), F.step(.relays, .checking),
+            F.step(.inboxRelays, .pending),
+        ])
+        let closing = AccountSetupGuide(
+            snapshot: snapshot, recoveryRequired: false, isClosingSignIn: true, hasFailure: true)
+        #expect(closing.phase == .cancelling)
+        #expect(closing.checkingStep == nil)
+        #expect(closing.steps.map { closing.rowState($0) } == [.passed, .skipped, nil, nil])
+
+        let stopped = AccountSetupGuide(snapshot: snapshot, recoveryRequired: false, hasFailure: true)
+        #expect(stopped.phase == .stopped)
+        #expect(stopped.subtitleKey == nil)
+        #expect(stopped.checkingStep == nil)
+        #expect(stopped.steps.map { stopped.rowState($0) } == [.passed, .skipped, nil, nil])
+    }
+
+    @Test func aFailedReadDuringPendingCancellationStopsProgressWithoutReopeningTheStep() {
+        var snapshot = F.snapshot(steps: [F.step(.relays, .retryableFailure, actions: [.retry])])
+        snapshot.cancellationPending = true
+        let guide = AccountSetupGuide(snapshot: snapshot, recoveryRequired: false, hasFailure: true)
+        #expect(guide.phase == .stopped)
+        #expect(guide.reviewStep == nil)
+        #expect(guide.steps.map { guide.rowState($0) } == [nil])
+        let recovery = AccountSetupGuide(snapshot: snapshot, recoveryRequired: true, hasFailure: true)
+        #expect(recovery.phase == .stopped)
+    }
+
+    @Test func checkingProgressFollowsTheVisibleCheckEvenWhenAnEarlierStepNeedsReview() {
+        let snapshot = F.snapshot(steps: [
+            F.step(.relays, .retryableFailure, actions: [.retry]), F.step(.inboxRelays, .checking),
+        ])
+        let guide = AccountSetupGuide(snapshot: snapshot, recoveryRequired: false)
+        #expect(guide.reviewStep == .relays)
+        #expect(guide.checkingStep == .inboxRelays)
+        #expect(guide.steps.map { guide.rowState($0) } == [.requiredFix, .checking])
+    }
+
+    @Test func cancellationFailureLeavesTheStepAvailableForReview() {
+        let snapshot = F.snapshot(steps: [F.step(.profile, .needsInput, actions: [.continueWithout])])
+        let closing = AccountSetupGuide(snapshot: snapshot, recoveryRequired: false, isClosingSignIn: true)
+        #expect(closing.reviewStep == nil)
+        let failed = AccountSetupGuide(snapshot: snapshot, recoveryRequired: false, hasFailure: true)
+        #expect(failed.reviewStep == .profile)
     }
 
     @Test func onlyTheFirstUnfinishedStepCanBeReviewed() {
@@ -447,7 +495,10 @@ import Testing
         keys += states.map(\.subtitleKey)
         let discoveries: [OnboardingDeviceDiscoveryFfi] = [.noneFound, .otherInstallationPossible, .unknown]
         keys += discoveries.flatMap { [AccountSetupGuide.deviceNoticeKey($0), AccountSetupGuide.deviceActionKey($0)] }
+        var closing = F.snapshot(steps: [F.step(.relays, .checking)])
+        closing.cancellationPending = true
         let phases: [(OnboardingSnapshotFfi?, Bool)] = [
+            (closing, false),
             (F.snapshot(steps: [F.step(.profile, .checking)]), false),
             (F.snapshot(steps: [F.step(.profile, .needsInput)]), false),
             (F.snapshot(steps: [], ready: true), false),
@@ -455,8 +506,12 @@ import Testing
         ]
         for (snapshot, recovery) in phases {
             let guide = AccountSetupGuide(snapshot: snapshot, recoveryRequired: recovery)
-            keys += [guide.titleKey, guide.subtitleKey]
+            keys.append(guide.titleKey)
+            if let subtitle = guide.subtitleKey { keys.append(subtitle) }
         }
+        keys.append(AccountSetupGuide(snapshot: nil, recoveryRequired: false, hasFailure: true).titleKey)
+        let stopped = F.snapshot(steps: [F.step(.relays, .pending)])
+        keys.append(AccountSetupGuide(snapshot: stopped, recoveryRequired: false, hasFailure: true).titleKey)
 
         let profileActions: [[OnboardingActionFfi]] = [[.editProfile], [.retry, .continueWithout], [.retry]]
         for actions in profileActions {

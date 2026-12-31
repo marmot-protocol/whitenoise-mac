@@ -482,7 +482,8 @@
             onboardingState?.recoveryEpoch != nil
         }
         func onboardingSnapshot(accountRef: String) throws -> OnboardingSnapshotFfi? {
-            onboardingState
+            if let onboardingReadError { throw onboardingReadError }
+            return onboardingState
         }
         func subscribeOnboarding(accountRef: String) throws -> OnboardingSubscription {
             guard let onboardingState else { throw FakeMarmotRuntimeError.unused }
@@ -531,6 +532,7 @@
         }
         func cancelOnboarding(accountRef: String) async throws {
             cancelOnboardingCallCount += 1
+            try await beforeOnboardingCancel?()
             onboardingState = nil
         }
         func recoverOnboarding(accountRef: String, acknowledgeLatestOnlyEvidence: Bool) async throws -> String {
