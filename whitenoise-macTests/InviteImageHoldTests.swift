@@ -72,6 +72,48 @@ struct InviteImageHoldTests: WorkspaceTestSupport {
         #expect(reveals.revealedChatIDs == ["invite"])
     }
 
+    private static func encryptedInvitation(_ asset: AvatarAssetFfi) -> ChatAvatarAsset {
+        let image = ChatListAvatarFfi(
+            imageHashHex: "hash", imageKeyHex: "key", imageNonceHex: "nonce", imageUploadKeyHex: "upload",
+            mediaType: "image/png")
+        return ChatAvatarAsset(asset, selected: .encryptedGroupImage(image: image, cacheKey: "key"), pending: true)
+    }
+
+    @Test func retainedEncryptedInvitationPictureRequiresItsOwnRevealWithoutFetching() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let store = AvatarAssetStore(accountRef: "account", runtime: runtime)
+        let ready = try Self.readyAvatar(Self.missingAsset(target: "encrypted"), runtime: runtime)
+        let payload = try #require(AvatarAssetReads.drawablePayload(runtime.avatarBytes.first))
+        func host(_ target: String) -> HostedViewWindow {
+            var asset = ready
+            asset.target = target
+            return HostedViewWindow(
+                ProfileImageAvatarView(
+                    seed: "invite", initials: "Group", sanitizedPictureURL: nil, localImagePayload: payload,
+                    asset: Self.encryptedInvitation(asset), size: 80, isSelected: false
+                )
+                .environment(\.avatarAssetStore, store),
+                size: CGSize(width: 80, height: 80))
+        }
+
+        let first = host(ready.target)
+        defer { first.close() }
+        let held = try #require(await first.steadyDrawing())
+        #expect(DrawnPixels.fixturePixels(in: held) == 0)
+        first.click(at: CGPoint(x: 40, y: 40))
+        #expect(await first.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 } != nil)
+
+        let second = host(ready.target)
+        defer { second.close() }
+        #expect(await second.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 } != nil)
+        let unrelated = host("another-target")
+        defer { unrelated.close() }
+        let stillHeld = try #require(await unrelated.steadyDrawing())
+        #expect(DrawnPixels.fixturePixels(in: stillHeld) == 0)
+        #expect(runtime.requestedAvatarTargetBatches.isEmpty)
+        #expect(runtime.explicitAvatarRequests.isEmpty)
+    }
+
     @Test func theHandAnswersTheClickInsideTheHeadersOwnButton() async throws {
         // The header avatar sits inside the button that opens Chat Info: a click on the hand loads
         // the invitation's pictures rather than only opening Chat Info.
@@ -81,11 +123,7 @@ struct InviteImageHoldTests: WorkspaceTestSupport {
             id: "invite", title: "Book club", subtitle: "", preview: "", updatedAt: nil,
             avatarSeed: "invite", pictureURL: nil, unreadCount: 0)
         let asset = Self.missingAsset(target: "encrypted-target")
-        let image = ChatListAvatarFfi(
-            imageHashHex: "hash", imageKeyHex: "key", imageNonceHex: "nonce", imageUploadKeyHex: "upload",
-            mediaType: "image/png")
-        invite.avatarAsset = ChatAvatarAsset(
-            asset, selected: .encryptedGroupImage(image: image, cacheKey: "key"), pending: true)
+        invite.avatarAsset = Self.encryptedInvitation(asset)
         runtime.avatarAssets = [Self.withAcquisition(asset, .queued)]
         let side = MessagesLayout.conversationHeaderAvatarSize
         let host = HostedViewWindow(
@@ -105,6 +143,9 @@ struct InviteImageHoldTests: WorkspaceTestSupport {
 
         host.click(at: CGPoint(x: side / 2, y: side / 2))
         #expect(await host.settle { store.current(asset).acquisition == .queued })
+        let ready = try Self.readyAvatar(asset, runtime: runtime)
+        await store.load(assets: [ready])
+        #expect(await host.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 } != nil)
         #expect(runtime.explicitAvatarRequests.map(\.targets) == [[asset.target]])
     }
 

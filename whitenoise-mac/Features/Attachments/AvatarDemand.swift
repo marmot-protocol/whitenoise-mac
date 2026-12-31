@@ -40,7 +40,7 @@ nonisolated struct AvatarDemand: Equatable {
 
     /// A chat's own avatar (its chat-list row or conversation header), held while it is the
     /// picture of a peer the account blocked, or may have (`blockedAccountIDs` nil).
-    mutating func addChat(
+    private mutating func addChat(
         _ asset: AvatarAssetFfi?, presentation: ConversationPresentationFfi, blockedAccountIDs: Set<String>?
     ) {
         guard let asset else { return }
@@ -53,7 +53,7 @@ nonisolated struct AvatarDemand: Equatable {
 
     /// A member's own avatar, held while the account has blocked them, or may have
     /// (`blockedAccountIDs` nil).
-    mutating func addMember(_ asset: AvatarAssetFfi?, accountIdHex: String, blockedAccountIDs: Set<String>?) {
+    private mutating func addMember(_ asset: AvatarAssetFfi?, accountIdHex: String, blockedAccountIDs: Set<String>?) {
         guard let asset else { return }
         assets.append(asset)
         if Self.mayBeBlocked(accountIdHex, among: blockedAccountIDs) {

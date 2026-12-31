@@ -10,7 +10,11 @@ final class AvatarAssetStore {
     private(set) var bytesByReference: [String: AvatarBytesFfi] = [:]
     private(set) var error: String?
 
-    @ObservationIgnored let accountRef: String
+    /// Presentation only. Encrypted group pictures in pending invitations need a
+    /// session reveal even if MDK already has bytes. Remote owner approval stays in MDK.
+    var revealedInvitationImages: Set<String> = []
+
+    @ObservationIgnored private let accountRef: String
     /// Identity sidecars and DM rows are the only sources of opaque profile targets.
     @ObservationIgnored var profileAsset: @MainActor (String) -> AvatarAssetFfi? = { _ in nil }
     @ObservationIgnored var chatBytes: @MainActor (String) -> AvatarBytesFfi? = { _ in nil }
@@ -220,6 +224,7 @@ final class AvatarAssetStore {
         try await runtime.clearAvatarCache(accountRef: accountRef)
         cancelExplicitLoads()
         clearEpoch &+= 1
+        revealedInvitationImages.removeAll()
         pendingRequests.removeAll()
         assetsByTarget.removeAll()
         bytesByReference.removeAll()

@@ -65,6 +65,13 @@ struct ProfileImageAvatarView: View {
         Group {
             if let hold, projected == nil {
                 HeldAvatarImageButton(seed: seed, size: size, isSelected: isSelected, reveal: hold.reveal)
+            } else if let current, encryptedHold, image != nil,
+                store?.revealedInvitationImages.contains(current.target) != true
+            {
+                HeldAvatarImageButton(seed: seed, size: size, isSelected: isSelected) {
+                    if locked { lockdownAvatarReveals?.reveal(seed) }
+                    store?.revealedInvitationImages.insert(current.target)
+                }
             } else if locked && (image != nil || url != nil) {
                 loadButton { lockdownAvatarReveals?.reveal(seed) }
             } else if let current, let store, image == nil, !blocked,
@@ -72,6 +79,7 @@ struct ProfileImageAvatarView: View {
             {
                 loadButton {
                     if locked { lockdownAvatarReveals?.reveal(seed) }
+                    if encryptedHold { store.revealedInvitationImages.insert(current.target) }
                     store.loadExplicitly(current, locallyHeld: locked || encryptedHold)
                 }
             } else {
@@ -96,7 +104,7 @@ struct ProfileImageAvatarView: View {
     }
 
     private func loadButton(_ action: @escaping @MainActor () -> Void) -> some View {
-        let label = L10n.string("Load profile photo", locale: locale)
+        let label = asset?.holdsEncryptedImage == true ? nil : L10n.string("Load profile photo", locale: locale)
         return HeldAvatarImageButton(
             seed: seed, size: size, isSelected: isSelected, helpText: label, accessibilityLabelText: label,
             reveal: action)

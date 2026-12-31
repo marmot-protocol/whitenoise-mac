@@ -1198,9 +1198,7 @@ struct ConversationView: View {
         }
     }
 
-    /// `chat`, drawing the conversation header's retained MDK avatar when its chat-list row
-    /// carried no local picture (a chat opened from search, or one outside the list window), so
-    /// the toolbar does not fall back to fetching a URL MDK already holds bytes for.
+    /// Prefer the live header's selected avatar, keeping the row's picture only for the same target.
     private var chatWithHeaderAvatar: ChatItem {
         guard let header = model.snapshot?.header, let asset = header.avatarAsset,
             !(header.selected.avatarSource == .peerProfile && !chat.isDirect)
