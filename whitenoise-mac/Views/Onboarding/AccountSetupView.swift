@@ -152,20 +152,13 @@ private struct AccountSetupChecklistPane: View {
     var body: some View {
         Group {
             if let challenge = model.signerAuthChallenge {
-                OnboardingScaffold(
-                    exit: exit,
-                    maximumHeroToContentSpacing: 0,
-                    hero: {},
-                    content: {
-                        RemoteSignerAuthChallengeCard(
-                            challenge: challenge,
-                            hasAcknowledged: model.hasAcknowledgedSignerAuth,
-                            onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
-                            onCancel: { model.cancelSignerAuthChallenge() }
-                        )
-                    },
-                    actions: {}
-                )
+                OnboardingScaffold(exit: exit) {
+                    SignerApprovalPrompt(challenge: challenge, hasAcknowledged: model.hasAcknowledgedSignerAuth)
+                } content: {
+                    EmptyView()
+                } actions: {
+                    AccountSetupSignerActions(model: model, challenge: challenge)
+                }
             } else {
                 checklist()
             }
