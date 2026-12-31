@@ -20,7 +20,7 @@ struct OnboardingEntryCard: ViewModifier {
                         OnboardingCardScroll {
                             content
                                 .frame(width: OnboardingLayout.contentWidth)
-                                .padding(.vertical, OnboardingLayout.cardEdgeInset)
+                                .padding(.vertical, OnboardingLayout.cardBottomInset)
                         }
                     }
                 }

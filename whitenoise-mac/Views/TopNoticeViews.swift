@@ -98,6 +98,7 @@ private struct OfflineNoticeBubbleBackground: View {
 /// the user just did: on a login or new-chat form they would read as a rejection of the button
 /// that was pressed.
 struct BackgroundStatusBanner: View {
+    @Environment(\.isStandaloneOnboarding) private var isStandalone
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -106,8 +107,8 @@ struct BackgroundStatusBanner: View {
             BackgroundStatusBannerContent(status: status) {
                 workspace.clearBackgroundStatus()
             }
-            // Space below the card's controls or the shell's offline notice.
-            .padding(.top, 12)
+            // A standalone banner can be the first item in a card without navigation.
+            .padding(.top, isStandalone ? OnboardingLayout.cardEdgeInset : 12)
             .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             .animation(reduceMotion ? .none : .smooth(duration: 0.2), value: workspace.backgroundStatus)
         }
