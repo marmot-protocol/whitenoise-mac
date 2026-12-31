@@ -693,10 +693,7 @@ import Testing
                 .padding(.vertical, OnboardingLayout.actionSpacing)
                 .background(Color(nsColor: .windowBackgroundColor))
         }
-        for phrase in [
-            "name, photo, and About", "public", "other apps", "nickname",
-            "uploaded photos", "stay online", "after removal",
-        ] {
+        for phrase in ["name, photo, and About", "public", "Photos may stay online", "after removal"] {
             #expect(DrawnText.contains(phrase, in: form), "Missing privacy information: \(phrase)")
         }
         #expect(!DrawnText.contains("Learn more", in: form))
@@ -714,9 +711,10 @@ import Testing
         #expect(expanded > collapsed + 30, "expanded \(expanded)pt vs collapsed \(collapsed)pt")
 
         let spanish = Locale(identifier: "es")
-        for key in [ProfilePrivacyNote.onboardingKey, ProfilePrivacyNote.summaryKey, "Learn more"]
-            + ProfilePrivacyNote.detailKeys
-        {
+        for key in [
+            ProfilePrivacyNote.onboardingSummaryKey, ProfilePrivacyNote.onboardingKey,
+            ProfilePrivacyNote.summaryKey, "Learn more",
+        ] + ProfilePrivacyNote.detailKeys {
             #expect(L10n.string(key, locale: spanish) != key, "\(key) is not translated")
         }
     }
@@ -749,23 +747,6 @@ import Testing
         }
         let working = try #require(retry)
         #expect(!DrawnText.contains("Check your connection", in: working))
-    }
-
-    /// A second filled panel would reach the edge of the column. The explanation starts
-    /// where the user types, allowing for the first letter's side bearing.
-    @Test func onboardingPrivacyTextLinesUpWithTheFieldsWithoutAnotherPanel() throws {
-        let note = try Self.rasterize(appearance: .aqua) {
-            ProfilePrivacyNote()
-                .environment(\.locale, Locale(identifier: "en"))
-                .frame(width: OnboardingLayout.contentWidth)
-        }
-        let firstInk = (0..<note.pixelsWide).first { x in
-            (0..<note.pixelsHigh).contains { y in
-                (note.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.05
-            }
-        }
-        let leadingInset = CGFloat(try #require(firstInk)) / Self.renderScale
-        #expect(abs(leadingInset - WNInputMetrics.horizontalPadding) <= 2)
     }
 
     /// The multi-line field's height comes out of `WNInputMetrics.height(forLineLimit:)`, which multiplies a

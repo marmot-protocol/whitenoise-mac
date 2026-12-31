@@ -174543,7 +174543,7 @@
       }
     },
     "Your name, photo, and About are public, even in other apps on this network. You can use a nickname. Uploaded photos may stay online after removal.": {
-      "comment": "Public profile notice below About during onboarding.",
+      "comment": "Help on the info symbol below About during onboarding.",
       "extractionState": "manual",
       "localizations": {
         "de": {
@@ -174604,6 +174604,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "你的名字、照片和個人簡介是公開的，在此網路的其他 App 中也能看到。你可以使用暱稱。已上傳的照片即使移除後也可能留在網路上。"
+          }
+        }
+      }
+    },
+    "Your name, photo, and About are public. Photos may stay online after removal.": {
+      "comment": "Always visible below About during sign-up and profile setup.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name, Foto und Profilbeschreibung sind öffentlich. Fotos können nach dem Entfernen online bleiben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu nombre, foto y biografía son públicos. Las fotos pueden seguir en internet aunque las quites."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nimesi, kuvasi ja esittelysi ovat julkisia. Kuvat voivat jäädä verkkoon poistamisen jälkeen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre nom, votre photo et votre biographie sont publics. Les photos peuvent rester en ligne après leur suppression."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo nome, la foto e la biografia sono pubblici. Le foto possono restare online anche se le rimuovi."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu nome, foto e biografia são públicos. As fotos podem continuar online mesmo após a remoção."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваше имя, фото и описание профиля видны всем. Фото могут остаться в интернете даже после удаления."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adınız, fotoğrafınız ve biyografiniz herkese açıktır. Fotoğraflar kaldırılsa bile internette kalabilir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的名字、照片和个人简介是公开的。照片即使移除后也可能留在网上。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的名字、照片和個人簡介是公開的。照片即使移除後也可能留在網路上。"
           }
         }
       }
