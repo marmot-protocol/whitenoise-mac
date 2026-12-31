@@ -113,12 +113,14 @@ private struct AccountSetupRelayOverview: View {
 
     var body: some View {
         let plan = AccountSetupRelayPlan(snapshot: model.settledSnapshot, step: step)
+        let isWorking = model.isBusy || active != nil || model.signerAuthChallenge != nil
+        let error = isWorking ? nil : (model.retryError(for: step) ?? model.error)
 
         AccountSetupStepLayout(step: step) {
             AccountSetupCallout(
                 titleKey: plan.statusTitleKey,
                 symbol: "network",
-                isError: plan.isInterrupted || model.error != nil,
+                isError: plan.isInterrupted || error != nil,
                 isLoading: model.isBusy && active == nil
             ) {
                 ForEach(plan.messageKeys, id: \.self) { Text(L10n.string($0, locale: locale)) }
@@ -144,7 +146,7 @@ private struct AccountSetupRelayOverview: View {
             }
 
             AccountSetupNoActionLines(step: step, snapshot: model.settledSnapshot)
-            AccountSetupErrorLine(message: model.error)
+            AccountSetupErrorLine(message: error)
         } actions: {
             AccountSetupRelayActions(plan: plan, model: model, active: $active) { action in
                 await perform(action, plan: plan)

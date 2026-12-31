@@ -297,6 +297,52 @@ import Testing
 
     // MARK: - Opening and closing a step's screen
 
+    @Test(arguments: [OnboardingStepFfi.relays, .inboxRelays])
+    func relayRetryFailureStaysVisibleWhenTheCheckpointRepeats(step: OnboardingStepFfi) async throws {
+        for reconnect in [false, true] {
+            let runtime = FakeMarmotRuntime(accounts: [])
+            let state = F.step(
+                step, reconnect ? .waitingForSigner : .retryableFailure,
+                actions: reconnect ? [.reconnectSigner] : [.retry])
+            let checkpoint = F.snapshot(steps: [state])
+            runtime.onboardingState = checkpoint
+            let model = OnboardingCoordinator(accountRef: "account", runtime: runtime)
+            model.start()
+            defer { model.stop() }
+            try #require(await waitFor { model.isObserving })
+            let subscription = try #require(runtime.onboardingSubscription)
+            model.review(step)
+            let host = HostedViewWindow(
+                AccountSetupStepScreen(model: model, step: step).environment(\.locale, Locale(identifier: "en")),
+                size: CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight))
+            defer { host.close() }
+
+            func retry() async {
+                if reconnect {
+                    model.beginReconnectSigner(for: step)
+                    await model.finishReconnectSigner(for: step)
+                } else {
+                    await model.retry(step)
+                }
+            }
+
+            runtime.onboardingState = nil
+            await retry()
+            let failure = try #require(model.error)
+            _ = try #require(await host.settleDrawing { DrawnText.contains(failure, in: $0) })
+
+            subscription.deliver(checkpoint)
+            try #require(await waitFor { model.error == nil })
+            let replay = try #require(await host.steadyDrawing())
+            #expect(DrawnText.contains(failure, in: replay))
+
+            runtime.onboardingState = checkpoint
+            await retry()
+            let updated = try #require(await host.steadyDrawing())
+            #expect(!DrawnText.contains(failure, in: updated))
+        }
+    }
+
     @Test func aBlockedStepKeepsTheReconnectFailureWhenItsCheckpointRepeats() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         let waiting = F.step(
