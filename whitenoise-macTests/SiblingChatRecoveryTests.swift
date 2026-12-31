@@ -380,17 +380,88 @@ struct SiblingChatRecoveryTests {
         await model.load(canModerate: false)
         #expect(model.recovery?.siblingRecovery?.state == .healed)
 
-        // Start a new repair, then trigger a concurrent refresh while the repair is in flight.
+        // Start a new repair, then change the fake's stored status and trigger a concurrent
+        // refresh while the repair is gated. Because recovery calls are serialized, the refresh
+        // must wait until the repair finishes instead of applying `.noHealthySibling` early.
         let resyncTask = Task { await model.requestSiblingChatResync() }
         await gate.waitUntilReached()
+        runtime.groupRecoveryStatuses["group-1"] = GroupRecoveryStatusFfi(
+            groupIdHex: "group-1",
+            automaticRecoveryFailed: false,
+            pendingReinvites: 0,
+            failedReinvites: 0,
+            rejoinInvitations: [],
+            siblingRecovery: Self.makeStatus(state: .noHealthySibling)
+        )
         let refreshTask = Task { await model.refreshRecovery() }
-        // Give an unserialized refresh a chance to race ahead of the gated resync.
         try? await Task.sleep(for: .milliseconds(20))
+        #expect(model.recovery?.siblingRecovery?.state == .healed)
         gate.release()
         await resyncTask.value
         await refreshTask.value
 
         #expect(model.recovery?.siblingRecovery?.state == .probing)
+    }
+
+    @Test func queuedRejoinDecisionRejectsInvitationChangedWhileWaiting() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        let oldInvitation = GroupRejoinInvitationFfi(
+            welcomeIdHex: "welcome-1",
+            welcomerAccountIdHex: account.accountIdHex,
+            epoch: 9,
+            localStateToken: "token-old"
+        )
+        let updatedInvitation = GroupRejoinInvitationFfi(
+            welcomeIdHex: "welcome-1",
+            welcomerAccountIdHex: account.accountIdHex,
+            epoch: 9,
+            localStateToken: "token-new"
+        )
+        runtime.groupRecoveryStatuses["group-1"] = GroupRecoveryStatusFfi(
+            groupIdHex: "group-1",
+            automaticRecoveryFailed: false,
+            pendingReinvites: 0,
+            failedReinvites: 0,
+            rejoinInvitations: [oldInvitation]
+        )
+        let gate = AsyncFfiGate()
+        gate.isEnabled = true
+        runtime.requestSiblingChatResyncHandler = { _, groupIdHex in
+            await gate.passIfArmed()
+            return GroupRecoveryStatusFfi(
+                groupIdHex: groupIdHex,
+                automaticRecoveryFailed: false,
+                pendingReinvites: 0,
+                failedReinvites: 0,
+                rejoinInvitations: [updatedInvitation],
+                siblingRecovery: Self.makeStatus(state: .awaitingConfirmation)
+            )
+        }
+        let model = GroupSafetyViewModel(
+            accountRef: account.label,
+            accountIdHex: account.accountIdHex,
+            groupIdHex: "group-1",
+            runtime: runtime
+        )
+        await model.load(canModerate: false)
+
+        // Hold the recovery queue with a repair that replaces the invitation's token, then queue
+        // a decline for the old invitation while the repair is still in flight.
+        let resyncTask = Task { await model.requestSiblingChatResync() }
+        await gate.waitUntilReached()
+        let declineTask = Task {
+            await #expect(throws: GroupSafetyError.staleInvitation) {
+                try await model.decline(oldInvitation)
+            }
+        }
+        try? await Task.sleep(for: .milliseconds(20))
+        gate.release()
+        await resyncTask.value
+        await declineTask.value
+
+        #expect(model.recovery?.rejoinInvitations == [updatedInvitation])
     }
 
     @Test func failedReportsReadAfterSuccessfulRecoveryPreservesError() async {

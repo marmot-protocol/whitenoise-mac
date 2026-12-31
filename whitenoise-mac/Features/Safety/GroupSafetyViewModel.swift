@@ -40,7 +40,8 @@ final class GroupSafetyViewModel {
     /// Task cancellation cannot replace `reportsGeneration`: `load()` runs on caller-owned `.task`s,
     /// so overlapping `load(canModerate:)` calls must discard older `contentReports` reads without
     /// cancelling the caller's task. Kept separate from recovery serialization so live recovery
-    /// refreshes never affect admin reports.
+    /// refreshes cannot invalidate an in-flight `contentReports` read (note that `load()` still
+    /// waits for queued recovery calls before starting its own reports read).
     @ObservationIgnored private var reportsGeneration: UInt64 = 0
     @ObservationIgnored private var isStopped = false
 
@@ -304,6 +305,7 @@ final class GroupSafetyViewModel {
         do {
             let updated = try await serializedRecovery {
                 guard !isStopped else { throw CancellationError() }
+                guard containsDisplayed(invitation) else { throw GroupSafetyError.staleInvitation }
                 return try await runtime.confirmGroupRejoin(
                     accountRef: accountRef,
                     welcomeIdHex: invitation.welcomeIdHex,
@@ -326,7 +328,9 @@ final class GroupSafetyViewModel {
         do {
             let refreshed: GroupRecoveryStatusFfi? = try await serializedRecovery {
                 guard !isStopped else { throw CancellationError() }
+                guard containsDisplayed(invitation) else { throw GroupSafetyError.staleInvitation }
                 try await runtime.declineGroupRejoin(accountRef: accountRef, welcomeIdHex: invitation.welcomeIdHex)
+                guard !Task.isCancelled, !isStopped else { return nil }
                 return try? await runtime.groupRecoveryStatus(accountRef: accountRef, groupIdHex: groupIdHex)
             }
             guard !Task.isCancelled, !isStopped else { return }
