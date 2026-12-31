@@ -194,10 +194,12 @@ nonisolated protocol MarmotRuntime: Sendable {
     func deviceSecurityStatus(accountRef: String) async throws -> DeviceSecurityStatusFfi
     func startDeviceLink(accountRef: String) async throws -> DeviceLinkSnapshotFfi
     func confirmDeviceLinkMatch(accountRef: String) async throws -> DeviceLinkSnapshotFfi
+    func reportDeviceLinkMismatch(accountRef: String) async throws -> DeviceLinkSnapshotFfi
     func cancelDeviceLink(accountRef: String) async throws -> DeviceLinkSnapshotFfi
     func linkDevice(
         accountRef: String, promptId: String, label: String, addToAllChats: Bool, bringHistory: Bool
     ) async throws -> DeviceLinkSnapshotFfi
+    func reportDeviceLinkPromptMismatch(accountRef: String, promptId: String) async throws -> DeviceLinkSnapshotFfi
     func declineDeviceLink(accountRef: String, promptId: String) async throws -> DeviceLinkSnapshotFfi
     func dismissDeviceGroupMoveSibling(accountRef: String, moveId: String, slotIdHex: String) async throws
         -> DeviceLinkSnapshotFfi
