@@ -558,16 +558,16 @@ import Testing
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.onboardingState = OnboardingFixtures.snapshot(steps: [], ready: true)
         let model = OnboardingCoordinator(accountRef: "account", runtime: runtime)
-        let parent = CGSize(width: 1000, height: 760)
+        // The sheet starts centred on its parent and grows down from its top edge.
+        // Keep the parent on the display so Sign In has room to reach its ideal height.
+        let screen = try #require(NSScreen.main?.visibleFrame)
+        let parent = CGSize(width: 1000, height: min(760, screen.height))
         let window = OffscreenTestWindow(size: parent)
         defer {
             model.stop()
             if let sheet = window.attachedSheet { window.endSheet(sheet) }
             window.close()
         }
-        // Fitting a native sheet needs a display and room below the top of its parent.
-        // OffscreenTestWindow also hides the sheet before AppKit orders it.
-        let screen = try #require(NSScreen.main?.visibleFrame)
         window.alphaValue = 0
         window.ignoresMouseEvents = true
         window.setFrameTopLeftPoint(CGPoint(x: screen.midX - parent.width / 2, y: screen.maxY))
