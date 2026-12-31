@@ -156,11 +156,16 @@ nonisolated enum GroupChangeAdvisoryRetry {
         groupIdHex: String,
         _ change: () async throws -> Result
     ) async throws -> Result {
-        try await perform(
+        // Typed here, not inline: Xcode 26 cannot infer a `nil`-or-closure argument in the call below.
+        var catchUp: (() async throws -> GroupCatchUpOutcomeFfi)?
+        if consents?.granted.contains(.catchingUp) != true {
+            catchUp = {
+                try await runtime.catchUpGroup(accountRef: accountRef, groupIdHex: groupIdHex, maxWaitMs: nil)
+            }
+        }
+        return try await perform(
             change,
-            catchUp: consents?.granted.contains(.catchingUp) == true
-                ? nil
-                : { try await runtime.catchUpGroup(accountRef: accountRef, groupIdHex: groupIdHex, maxWaitMs: nil) },
+            catchUp: catchUp,
             isStillWanted: { prompter?.isClosed != true },
             consent: { advisory in
                 if consents?.granted.contains(advisory) == true { return true }
