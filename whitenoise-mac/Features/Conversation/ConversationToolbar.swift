@@ -328,6 +328,7 @@ struct ConversationToolbarHeaderLabel: View {
                 initials: chat.title,
                 sanitizedPictureURL: chat.sanitizedPictureURL,
                 localImagePayload: chat.groupImagePayload,
+                asset: chat.avatarAsset,
                 size: MessagesLayout.conversationHeaderAvatarSize,
                 isSelected: false
             )

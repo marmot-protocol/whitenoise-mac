@@ -305,7 +305,8 @@ struct ContentView: View {
             // Every download entry point in the window reports to the account's one toast. Transcript
             // rows live in their own hosting views and get it through `TranscriptRowCell`.
             .environment(\.mediaDownloadNotices, session.accountScope?.mediaDownloadNotices)
-            // Which invitations' pictures the user loaded, for every avatar in the window.
+            // Retained avatars and local invitation reveals belong to the viewing account.
+            .environment(\.avatarAssetStore, currentAccountScope?.avatarAssets)
             .environment(\.inviteImageReveals, session.accountScope?.inviteImageReveals)
             .environment(
                 \.lockdownAvatarReveals,
@@ -390,6 +391,7 @@ private struct MainWindowRegistration: NSViewRepresentable {
             guard let window else { return }
             window.tabbingMode = .disallowed
             ConversationWindowIdentity.window = window
+            TextSelectionAppearance.shared.register(window)
         }
     }
 }

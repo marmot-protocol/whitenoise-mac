@@ -152,8 +152,24 @@
         var presentedChatRowChanges: [String: (inout PresentedChatRowFfi) -> Void] = [:]
         var avatarAssets: [AvatarAssetFfi] = []
         var avatarBytes: [AvatarBytesFfi] = []
-        var requestedAvatarTargetBatches: [[String]] = []
-        var readAvatarReferenceBatches: [[String]] = []
+        var requestedAvatarTargetBatches: [[String]] {
+            recordedStateLock.withLock { recordedAvatarTargetBatches }
+        }
+        var recordedAvatarTargetBatches: [[String]] = []
+        var explicitAvatarRequests: [(accountRef: String, targets: [String])] {
+            recordedStateLock.withLock { recordedExplicitAvatarRequests }
+        }
+        var recordedExplicitAvatarRequests: [(accountRef: String, targets: [String])] = []
+        var requestExplicitAvatarAssetsHandler: (@Sendable (String, [String]) async throws -> [AvatarAssetFfi])? {
+            get { recordedStateLock.withLock { _requestExplicitAvatarAssetsHandler } }
+            set { recordedStateLock.withLock { _requestExplicitAvatarAssetsHandler = newValue } }
+        }
+        private var _requestExplicitAvatarAssetsHandler:
+            (@Sendable (String, [String]) async throws -> [AvatarAssetFfi])?
+        var readAvatarReferenceBatches: [[String]] {
+            recordedStateLock.withLock { recordedAvatarReferenceBatches }
+        }
+        var recordedAvatarReferenceBatches: [[String]] = []
         var readAvatarAssetsGate: AsyncFfiGate {
             get { recordedStateLock.withLock { _readAvatarAssetsGate } }
             set { recordedStateLock.withLock { _readAvatarAssetsGate = newValue } }

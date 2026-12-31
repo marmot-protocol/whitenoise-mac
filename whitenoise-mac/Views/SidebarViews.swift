@@ -1760,10 +1760,11 @@ struct ChatRowContent: View {
                 initials: chat.title,
                 sanitizedPictureURL: chat.sanitizedPictureURL,
                 localImagePayload: chat.groupImagePayload,
+                asset: chat.avatarAsset,
                 size: MessagesLayout.chatRowAvatarSize,
                 isSelected: false
             )
-            // An invitation's picture waits for a click (`InviteImageReveals`).
+            // URL-only placeholders share the invitation reveal. MDK assets have individual controls.
             .holdingInviteImages(chatID: chat.id, isPendingInvitation: chat.pendingConfirmation)
             .overlay(alignment: .bottomTrailing) {
                 if isPinned {

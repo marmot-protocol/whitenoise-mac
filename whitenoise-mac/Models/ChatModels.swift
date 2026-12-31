@@ -1,6 +1,22 @@
 import Foundation
 import MarmotKit
 
+/// MDK applies remote-image policy to profiles. An encrypted invitation image still
+/// needs the Mac's local hold before it can have any visible demand.
+nonisolated struct ChatAvatarAsset: Hashable {
+    let metadata: AvatarAssetFfi
+    let holdsEncryptedImage: Bool
+
+    init(_ asset: AvatarAssetFfi, selected: SelectedAvatarFfi, pending: Bool) {
+        metadata = asset
+        if case .encryptedGroupImage = selected {
+            holdsEncryptedImage = pending
+        } else {
+            holdsEncryptedImage = false
+        }
+    }
+}
+
 /// Whether the local account is still a member of a group, and if not, whether it
 /// left voluntarily or was removed. Mirrors the FFI's `SelfMembershipFfi`: ended
 /// chats stay in the list so the history remains readable, but the core rejects
@@ -119,6 +135,8 @@ nonisolated struct ChatItem: Identifiable, Hashable {
     /// selected, which for a direct chat is the peer's picture. The payload id is the asset
     /// reference, so decoded-image caching invalidates when the image is replaced.
     private(set) var groupImagePayload: DownloadedMediaPayload?
+    /// The opaque target belongs to this exact selected picture, even before MDK has its bytes.
+    var avatarAsset: ChatAvatarAsset?
     let groupImageHashHex: String?
     let unreadCount: Int
     /// Includes ordinary unread messages and the user's durable manual-unread reminder.
@@ -167,27 +185,28 @@ nonisolated struct ChatItem: Identifiable, Hashable {
     /// What the row draws where the last message would go, whenever something other than the last
     /// message belongs there. `nil` means `preview` speaks for itself.
     ///
-    /// An ended membership (left, removed, or this device removed) outranks the last message: the
-    /// chat is closed to the reader, so the row reports that fact in the same words the chat's own
-    /// composer notice uses, instead of a capsule beside the title. It stays first because an
-    /// ended group's departed members are ended too, and their own departure is the more specific
-    /// fact.
+    /// An ended group outranks everything else, the reader's own departure included, because
+    /// `ChatRowStatus` ranks it first and the conversation's composer notice follows the same rule.
+    /// The line uses the words of the timeline's disband row; the composer notice states the same
+    /// fact in a longer sentence. The line cannot wait for the disband's system row to arrive as the
+    /// last message: MDK keeps that row in the timeline only and never projects it onto the chat
+    /// list, so an ended row carries whichever message or membership change came before it (or
+    /// nothing). The lifecycle is the one signal every account's row agrees on, so the row needs no
+    /// "Ended" capsule beside the title. A group still `.ending` keeps its line; its "Ending"
+    /// capsule says the rest.
     ///
-    /// An ended group outranks the last message the same way. The line cannot wait for the
-    /// disband's system row to arrive as the last message: MDK keeps that row in the timeline only
-    /// and never projects it onto the chat list, so an ended row carries whichever message or
-    /// membership change came before it (or nothing). The lifecycle is the one signal every
-    /// account's row agrees on, so the row needs no "Ended" capsule beside the title. A group still
-    /// `.ending` keeps its message; its "Ending" capsule says the rest.
+    /// An ended membership (left, removed, or this device removed) outranks the last message too:
+    /// the chat is closed to the reader, so the row reports that fact in the same words the
+    /// composer notice uses, instead of a capsule beside the title.
     ///
     /// Every other state only fills the line when there is no message to draw — see
     /// `previewPlaceholder(locale:)`.
     func previewNotice(locale: Locale = AppLanguage.currentLocale) -> String? {
+        if ChatRowStatus.status(for: self) == .groupLifecycle(.ended) {
+            return GroupLifecycle.disbandedSystemText(locale: locale)
+        }
         if let ended = selfMembership.endedDescription(locale: locale) {
             return ended
-        }
-        if lifecycle == .ended {
-            return GroupLifecycle.disbandedSystemText(locale: locale)
         }
         if isBlockedDirectPeer {
             return L10n.string("You blocked this user", locale: locale)
@@ -414,6 +433,9 @@ extension ChatItem {
             nicknames: nicknames
         )
 
+        if !presented.hasOnlyPeersPictureForNamedChat, let asset = presented.avatarAsset {
+            avatarAsset = ChatAvatarAsset(asset, selected: presented.presentation.avatar, pending: pendingConfirmation)
+        }
         title = nickname ?? selectedTitle
         publishedTitle = nickname == nil ? nil : selectedTitle
         hasPlaceholderTitle = selectedName == nil

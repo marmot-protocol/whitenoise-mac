@@ -187,9 +187,19 @@
             guard targets.count <= 16 else {
                 throw MarmotKitError.InvalidMediaReference(details: "avatar batch exceeds 16 items")
             }
-            requestedAvatarTargetBatches.append(targets)
+            recordedStateLock.withLock { recordedAvatarTargetBatches.append(targets) }
             if let requestAvatarAssetsHandler {
                 return try await requestAvatarAssetsHandler(targets)
+            }
+            return avatarAssets.filter { targets.contains($0.target) }
+        }
+        func requestExplicitAvatarAssets(accountRef: String, targets: [String]) async throws -> [AvatarAssetFfi] {
+            guard targets.count <= 16 else {
+                throw MarmotKitError.InvalidMediaReference(details: "avatar batch exceeds 16 items")
+            }
+            recordedStateLock.withLock { recordedExplicitAvatarRequests.append((accountRef, targets)) }
+            if let requestExplicitAvatarAssetsHandler {
+                return try await requestExplicitAvatarAssetsHandler(accountRef, targets)
             }
             return avatarAssets.filter { targets.contains($0.target) }
         }
@@ -202,7 +212,7 @@
             guard maxBytes > 0, maxBytes <= 16 * 1_024 * 1_024 else {
                 throw MarmotKitError.InvalidMediaReference(details: "invalid avatar byte budget")
             }
-            readAvatarReferenceBatches.append(references)
+            recordedStateLock.withLock { recordedAvatarReferenceBatches.append(references) }
             if let handler = readAvatarAssetsHandler {
                 return try await handler(references)
             }

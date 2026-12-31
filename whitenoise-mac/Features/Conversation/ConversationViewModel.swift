@@ -112,6 +112,8 @@ final class ConversationViewModel {
     /// answered invitation), shown above the composer or whatever stands in its place.
     var actionFailure: String?
     private(set) var snapshot: ConversationWindowSnapshotFfi?
+    /// Rows observe just the identity assets, not every timeline or reaction update.
+    private(set) var identityAvatars: [String: AvatarAssetFfi] = [:]
     private(set) var isLoading = false
     /// True while a page, a jump, or a return to the latest is in flight on the active
     /// subscription. Keyed by `ObjectIdentifier(subscription)` because `page`, `jump`, and
@@ -935,6 +937,11 @@ final class ConversationViewModel {
             guard replacement.revision.sequence > current.revision.sequence else { return }
         }
         snapshot = replacement
+        var avatars: [String: AvatarAssetFfi] = [:]
+        for identity in replacement.identities {
+            avatars[identity.accountIdHex] = identity.avatarAsset
+        }
+        if avatars != identityAvatars { identityAvatars = avatars }
         voicePlayback.reconcile(presentMessageIDs: Self.liveMessageIDs(in: replacement))
         if capturesUnreadDivider {
             capturesUnreadDivider = false

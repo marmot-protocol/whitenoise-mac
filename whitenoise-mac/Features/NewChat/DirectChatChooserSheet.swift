@@ -94,6 +94,7 @@ private struct DirectChatChoiceRow: View {
                     initials: choice.chat.title,
                     sanitizedPictureURL: choice.chat.sanitizedPictureURL,
                     localImagePayload: choice.chat.groupImagePayload,
+                    asset: choice.chat.avatarAsset,
                     size: 36,
                     isSelected: false
                 )

@@ -130,6 +130,7 @@ private struct PollSenderAvatarButton: View {
                 initials: sender.name,
                 sanitizedPictureURL: sender.sanitizedPictureURL,
                 localImagePayload: sender.imagePayload,
+                profileID: sender.seed,
                 size: 28,
                 isSelected: false
             )

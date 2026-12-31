@@ -2,33 +2,21 @@
 //  InviteImageHold.swift
 //  whitenoise-mac
 //
-//  Pictures in a pending invitation wait for a click, as Signal does for a message request.
+//  Local holds for pending invitations. MDK handles policy for remote avatar assets.
 //
 
 import Observation
 import SwiftUI
 
-/// The pending invitations whose pictures the user chose to load, for one signed-in account.
-///
-/// Whoever sends an invitation picks its group image and their own profile picture, so until the
-/// invitation is accepted the app neither decodes those images nor asks for them over the network
-/// itself: every avatar in the invitation (its chat row, the header, Chat Info, the transcript)
-/// draws the initials disc with a tap mark instead, and one click loads the invitation's pictures.
-/// Accepting the invitation lifts the hold for good.
-///
-/// Kept in memory only: an invitation still pending after a relaunch asks again.
+/// Session reveal for invitation placeholders without an MDK asset. Retained pictures
+/// use their own target and MDK's durable state, independent of this presentation flag.
 @MainActor
 @Observable
 final class InviteImageReveals {
     private(set) var revealedChatIDs: Set<String> = []
-    /// Asks MDK for the pictures of the chat just loaded. MDK fetches nothing of a pending
-    /// invitation's until asked, so lifting the hold alone would leave the initials. Set by the
-    /// account's scope (`AccountScope.loadInvitationPictures`).
-    @ObservationIgnored var loadPictures: @MainActor (String) -> Void = { _ in }
 
     func reveal(chatID: String) {
-        guard revealedChatIDs.insert(chatID).inserted else { return }
-        loadPictures(chatID)
+        revealedChatIDs.insert(chatID)
     }
 
     /// Whether the pictures of the chat `chatID` wait for a click.
@@ -37,7 +25,7 @@ final class InviteImageReveals {
     }
 }
 
-/// What an avatar draws under a hold: no picture, and a click that loads the invitation's pictures.
+/// Session reveal for pictures without an MDK target.
 struct AvatarImageHold {
     let reveal: @MainActor () -> Void
 
@@ -63,8 +51,7 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Holds every avatar below this view while the chat `chatID` is a pending invitation whose
-    /// pictures the user has not loaded. Outside an invitation it clears any hold from above.
+    /// Supplies the invitation context to avatars. Outside an invitation it clears any hold from above.
     func holdingInviteImages(chatID: String, isPendingInvitation: Bool) -> some View {
         modifier(InviteImageHoldModifier(chatID: chatID, isPendingInvitation: isPendingInvitation))
     }
@@ -82,8 +69,7 @@ private struct InviteImageHoldModifier: ViewModifier {
     }
 }
 
-/// An avatar whose picture waits for a click: its initials disc with a hand in place of the
-/// letters, which loads the invitation's pictures when clicked.
+/// The hand replaces the initials while a picture waits for a deliberate load.
 struct HeldAvatarImageButton: View {
     let seed: String
     let size: CGFloat

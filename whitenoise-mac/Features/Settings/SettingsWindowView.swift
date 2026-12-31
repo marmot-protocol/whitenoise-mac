@@ -65,6 +65,7 @@ struct SettingsWindowView: View {
                 // A window of its own, so it does not inherit the main window's: Manage Storage
                 // draws people's avatars, and none of a blocked person's is fetched.
                 .environment(\.mediaAutoDownloadPolicy, coordinator.mediaPolicy ?? scope.blockedUsers.mediaPolicy)
+                .environment(\.avatarAssetStore, scope.avatarAssets)
                 .environment(\.lockdownAvatarReveals, scope.lockdownAvatarReveals)
                 .navigationTitle(
                     coordinator.title(in: workspace.preferredLocale) { groupIdHex in
@@ -232,6 +233,7 @@ private struct SettingsWindowRegistration: NSViewRepresentable {
             guard let window else { return }
             window.tabbingMode = .disallowed
             SettingsWindowIdentity.window = window
+            TextSelectionAppearance.shared.register(window)
             Self.applyFixedChrome(to: window)
             coordinator.register(window, sheetIsPresented: sheetIsPresented)
             NotificationCenter.default.addObserver(

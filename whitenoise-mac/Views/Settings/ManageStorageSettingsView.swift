@@ -722,6 +722,7 @@ struct ManageStorageChatRow: View {
                 initials: title,
                 sanitizedPictureURL: showsPicture ? chat?.sanitizedPictureURL : nil,
                 localImagePayload: showsPicture ? chat?.groupImagePayload : nil,
+                asset: showsPicture ? chat?.avatarAsset : nil,
                 size: 28,
                 isSelected: false
             )
