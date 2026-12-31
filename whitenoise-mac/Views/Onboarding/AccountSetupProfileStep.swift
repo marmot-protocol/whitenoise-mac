@@ -172,7 +172,7 @@ struct AccountSetupProfileStep: View {
             let isSkipping = active == Self.skippingKey
             OnboardingActionButton(
                 title: L10n.string(isSkipping ? Self.skippingKey : "Not Now", locale: locale),
-                tier: .secondary, isLoading: isSkipping
+                tier: .plain, isLoading: isSkipping
             ) {
                 guard isEnabled else { return }
                 if hasUnsavedEdits {
