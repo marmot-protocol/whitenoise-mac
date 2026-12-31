@@ -204,14 +204,20 @@ struct RemoteSignerFlowPane: View {
                     // Allow half an em for the wrap between digits. Copying retains the uninterrupted key.
                     let font = NSFont.preferredFont(forTextStyle: .subheadline)
                     let keyWidth = (key as NSString).size(withAttributes: [.font: font]).width
-                    Text(verbatim: key)
-                        // Mark the key as nonlinguistic so line wrapping doesn’t add hyphens.
-                        .typesettingLanguage(Locale.Language(identifier: "zxx"))
-                        .font(.subheadline)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: (keyWidth + font.pointSize) / 2)
-                        .textSelection(.enabled)
+                    VStack(spacing: WNInputMetrics.labelSpacing) {
+                        if !isSettingsSheet {
+                            Text(L10n.string("Public Key", locale: locale))
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        Text(verbatim: key)
+                            // Mark the key as nonlinguistic so line wrapping doesn’t add hyphens.
+                            .typesettingLanguage(Locale.Language(identifier: "zxx"))
+                            .font(.subheadline)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: (keyWidth + font.pointSize) / 2)
+                            .textSelection(.enabled)
+                    }
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -302,11 +308,19 @@ struct RemoteSignerFlowPane: View {
             }
 
         case .adopting:
-            Text(L10n.string("Signer Connected", locale: locale))
-                .font(OnboardingLayout.paneHeadingFont)
-                .accessibilityAddTraits(.isHeader)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            let title = L10n.string("Signer Connected", locale: locale)
+            if isSettingsSheet {
+                Text(title)
+                    .font(OnboardingLayout.paneHeadingFont)
+                    .accessibilityAddTraits(.isHeader)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                WNEmptyStateView(title: title, systemImage: "checkmark.circle")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityAddTraits(.isHeader)
+            }
 
         case .failed(let message):
             HStack(alignment: .firstTextBaseline, spacing: 12) {
