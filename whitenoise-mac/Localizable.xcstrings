@@ -62001,68 +62001,68 @@
         }
       }
     },
-    "Enter a search to find an image.": {
-      "comment": "The description of the web image picker's empty state, before any search has been run.",
+    "Enter a search term and press Return.": {
+      "comment": "Instruction below the empty web image search heading. Return is the key on a Mac.",
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gib einen Suchbegriff ein, um ein Bild zu finden."
+            "value": "Gib einen Suchbegriff ein und drücke die Eingabetaste."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escribe una búsqueda para encontrar una imagen."
+            "value": "Escribe un término de búsqueda y pulsa Retorno."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Etsi kuvaa kirjoittamalla hakusana."
+            "value": "Kirjoita hakusana ja paina rivinvaihtonäppäintä."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Saisissez une recherche pour trouver une image."
+            "value": "Saisissez un terme de recherche et appuyez sur Retour."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Inserisci una ricerca per trovare un'immagine."
+            "value": "Inserisci un termine di ricerca e premi Invio."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Digite uma busca para encontrar uma imagem."
+            "value": "Digite um termo de pesquisa e pressione Return."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Введите запрос, чтобы найти изображение."
+            "value": "Введите поисковый запрос и нажмите Return."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Görsel bulmak için bir arama girin."
+            "value": "Bir arama terimi girin ve Return tuşuna basın."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "输入搜索词以查找图片。"
+            "value": "输入搜索词，然后按下回车键。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "輸入搜尋字詞以尋找圖片。"
+            "value": "輸入搜尋字詞，然後按下 Return 鍵。"
           }
         }
       }
@@ -73857,6 +73857,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "違法內容"
+          }
+        }
+      }
+    },
+    "Image Search Failed": {
+      "comment": "Web image search error title.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bildsuche fehlgeschlagen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La búsqueda de imágenes falló"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuvahaku epäonnistui"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec de la recherche d’images"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricerca delle immagini non riuscita"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A pesquisa de imagens falhou"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось выполнить поиск изображений"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görsel arama başarısız oldu"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图片搜索失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "圖片搜尋失敗"
           }
         }
       }
@@ -94553,6 +94619,72 @@
         }
       }
     },
+    "No Images": {
+      "comment": "Title when web image search returns no pictures.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Bilder"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin imágenes"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ei kuvia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune image"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna immagine"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma imagem"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет изображений"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görsel yok"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无图片"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有圖片"
+          }
+        }
+      }
+    },
     "No Left Chats": {
       "comment": "Chat list title when the Left filter has no chats.",
       "extractionState": "manual",
@@ -96251,73 +96383,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "沒有可新增的群組"
-          }
-        }
-      }
-    },
-    "No images": {
-      "comment": "A message displayed when there are no group image results.",
-      "extractionState": "manual",
-      "isCommentAutoGenerated": true,
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keine Bilder"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sin imágenes"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ei kuvia"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aucune image"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nessuna immagine"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nenhuma imagem"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Нет изображений"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Görsel yok"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无图片"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "沒有圖片"
           }
         }
       }
@@ -127308,6 +127373,138 @@
         }
       }
     },
+    "Search Images": {
+      "comment": "Empty web image search heading.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilder suchen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar imágenes"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hae kuvia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher des images"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca immagini"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar imagens"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поиск изображений"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görsel ara"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索图片"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜尋圖片"
+          }
+        }
+      }
+    },
+    "Search Privacy": {
+      "comment": "Heading above the Openverse and Blossom explanation.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datenschutz bei der Suche"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacidad de la búsqueda"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haun yksityisyys"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confidentialité de la recherche"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy della ricerca"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacidade da pesquisa"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приватность поиска"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arama gizliliği"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索隐私"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜尋隱私"
+          }
+        }
+      }
+    },
     "Search Relay": {
       "extractionState": "manual",
       "localizations": {
@@ -127959,72 +128156,6 @@
         }
       }
     },
-    "Search for a picture, then pick one.": {
-      "comment": "The subtitle under the web image picker's title, explaining the two steps of the sheet.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Suche nach einem Bild und wähle eines aus."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Busca una imagen y elige una."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hae kuvaa ja valitse sitten yksi."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recherchez une image, puis choisissez-en une."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cerca un'immagine, poi scegline una."
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pesquise uma imagem e escolha uma."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Найдите изображение и выберите одно."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir görsel arayın, sonra birini seçin."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "搜索图片，然后选择一张。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "搜尋圖片，然後選擇一張。"
-          }
-        }
-      }
-    },
     "Search images": {
       "extractionState": "manual",
       "localizations": {
@@ -128282,72 +128413,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "搜尋訊息"
-          }
-        }
-      }
-    },
-    "Search privacy": {
-      "comment": "The heading of the quiet disclosure above the web image results, which says where a search is sent.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Datenschutz bei der Suche"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Privacidad de la búsqueda"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Haun yksityisyys"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Confidentialité de la recherche"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Privacy della ricerca"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Privacidade da pesquisa"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Приватность поиска"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Arama gizliliği"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "搜索隐私"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "搜尋隱私"
           }
         }
       }
