@@ -169,7 +169,7 @@ struct AccountSetupProfileStep: View {
             let canSkip = isEnabled && cropModel == nil
             OnboardingActionButton(
                 title: L10n.string(isSkipping ? Self.skippingKey : "Not Now", locale: locale),
-                tier: .plain, isLoading: isSkipping
+                tier: .secondary, isLoading: isSkipping
             ) {
                 guard canSkip else { return }
                 if hasUnsavedEdits {
@@ -490,7 +490,7 @@ struct AccountSetupProfileIntro: View {
     }
 }
 
-/// Name and About share the inline privacy explanation with Sign Up (M-108).
+/// Name and About share the inline privacy explanation with Sign Up (M-235).
 struct AccountSetupProfileForm: View {
     @Environment(\.locale) private var locale
     @Binding var displayName: String
