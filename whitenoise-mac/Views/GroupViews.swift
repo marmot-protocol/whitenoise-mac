@@ -236,6 +236,7 @@ private struct GroupMemberRowLabel: View {
                 initials: member.displayName,
                 sanitizedPictureURL: avatar.sanitizedPictureURL,
                 localImagePayload: avatar.imagePayload,
+                profileID: member.id,
                 size: 36,
                 isSelected: false
             )
@@ -504,6 +505,7 @@ struct GroupImagePickerSheet: View {
                             initials: chat.title,
                             sanitizedPictureURL: chat.sanitizedPictureURL,
                             localImagePayload: chat.groupImagePayload,
+                            asset: chat.avatarAsset,
                             size: 46,
                             isSelected: false
                         )

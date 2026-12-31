@@ -9,6 +9,7 @@ import Observation
 final class ChatListViewModel {
     let account: AccountItem
     private(set) var presentedRows: [PresentedChatRowFfi] = []
+    private(set) var peerAvatars: [String: AvatarAssetFfi] = [:]
     private(set) var avatarBytesByReference: [String: AvatarBytesFfi] = [:]
     private(set) var windowSnapshot: ChatListWindowSnapshotFfi?
     private(set) var isPaging = false
@@ -40,6 +41,7 @@ final class ChatListViewModel {
     /// Called when the pictures of a list the observer already has have been read (`avatarBytesByReference`).
     /// The shell installs a closure that hands them to the workspace.
     @ObservationIgnored var picturesRead: @MainActor () -> Void = {}
+    @ObservationIgnored var updateChatAvatars: @MainActor ([PresentedChatRowFfi]) -> Void = { _ in }
     /// Group id → the person a direct chat was with that they or this account have left. MDK names
     /// nobody for such a chat, so `chatItems(for:nicknames:)` names it from this. Defaults to nobody;
     /// the shell (`whitenoise_macApp`) installs a closure reading
@@ -487,6 +489,17 @@ final class ChatListViewModel {
         }
         guard !Task.isCancelled else { return }
         presentedRows = snapshot.rows
+        updateChatAvatars(snapshot.rows)
+        // Profile surfaces may have only a kind:0 URL. Use a matching MDK-selected peer
+        // asset instead, without scanning the entire list for every visible person.
+        var peers: [String: AvatarAssetFfi] = [:]
+        for row in snapshot.rows where row.presentation.avatarSource == .peerProfile {
+            guard let peer = row.presentation.peerId, let asset = row.avatarAsset else { continue }
+            if peers[peer] == nil || AvatarAssetReads.isReadable(asset.availability) {
+                peers[peer] = asset
+            }
+        }
+        if peerAvatars != peers { peerAvatars = peers }
         mergeAndPruneAvatarBytes(payloads)
         hasLoaded = true
         loadFailure = nil

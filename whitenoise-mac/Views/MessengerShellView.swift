@@ -170,7 +170,10 @@ struct MessengerShellView: View {
                     if reference == nil { session.chatLinkNotice.dismiss() }
                 }
                 .onChange(of: workspace.backgroundStatus) { _, status in
-                    if status != nil { session.chatLinkNotice.dismiss() }
+                    // A startup warning can arrive before Welcome has shown the queued link.
+                    if status != nil, session.chatLinkNotice.presentation == .presented {
+                        session.chatLinkNotice.dismiss()
+                    }
                 }
         }
         .onPreferenceChange(VisibleSidebarSelectionKey.self) { showsSidebarSelection = $0 }

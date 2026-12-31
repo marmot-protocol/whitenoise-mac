@@ -21860,6 +21860,72 @@
         }
       }
     },
+    "Another device sent a working copy of this chat. Accept the invitation below to finish repairing it.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein anderes Gerät hat eine funktionierende Kopie dieses Chats gesendet. Nimm die Einladung unten an, um die Reparatur abzuschließen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otro dispositivo envió una copia funcional de este chat. Acepta la invitación de abajo para terminar de repararlo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toinen laite lähetti toimivan kopion tästä keskustelusta. Hyväksy alla oleva kutsu viimeistelläksesi korjauksen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un autre appareil a envoyé une copie fonctionnelle de cette discussion. Acceptez l'invitation ci-dessous pour terminer la réparation."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un altro dispositivo ha inviato una copia funzionante di questa chat. Accetta l'invito qui sotto per completare il ripristino."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outro dispositivo enviou uma cópia funcional desta conversa. Aceite o convite abaixo para concluir a reparação."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Другое устройство отправило рабочую копию этого чата. Примите приглашение ниже, чтобы завершить восстановление."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir cihaz bu sohbetin çalışan bir kopyasını gönderdi. Onarımı tamamlamak için aşağıdaki daveti kabul edin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一台设备已发送此聊天的正常副本。接受下方的邀请即可完成修复。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一台裝置已傳送此聊天的正常副本。接受下方的邀請即可完成修復。"
+          }
+        }
+      }
+    },
     "Another group update replaced your change. Check the current chat details.": {
       "comment": "Toast: another member's change already did what the user's change would have done.",
       "extractionState": "manual",
@@ -24609,6 +24675,72 @@
         }
       }
     },
+    "Ask a group admin to add this device again.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bitte einen Gruppenadministrator, dieses Gerät erneut hinzuzufügen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pide a un administrador del grupo que vuelva a añadir este dispositivo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pyydä ryhmän ylläpitäjää lisäämään tämä laite uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demandez à un administrateur du groupe d'ajouter à nouveau cet appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiedi a un amministratore del gruppo di aggiungere di nuovo questo dispositivo."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peça a um administrador do grupo para voltar a adicionar este dispositivo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Попросите администратора группы добавить это устройство заново."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir grup yöneticisinden bu cihazı yeniden eklemesini isteyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请让群组管理员重新添加此设备。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請讓群組管理員重新加入此裝置。"
+          }
+        }
+      }
+    },
     "Ask a question": {
       "comment": "Placeholder for the poll question field.",
       "extractionState": "manual",
@@ -26653,6 +26785,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "已授權"
+          }
+        }
+      }
+    },
+    "Auto-Read New Messages": {
+      "comment": "Read Aloud: the message action, its transport above the composer and its notices.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Nachrichten automatisch vorlesen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leer mensajes nuevos automáticamente"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lue uudet viestit automaattisesti"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lire automatiquement les nouveaux messages"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leggi automaticamente i nuovi messaggi"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ler novas mensagens automaticamente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматически читать новые сообщения вслух"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeni Mesajları Otomatik Oku"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动朗读新消息"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動朗讀新訊息"
           }
         }
       }
@@ -31625,6 +31823,72 @@
         }
       }
     },
+    "Chat Recovery": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat-Wiederherstellung"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperación del chat"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keskustelun palautus"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Récupération de la discussion"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ripristino della chat"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperação da conversa"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановление чата"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbet Kurtarma"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聊天恢复"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聊天恢復"
+          }
+        }
+      }
+    },
     "Chat archived": {
       "extractionState": "manual",
       "localizations": {
@@ -34204,6 +34468,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在檢查你的群組…"
+          }
+        }
+      }
+    },
+    "Checking your other linked devices for a working copy of this chat…": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suche auf deinen anderen verknüpften Geräten nach einer funktionierenden Kopie dieses Chats…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprobando tus otros dispositivos vinculados para encontrar una copia funcional de este chat…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarkistetaan muilta linkitetyiltä laitteiltasi toimivaa kopiota tästä keskustelusta…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherche d'une copie fonctionnelle de cette discussion sur vos autres appareils associés…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controllo degli altri dispositivi collegati per una copia funzionante di questa chat…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A verificar nos seus outros dispositivos vinculados uma cópia funcional desta conversa…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поиск рабочей копии этого чата на других ваших связанных устройствах…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbetin çalışan bir kopyası için diğer bağlı cihazlarınız kontrol ediliyor…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在其他已关联设备上检查此聊天的正常副本…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在其他已連結裝置上檢查此聊天的正常副本…"
           }
         }
       }
@@ -44170,6 +44500,72 @@
         }
       }
     },
+    "Couldn't repair this chat from another device. Try again later.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Chat konnte nicht von einem anderen Gerät repariert werden. Versuche es später erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo reparar este chat desde otro dispositivo. Inténtalo de nuevo más tarde."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tätä keskustelua ei voitu korjata toiselta laitteelta. Yritä myöhemmin uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de réparer cette discussion depuis un autre appareil. Réessayez plus tard."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile riparare questa chat da un altro dispositivo. Riprova più tardi."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível reparar esta conversa a partir de outro dispositivo. Tente novamente mais tarde."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось восстановить этот чат с другого устройства. Повторите попытку позже."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbet başka bir cihazdan onarılamadı. Daha sonra tekrar deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法从其他设备修复此聊天。请稍后再试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法從其他裝置修復此聊天。請稍後再試。"
+          }
+        }
+      }
+    },
     "Couldn't save the language. Try again.": {
       "comment": "Message translation (#1325): Translate / Show Original and Settings → Preferences → Translation.",
       "extractionState": "manual",
@@ -44428,6 +44824,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法傳送。請檢查網路連線，然後再試一次。"
+          }
+        }
+      }
+    },
+    "Couldn't start repair from another device. Try again.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Reparatur von einem anderen Gerät konnte nicht gestartet werden. Versuche es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo iniciar la reparación desde otro dispositivo. Inténtalo de nuevo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Korjausta toiselta laitteelta ei voitu aloittaa. Yritä uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de démarrer la réparation depuis un autre appareil. Réessayez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile avviare il ripristino da un altro dispositivo. Riprova."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível iniciar a reparação a partir de outro dispositivo. Tente novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось начать восстановление с другого устройства. Попробуйте снова."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir cihazdan onarım başlatılamadı. Tekrar deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法开始从其他设备修复。请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法開始從其他裝置修復。請再試一次。"
           }
         }
       }
@@ -81549,6 +82011,72 @@
         }
       }
     },
+    "Link another device first before repairing a chat from another device.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verknüpfe zuerst ein anderes Gerät, bevor du einen Chat von einem anderen Gerät reparierst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vincula primero otro dispositivo antes de reparar un chat desde otro dispositivo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linkitä ensin toinen laite ennen kuin korjaat keskustelun toiselta laitteelta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Associez d'abord un autre appareil avant de réparer une discussion depuis un autre appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collega prima un altro dispositivo prima di riparare una chat da un altro dispositivo."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vincule primeiro outro dispositivo antes de reparar uma conversa a partir de outro dispositivo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сначала свяжите другое устройство, прежде чем восстанавливать чат с другого устройства."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir sohbeti başka bir cihazdan onarmadan önce başka bir cihaz bağlayın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从其他设备修复聊天前，请先关联另一台设备。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "從其他裝置修復聊天前，請先連結另一台裝置。"
+          }
+        }
+      }
+    },
     "Linked": {
       "comment": "Device linking: Settings → Devices and the link sheets.",
       "extractionState": "manual",
@@ -84525,6 +85053,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "登入"
+          }
+        }
+      }
+    },
+    "Look up %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ nachschlagen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar %@"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hae %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca %@"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consultar %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Найти %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ adresini ara"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查找 %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查詢 %@"
           }
         }
       }
@@ -93564,6 +94157,71 @@
         }
       }
     },
+    "No Nostr address found for %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Nostr-Adresse für %@ gefunden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontró ninguna dirección Nostr para %@."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nostr-osoitetta ei löytynyt kohteelle %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune adresse Nostr trouvée pour %@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun indirizzo Nostr trovato per %@."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum endereço Nostr encontrado para %@."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nostr-адрес для %@ не найден."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ için Nostr adresi bulunamadı."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到 %@ 对应的 Nostr 地址。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到 %@ 對應的 Nostr 地址。"
+          }
+        }
+      }
+    },
     "No Pending Invites": {
       "comment": "Chat list title when the Invites filter has no chats.",
       "extractionState": "manual",
@@ -96921,6 +97579,72 @@
         }
       }
     },
+    "No working copy was found on your other devices. Open this chat on another device where it works and try again.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf deinen anderen Geräten wurde keine funktionierende Kopie gefunden. Öffne diesen Chat auf einem anderen Gerät, auf dem er funktioniert, und versuche es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontró ninguna copia funcional en tus otros dispositivos. Abre este chat en otro dispositivo donde funcione e inténtalo de nuevo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muilta laitteiltasi ei löytynyt toimivaa kopiota. Avaa tämä keskustelu toisella laitteella, jossa se toimii, ja yritä uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune copie fonctionnelle n'a été trouvée sur vos autres appareils. Ouvrez cette discussion sur un autre appareil où elle fonctionne et réessayez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna copia funzionante trovata sugli altri tuoi dispositivi. Apri questa chat su un altro dispositivo in cui funziona e riprova."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi encontrada nenhuma cópia funcional nos seus outros dispositivos. Abra esta conversa noutro dispositivo onde funcione e tente novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На других ваших устройствах не найдено рабочей копии. Откройте этот чат на другом устройстве, где он работает, и попробуйте снова."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diğer cihazlarınızda çalışan bir kopya bulunamadı. Bu sohbeti çalıştığı başka bir cihazda açın ve tekrar deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未在您的其他设备上找到正常副本。请在能正常打开此聊天的其他设备上打开它，然后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未在您的其他裝置上找到正常副本。請在能正常開啟此聊天的其他裝置上開啟它，然後再試一次。"
+          }
+        }
+      }
+    },
     "Nobody received it, so it’s removed from this device only.": {
       "extractionState": "manual",
       "localizations": {
@@ -97112,6 +97836,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "無"
+          }
+        }
+      }
+    },
+    "None of your other devices can repair this chat. Ask a group admin to add this device again.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keines deiner anderen Geräte kann diesen Chat reparieren. Bitte einen Gruppenadministrator, dieses Gerät erneut hinzuzufügen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ninguno de tus otros dispositivos puede reparar este chat. Pide a un administrador del grupo que vuelva a añadir este dispositivo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mikään muista laitteistasi ei voi korjata tätä keskustelua. Pyydä ryhmän ylläpitäjää lisäämään tämä laite uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun de vos autres appareils ne peut réparer cette discussion. Demandez à un administrateur du groupe d'ajouter à nouveau cet appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuno degli altri tuoi dispositivi può riparare questa chat. Chiedi a un amministratore del gruppo di aggiungere di nuovo questo dispositivo."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum dos seus outros dispositivos pode reparar esta conversa. Peça a um administrador do grupo para voltar a adicionar este dispositivo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ни одно из ваших других устройств не может восстановить этот чат. Попросите администратора группы добавить это устройство заново."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diğer cihazlarınızdan hiçbiri bu sohbeti onaramıyor. Bir grup yöneticisinden bu cihazı yeniden eklemesini isteyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "您的其他设备都无法修复此聊天。请让群组管理员重新添加此设备。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "您的其他裝置都無法修復此聊天。請讓群組管理員重新加入此裝置。"
           }
         }
       }
@@ -113706,6 +114496,72 @@
         }
       }
     },
+    "Receiving a working copy of this chat from another device…": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Funktionierende Kopie dieses Chats wird von einem anderen Gerät empfangen…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recibiendo una copia funcional de este chat desde otro dispositivo…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vastaanotetaan toimivaa kopiota tästä keskustelusta toiselta laitteelta…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réception d'une copie fonctionnelle de cette discussion depuis un autre appareil…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricezione di una copia funzionante di questa chat da un altro dispositivo…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A receber uma cópia funcional desta conversa de outro dispositivo…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получение рабочей копии этого чата с другого устройства…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir cihazdan bu sohbetin çalışan bir kopyası alınıyor…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在从其他设备接收此聊天的正常副本…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在從其他裝置接收此聊天的正常副本…"
+          }
+        }
+      }
+    },
     "Recent": {
       "extractionState": "manual",
       "localizations": {
@@ -119305,6 +120161,204 @@
           "stringUnit": {
             "state": "translated",
             "value": "重新命名為%@"
+          }
+        }
+      }
+    },
+    "Repair from Another Device": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von anderem Gerät reparieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reparar desde otro dispositivo"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Korjaa toiselta laitteelta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réparer depuis un autre appareil"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ripara da un altro dispositivo"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reparar a partir de outro dispositivo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановить с другого устройства"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka Bir Cihazdan Onar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从其他设备修复"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "從其他裝置修復"
+          }
+        }
+      }
+    },
+    "Repair from Another Device?": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von anderem Gerät reparieren?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Reparar desde otro dispositivo?"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Korjataanko toiselta laitteelta?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réparer depuis un autre appareil ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riparare da un altro dispositivo?"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reparar a partir de outro dispositivo?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановить с другого устройства?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir cihazdan onarılsın mı?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要从其他设备修复吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要從其他裝置修復嗎？"
+          }
+        }
+      }
+    },
+    "Repairing from another device isn't available for this account.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Reparatur von einem anderen Gerät ist für dieses Konto nicht verfügbar."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La reparación desde otro dispositivo no está disponible para esta cuenta."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Korjaus toiselta laitteelta ei ole käytettävissä tälle tilille."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La réparation depuis un autre appareil n'est pas disponible pour ce compte."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il ripristino da un altro dispositivo non è disponibile per questo account."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A reparação a partir de outro dispositivo não está disponível para esta conta."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановление с другого устройства недоступно для этой учётной записи."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir cihazdan onarım bu hesap için kullanılamıyor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此账号不支持从其他设备修复。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此帳號不支援從其他裝置修復。"
           }
         }
       }
@@ -136106,6 +137160,72 @@
         }
       }
     },
+    "Some of your recent messages may not have reached others.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einige deiner letzten Nachrichten haben möglicherweise andere nicht erreicht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es posible que algunos de tus mensajes recientes no hayan llegado a los demás."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Osa viimeaikaisista viesteistäsi ei ehkä ole tavoittanut muita."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certains de vos messages récents n'ont peut-être pas atteint les autres."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alcuni dei tuoi messaggi recenti potrebbero non aver raggiunto gli altri."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algumas das suas mensagens recentes podem não ter chegado aos outros."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Некоторые из ваших недавних сообщений могли не дойти до остальных."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son mesajlarınızdan bazıları diğerlerine ulaşmamış olabilir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "您最近发送的部分消息可能未送达其他人。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "您最近傳送的部分訊息可能未送達其他人。"
+          }
+        }
+      }
+    },
     "Some relays didn’t answer, so White Noise couldn’t check them for newer relay settings. Saving now may replace settings you made elsewhere.": {
       "extractionState": "manual",
       "localizations": {
@@ -149739,6 +150859,72 @@
         }
       }
     },
+    "This asks your other linked devices for a working copy of this chat. Keep White Noise open on a device where this chat works. Your message history stays on this device.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dadurch werden deine anderen verknüpften Geräte um eine funktionierende Kopie dieses Chats gebeten. Lass White Noise auf einem Gerät geöffnet, auf dem dieser Chat funktioniert. Dein Nachrichtenverlauf bleibt auf diesem Gerät."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto pide a tus otros dispositivos vinculados una copia funcional de este chat. Mantén White Noise abierto en un dispositivo donde este chat funcione. Tu historial de mensajes permanece en este dispositivo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä pyytää muilta linkitetyiltä laitteiltasi toimivan kopion tästä keskustelusta. Pidä White Noise auki laitteessa, jossa tämä keskustelu toimii. Viestihistoriasi säilyy tällä laitteella."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cela demande à vos autres appareils associés une copie fonctionnelle de cette discussion. Gardez White Noise ouvert sur un appareil où cette discussion fonctionne. Votre historique des messages reste sur cet appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo chiede agli altri tuoi dispositivi collegati una copia funzionante di questa chat. Tieni aperto White Noise su un dispositivo in cui questa chat funziona. La cronologia dei messaggi resta su questo dispositivo."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isto pede aos seus outros dispositivos vinculados uma cópia funcional desta conversa. Mantenha o White Noise aberto num dispositivo onde esta conversa funciona. O seu histórico de mensagens permanece neste dispositivo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это запросит рабочую копию чата у ваших других связанных устройств. Держите White Noise открытым на устройстве, где этот чат работает. История сообщений останется на этом устройстве."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu işlem diğer bağlı cihazlarınızdan bu sohbetin çalışan bir kopyasını ister. Bu sohbetin çalıştığı bir cihazda White Noise'ı açık tutun. Mesaj geçmişiniz bu cihazda kalır."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这将向您的其他已关联设备请求此聊天的正常副本。请在能正常打开此聊天的设备上保持 White Noise 运行。您的聊天记录会保留在此设备上。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這會向您的其他已連結裝置請求此聊天的正常副本。請在能正常開啟此聊天的裝置上保持 White Noise 執行。您的訊息紀錄會保留在此裝置上。"
+          }
+        }
+      }
+    },
     "This attachment can’t be sent in this chat.": {
       "extractionState": "manual",
       "localizations": {
@@ -150068,6 +151254,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "此變更未送達群組的任何中繼伺服器，因此未生效。"
+          }
+        }
+      }
+    },
+    "This chat can't be repaired from another device.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Chat kann nicht von einem anderen Gerät repariert werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este chat no se puede reparar desde otro dispositivo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tätä keskustelua ei voi korjata toiselta laitteelta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette discussion ne peut pas être réparée depuis un autre appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa chat non può essere riparata da un altro dispositivo."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta conversa não pode ser reparada a partir de outro dispositivo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот чат нельзя восстановить с другого устройства."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbet başka bir cihazdan onarılamaz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法从其他设备修复此聊天。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法從其他裝置修復此聊天。"
           }
         }
       }
@@ -150661,6 +151913,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "此聊天載入時間過長。請再試一次。"
+          }
+        }
+      }
+    },
+    "This chat was repaired from another device.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Chat wurde von einem anderen Gerät repariert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este chat se reparó desde otro dispositivo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä keskustelu korjattiin toiselta laitteelta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette discussion a été réparée depuis un autre appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa chat è stata riparata da un altro dispositivo."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta conversa foi reparada a partir de outro dispositivo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот чат восстановлен с другого устройства."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbet başka bir cihazdan onarıldı."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此聊天已从其他设备修复。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此聊天已從其他裝置修復。"
           }
         }
       }
@@ -151259,6 +152577,72 @@
         }
       }
     },
+    "This device already matches your other devices.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Gerät stimmt bereits mit deinen anderen Geräten überein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo ya coincide con tus otros dispositivos."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä laite vastaa jo muita laitteitasi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet appareil correspond déjà à vos autres appareils."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo dispositivo corrisponde già agli altri tuoi dispositivi."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo já corresponde aos seus outros dispositivos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это устройство уже синхронизировано с другими вашими устройствами."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu cihaz zaten diğer cihazlarınızla eşleşiyor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备已与您的其他设备保持一致。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此裝置已與您的其他裝置保持一致。"
+          }
+        }
+      }
+    },
     "This device holds a different quantum-safe key. Link it, or your contacts will see a security warning.": {
       "extractionState": "manual",
       "localizations": {
@@ -151522,6 +152906,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "此裝置已準備好進行量子安全加密聊天。"
+          }
+        }
+      }
+    },
+    "This device is still finishing device sync. Try again in a moment.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Gerät schließt die Gerätesynchronisierung noch ab. Versuche es gleich noch einmal."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo aún está terminando la sincronización de dispositivos. Inténtalo de nuevo en un momento."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä laite viimeistelee vielä laitesynkronointia. Yritä hetken kuluttua uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet appareil termine encore la synchronisation des appareils. Réessayez dans un instant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo dispositivo sta ancora completando la sincronizzazione dei dispositivi. Riprova tra poco."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo ainda está a concluir a sincronização de dispositivos. Tente novamente dentro de momentos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это устройство ещё завершает синхронизацию устройств. Повторите попытку через мгновение."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu cihaz hâlâ cihaz senkronizasyonunu tamamlıyor. Biraz sonra tekrar deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备仍在完成设备同步。请稍后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此裝置仍在完成裝置同步。請稍後再試。"
           }
         }
       }
@@ -154229,6 +155679,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "此人已是管理員。"
+          }
+        }
+      }
+    },
+    "This person is blocked.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Person ist blockiert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta persona está bloqueada."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä henkilö on estetty."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette personne est bloquée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa persona è bloccata."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta pessoa está bloqueada."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот пользователь заблокирован."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu kişi engellendi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此联系人已被屏蔽。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此聯絡人已被封鎖。"
           }
         }
       }
@@ -157980,6 +159495,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "請重試。"
+          }
+        }
+      }
+    },
+    "Trying backup recovery from your other devices…": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ersatz-Wiederherstellung von deinen anderen Geräten wird versucht…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Probando recuperación alternativa desde tus otros dispositivos…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yritetään varapalautusta muilta laitteiltasi…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tentative de récupération de secours depuis vos autres appareils…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tentativo di ripristino di riserva dagli altri tuoi dispositivi…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A tentar recuperação alternativa a partir dos seus outros dispositivos…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Попытка резервного восстановления с других ваших устройств…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diğer cihazlarınızdan yedek kurtarma deneniyor…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在尝试从您的其他设备进行备用恢复…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在嘗試從您的其他裝置進行備用恢復…"
           }
         }
       }
@@ -170399,72 +171980,6 @@
         }
       }
     },
-    "You can now translate into or from %@": {
-      "comment": "Translation: a language download that goes on after its sheet is closed. %@ is a language name, or two in a list.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Du kannst jetzt in diese und aus dieser Sprache übersetzen: %@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ya puedes traducir a este idioma o desde él: %@"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Voit nyt kääntää tälle kielelle tai tästä kielestä: %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vous pouvez maintenant traduire vers ou depuis cette langue : %@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ora puoi tradurre in questa lingua o da questa lingua: %@"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agora você pode traduzir para este idioma ou a partir dele: %@"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Теперь можно переводить на этот язык и с него: %@"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Artık bu dile veya bu dilden çeviri yapabilirsiniz: %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "现在可以翻译为%@或从该语言翻译"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "現在可以翻譯為%@或從該語言翻譯"
-          }
-        }
-      }
-    },
     "You can now translate from %1$@ into %2$@": {
       "comment": "Translation: a language download that goes on after its sheet is closed. %@ is a language name, or two in a list.",
       "extractionState": "manual",
@@ -170527,6 +172042,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "現在可以將%1$@翻譯為%2$@"
+          }
+        }
+      }
+    },
+    "You can now translate into or from %@": {
+      "comment": "Translation: a language download that goes on after its sheet is closed. %@ is a language name, or two in a list.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du kannst jetzt in diese und aus dieser Sprache übersetzen: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya puedes traducir a este idioma o desde él: %@"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voit nyt kääntää tälle kielelle tai tästä kielestä: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous pouvez maintenant traduire vers ou depuis cette langue : %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ora puoi tradurre in questa lingua o da questa lingua: %@"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agora você pode traduzir para este idioma ou a partir dele: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Теперь можно переводить на этот язык и с него: %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artık bu dile veya bu dilden çeviri yapabilirsiniz: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在可以翻译为%@或从该语言翻译"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在可以翻譯為%@或從該語言翻譯"
           }
         }
       }
@@ -179173,72 +180754,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "自動下載、媒體、附件"
-          }
-        }
-      }
-    },
-    "Auto-Read New Messages": {
-      "comment": "Read Aloud: the message action, its transport above the composer and its notices.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Neue Nachrichten automatisch vorlesen"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Leer mensajes nuevos automáticamente"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lue uudet viestit automaattisesti"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lire automatiquement les nouveaux messages"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Leggi automaticamente i nuovi messaggi"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ler novas mensagens automaticamente"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Автоматически читать новые сообщения вслух"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yeni Mesajları Otomatik Oku"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自动朗读新消息"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自動朗讀新訊息"
           }
         }
       }

@@ -5,6 +5,7 @@
 //  One onboarding push button, tier and all.
 //
 
+import AppKit
 import SwiftUI
 
 /// Which tier an onboarding action is.
@@ -17,7 +18,7 @@ enum OnboardingActionTier {
     /// Native glass (macOS 26; `.bordered` before it).
     case secondary
     /// A borderless text button in primary ink, as wide as its title: an opt-out under the pane's
-    /// full-width primary ("Not Now"), so the pair never reads as two equal bars.
+    /// full-width primary, so the pair never reads as two equal bars.
     case plain
 }
 
@@ -47,10 +48,20 @@ struct OnboardingActionButton: View {
     var isLoading = false
     let action: () -> Void
 
+    private var isRepeatedInput: Bool {
+        guard let event = NSApp.currentEvent else { return false }
+        switch event.type {
+        case .keyDown: return event.isARepeat
+        case .leftMouseDown, .leftMouseUp: return event.clickCount > 1
+        default: return false
+        }
+    }
+
     var body: some View {
         let shownTier: OnboardingActionTier = tier == .primary && !appearsActive ? .secondary : tier
         Button {
-            guard !isLoading else { return }
+            // A second click or held key can otherwise trigger the next step under the same button.
+            guard !isLoading, !isRepeatedInput else { return }
             action()
         } label: {
             OnboardingActionLabel(
@@ -59,6 +70,11 @@ struct OnboardingActionButton: View {
         }
         // A plain button has no bezel to swap; its label dims instead.
         .onboardingActionTier(isEnabled || isLoading || tier == .plain ? shownTier : .secondary)
+        // An assistive press has no mouse or key event. AppKit may still report the last click.
+        .accessibilityAction(.default) {
+            guard isEnabled, !isLoading else { return }
+            action()
+        }
         .allowsHitTesting(!isLoading)
         .environment(\.isEnabled, isEnabled || isLoading)
     }

@@ -3155,11 +3155,14 @@ struct GroupsTests: WorkspaceTestSupport {
 
         state.clearComposeSearch()
         state.newChatQuery = "nobody@example.com"
-        #expect(state.looksLikeMemberRef(state.newChatQuery))
-        let resolution = await state.resolveNewChatQueryIfReady()
+        // Typing a NIP-05 address stays on local search and never fires an automatic outbound lookup.
+        #expect(!state.looksLikeMemberRef(state.newChatQuery))
+        #expect(await state.resolveNewChatQueryIfReady() == .ignored)
+        // Explicit user-initiated lookup returns an error without touching `workspace.lastError`.
+        let resolution = await state.resolveNewChatQuery()
         #expect(
             resolution
-                == .invalid(L10n.string("Enter a valid NIP-05, npub, profile link, or hex public key.")))
+                == .invalid(String(format: L10n.string("No Nostr address found for %@."), "nobody@example.com")))
         #expect(state.resolvedNewChatRecipient == nil)
         #expect(state.lastError == "x")
 
@@ -5857,9 +5860,10 @@ struct GroupsTests: WorkspaceTestSupport {
         await state.bootstrap()
         state.showNewChat()
         state.newChatQuery = "alice@example.com"
+        #expect(!state.looksLikeMemberRef("alice@example.com"))
+        #expect(NIP05Identifier.explicitLookup(for: "alice@example.com") != nil)
         await state.resolveNewChatQuery()
 
-        #expect(state.looksLikeMemberRef("alice@example.com"))
         #expect(state.resolvedNewChatRecipient?.sourceQuery == "alice@example.com")
         #expect(state.resolvedNewChatRecipient?.accountIdHex == aliceId)
         #expect(state.resolvedNewChatRecipient?.npub == "npub1alyce")
@@ -6159,20 +6163,23 @@ struct GroupsTests: WorkspaceTestSupport {
 
         #expect(state.phase == .onboarding)
         #expect(state.pendingDeepLinkProfileReference == "npub1alyce")
-        #expect(notice.isPresented)
+        #expect(notice.presentation == .presented)
         #expect(state.backgroundStatus == nil)
         #expect(!state.isNewChatComposerVisible)
         #expect(activationRecorder.requests.isEmpty)
     }
 
     @MainActor
-    @Test func dismissingWelcomeHintKeepsTheChatLinkForSignIn() async throws {
+    @Test(arguments: [true, false])
+    func dismissingWelcomeHintKeepsTheChatLinkForSignIn(beforeBootstrap: Bool) async throws {
         let runtime = FakeMarmotRuntime(accounts: [], createdAccount: desktopAccount())
         let query = "nostr:npub1alyce"
         runtime.installNormalizedMemberRef(
             query: query, accountIdHex: String(repeating: "a", count: 64), npub: "npub1alyce")
         let state = WorkspaceState(clientFactory: { runtime })
         let notice = ChatLinkNoticeViewModel()
+        let url = try #require(URL(string: "marmot://profile/npub1alyce?from=qr"))
+        if beforeBootstrap { state.handleDeepLinkURL(url, onQueued: notice.present) }
         await state.bootstrap()
         let host = HostedViewWindow(
             OnboardingView(model: nil, chatLinkNotice: notice)
@@ -6183,14 +6190,13 @@ struct GroupsTests: WorkspaceTestSupport {
             size: CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight))
         defer { host.close() }
 
-        let url = try #require(URL(string: "marmot://profile/npub1alyce?from=qr"))
-        state.handleDeepLinkURL(url, onQueued: notice.present)
+        if !beforeBootstrap { state.handleDeepLinkURL(url, onQueued: notice.present) }
         let drawing = try #require(await host.settleDrawing { DrawnText.contains("Chat Link", in: $0) })
         let title = try #require(DrawnText.center(of: "Chat Link", in: drawing))
         // Dismiss is the trailing 18 pt button on the title row.
         let trailing = (OnboardingLayout.cardWidth + OnboardingLayout.contentWidth) / 2
         host.click(at: CGPoint(x: trailing - OnboardingLayout.actionSpacing - 5, y: title.y))
-        try #require(await host.settle { !notice.isPresented })
+        try #require(await host.settle { notice.presentation == .dismissed })
         let dismissed = try #require(await host.steadyDrawing())
         #expect(!DrawnText.contains("Chat Link", in: dismissed))
         #expect(DrawnText.contains("White Noise", in: dismissed))

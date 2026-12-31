@@ -105,7 +105,8 @@ struct OnboardingView: View {
     }
 
     private func chatLink(_ hint: ChatLinkHint) -> OnboardingChatLinkNotice? {
-        guard workspace.phase == .onboarding, chatLinkNotice.isPresented, workspace.backgroundStatus == nil,
+        guard workspace.phase == .onboarding, chatLinkNotice.presentation != .dismissed,
+            workspace.backgroundStatus == nil,
             workspace.pendingDeepLinkProfileReference != nil
         else { return nil }
         return OnboardingChatLinkNotice(

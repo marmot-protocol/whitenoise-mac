@@ -103,7 +103,7 @@ struct BackgroundStatusBanner: View {
     let chatLinkNotice: ChatLinkNoticeViewModel
 
     private var showsChatLink: Bool {
-        chatLinkNotice.isPresented && workspace.phase == .ready
+        chatLinkNotice.presentation == .presented && workspace.phase == .ready
             && workspace.pendingDeepLinkProfileReference != nil && workspace.backgroundStatus == nil
     }
 
