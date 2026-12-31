@@ -327,9 +327,11 @@ struct ContentView: View {
             // and switches apply dark-safe `.tint(WNColor.switchOnTint)`.
             .onOpenURL { url in
                 if let appLock {
-                    appLock.enqueueOrRouteDeepLink(url) { workspace.handleDeepLinkURL($0) }
+                    appLock.enqueueOrRouteDeepLink(url) {
+                        workspace.handleDeepLinkURL($0, onQueued: session.chatLinkNotice.present)
+                    }
                 } else {
-                    workspace.handleDeepLinkURL(url)
+                    workspace.handleDeepLinkURL(url, onQueued: session.chatLinkNotice.present)
                 }
             }
     }

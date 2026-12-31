@@ -165,7 +165,13 @@ struct MessengerShellView: View {
         // A dismissible, transient failure keeps floating over the content instead of
         // shifting the transcript down and back up for a few seconds.
         .overlay(alignment: .top) {
-            BackgroundStatusBanner()
+            BackgroundStatusBanner(chatLinkNotice: session.chatLinkNotice)
+                .onChange(of: workspace.pendingDeepLinkProfileReference) { _, reference in
+                    if reference == nil { session.chatLinkNotice.dismiss() }
+                }
+                .onChange(of: workspace.backgroundStatus) { _, status in
+                    if status != nil { session.chatLinkNotice.dismiss() }
+                }
         }
         .onPreferenceChange(VisibleSidebarSelectionKey.self) { showsSidebarSelection = $0 }
         .environment(\.sidebarSelectionEscape, batchEscape)

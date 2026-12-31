@@ -100,23 +100,20 @@ struct BackgroundStatusBanner: View {
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    let chatLinkNotice: ChatLinkNoticeViewModel
+
+    private var showsChatLink: Bool {
+        chatLinkNotice.isPresented && workspace.phase == .ready
+            && workspace.pendingDeepLinkProfileReference != nil && workspace.backgroundStatus == nil
+    }
+
     private var visibleStatus: String? {
-        switch workspace.backgroundNotice {
-        case .message(let status):
-            return status
-        case .chatLink:
-            // Cancelling Add Profile can return to Chats or the profile chooser
-            // with the link still queued. Keep the reminder dismissible in both.
-            guard workspace.phase == .ready, workspace.pendingDeepLinkProfileReference != nil else { return nil }
-            return L10n.string("Chat link received.", locale: locale)
-        case nil:
-            return nil
-        }
+        showsChatLink ? L10n.string("Chat link received.", locale: locale) : workspace.backgroundStatus
     }
 
     @ViewBuilder
     private func banner(for status: String, onDismiss: @escaping () -> Void) -> some View {
-        if workspace.backgroundNotice == .chatLink {
+        if showsChatLink {
             let dismiss = WNCalloutAction(title: L10n.string("Dismiss", locale: locale), perform: onDismiss)
             let reminder = WNInlineCallout(
                 title: nil, message: status, intent: .primary, systemImage: "link",
@@ -149,7 +146,11 @@ struct BackgroundStatusBanner: View {
     var body: some View {
         if let status = visibleStatus {
             banner(for: status) {
-                workspace.clearBackgroundStatus()
+                if showsChatLink {
+                    chatLinkNotice.dismiss()
+                } else {
+                    workspace.clearBackgroundStatus()
+                }
             }
             // Hung off the top of the shell's *content*, below the offline bubble's inset, so
             // the two never draw over one another.

@@ -6151,11 +6151,45 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(state.backgroundStatus == "Sign in to start a chat from this link.")
         #expect(!state.isNewChatComposerVisible)
         #expect(activationRecorder.requests.isEmpty)
+    }
 
-        state.clearBackgroundStatus()
-        #expect(state.backgroundStatus == nil)
+    @MainActor
+    @Test func dismissingWelcomeHintKeepsTheChatLinkForSignIn() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [], createdAccount: desktopAccount())
+        let query = "nostr:npub1alyce"
+        runtime.installNormalizedMemberRef(
+            query: query, accountIdHex: String(repeating: "a", count: 64), npub: "npub1alyce")
+        let state = WorkspaceState(clientFactory: { runtime })
+        let session = SessionState()
+        await state.bootstrap()
+        let host = HostedViewWindow(
+            OnboardingView(model: nil)
+                .environment(\.onboardingPresentation, .sheet)
+                .environment(\.locale, Locale(identifier: "en"))
+                .environment(state)
+                .environment(session),
+            size: CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight))
+        defer { host.close() }
+
+        let url = try #require(URL(string: "marmot://profile/npub1alyce?from=qr"))
+        state.handleDeepLinkURL(url, onQueued: session.chatLinkNotice.present)
+        let drawing = try #require(await host.settleDrawing { DrawnText.contains("Chat Link", in: $0) })
+        let title = try #require(DrawnText.center(of: "Chat Link", in: drawing))
+        // Dismiss is the trailing 18 pt button on the title row.
+        let trailing = (OnboardingLayout.cardWidth + OnboardingLayout.contentWidth) / 2
+        host.click(at: CGPoint(x: trailing - OnboardingLayout.actionSpacing - 5, y: title.y))
+        try #require(await host.settle { !session.chatLinkNotice.isPresented })
+        let dismissed = try #require(await host.steadyDrawing())
+        #expect(!DrawnText.contains("Chat Link", in: dismissed))
+        #expect(DrawnText.contains("White Noise", in: dismissed))
         #expect(state.pendingDeepLinkProfileReference == "npub1alyce")
-        #expect(activationRecorder.requests.isEmpty)
+
+        state.showLogin()
+        state.loginIdentity = "nsec1desktop"
+        await state.login()
+        #expect(await waitFor { state.resolvedNewChatRecipient?.sourceQuery == query })
+        #expect(state.isNewChatComposerVisible)
+        #expect(state.pendingDeepLinkProfileReference == nil)
     }
 
     @MainActor

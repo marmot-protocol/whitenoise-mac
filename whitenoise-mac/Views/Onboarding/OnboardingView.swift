@@ -21,6 +21,7 @@ import SwiftUI
 /// the only thing any pane is allowed to change about the scaffold. See `OnboardingScaffold`.
 struct OnboardingView: View {
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(SessionState.self) private var session
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.onboardingPresentation) private var presentation
@@ -106,19 +107,19 @@ struct OnboardingView: View {
 
     // Only the standalone card hosts the window's status banner inside its header.
     private var hasCardStatusMessage: Bool {
-        guard case .message = workspace.backgroundNotice else { return false }
+        guard workspace.backgroundStatus != nil else { return false }
         return presentation == .window && workspace.signedInAccounts.count <= 1
     }
 
     private func chatLink(_ hint: ChatLinkHint) -> OnboardingChatLinkNotice? {
-        guard workspace.phase == .onboarding, workspace.backgroundNotice == .chatLink,
+        guard workspace.phase == .onboarding, session.chatLinkNotice.isPresented, workspace.backgroundStatus == nil,
             workspace.pendingDeepLinkProfileReference != nil
         else { return nil }
         return OnboardingChatLinkNotice(
             title: hint == .welcome ? L10n.string("Chat Link", locale: locale) : nil,
             message: L10n.string(hint.rawValue, locale: locale),
             dismiss: WNCalloutAction(title: L10n.string("Dismiss", locale: locale)) {
-                workspace.clearBackgroundStatus()
+                session.chatLinkNotice.dismiss()
             }
         )
     }
