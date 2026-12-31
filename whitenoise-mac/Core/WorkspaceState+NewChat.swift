@@ -43,6 +43,7 @@ extension WorkspaceState {
         }
 
         let lookupGeneration = beginNewChatLookup()
+        let accountId = activeAccountId
         isResolvingNewChat = true
         defer {
             // Spinner ownership is keyed on the generation ALONE, independent of the stricter
@@ -59,7 +60,9 @@ extension WorkspaceState {
 
         do {
             guard let recipient = try await resolveNewChatRecipient(for: query) else { return .ignored }
-            guard isCurrentNewChatLookup(generation: lookupGeneration, query: query) else {
+            guard activeAccountId == accountId,
+                isCurrentNewChatLookup(generation: lookupGeneration, query: query)
+            else {
                 return .ignored
             }
             guard !ChatCreationFailure.isOwnAccount(recipient, signedInAs: activeAccount) else {
@@ -69,10 +72,17 @@ extension WorkspaceState {
             newChatRecipient = recipient
             return .resolved(recipient)
         } catch {
-            guard isCurrentNewChatLookup(generation: lookupGeneration, query: query) else {
+            guard activeAccountId == accountId,
+                isCurrentNewChatLookup(generation: lookupGeneration, query: query)
+            else {
                 return .ignored
             }
             newChatRecipient = nil
+            if let nip05 = NIP05Identifier.explicitLookup(for: query) {
+                return .invalid(
+                    String(format: L10n.string("No Nostr address found for %@."), nip05.displayAddress)
+                )
+            }
             return .invalid(L10n.string("Enter a valid NIP-05, npub, profile link, or hex public key."))
         }
     }
@@ -234,11 +244,12 @@ extension WorkspaceState {
         }
     }
 
+    /// True for direct Nostr references (`npub`, `nprofile`, `marmot:` profile links, and 64-hex
+    /// public keys) that can resolve automatically without contacting third-party NIP-05 domains.
+    /// NIP-05 addresses (`name@domain`) and bare domains stay on live local search and require an
+    /// explicit user-initiated lookup action (`.agents/pr-triage.md`, #1388).
     func looksLikeMemberRef(_ value: String) -> Bool {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        if NIP05Identifier(trimmed) != nil {
-            return true
-        }
         if MarkdownLinkPolicy.isProfileReferenceInput(trimmed) {
             return true
         }
@@ -254,8 +265,8 @@ extension WorkspaceState {
         if MarkdownLinkPolicy.containsNostrReferenceMarker(query) {
             return query
         }
-        if NIP05Identifier(query) != nil {
-            return try await nip05Resolver.accountReference(for: query)
+        if let nip05 = NIP05Identifier.explicitLookup(for: query) {
+            return try await nip05Resolver.accountReference(for: nip05.identifier.canonicalAddress)
         }
         return query
     }

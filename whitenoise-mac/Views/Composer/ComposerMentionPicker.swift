@@ -185,6 +185,7 @@ private struct ComposerMentionRow: View {
                     initials: candidate.displayName,
                     sanitizedPictureURL: candidate.sanitizedPictureURL,
                     localImagePayload: candidate.imagePayload,
+                    profileID: candidate.accountIdHex,
                     size: ComposerMentionPickerMetrics.avatarSize,
                     isSelected: false
                 )

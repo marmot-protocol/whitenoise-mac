@@ -87,8 +87,9 @@ extension WorkspaceState {
                 durationMs: Self.elapsedMilliseconds(since: splashStartedAt),
                 outcome: .failure
             )
-            phase = .failed(UserFacingError.message(for: error))
-            lastError = UserFacingError.message(for: error)
+            let failure = UserFacingError.startupFailure(for: error)
+            phase = .failed(failure)
+            lastError = failure.message
         }
     }
 
@@ -211,6 +212,8 @@ extension WorkspaceState {
 
     func activateReadyState() async {
         await configureObservabilityRuntimeBestEffort()
+        // Chats can draw before the queued link opens after the reloads below.
+        pendingDeepLink?.isOpening = true
         phase = .ready
         await refreshNotificationAuthorizationStatus()
         await loadNotificationSettings()
@@ -513,9 +516,10 @@ extension WorkspaceState {
             if let account = await unlinkedAccount(accountRef, client: client) {
                 return .accountUnlinked(account)
             }
-            return .failed(RemoteSignerErrorCopy.message(for: MarmotKitError.AccountUnlinked(accountRef: accountRef)))
+            let error = MarmotKitError.AccountUnlinked(accountRef: accountRef)
+            return .failed(RemoteSignerErrorCopy.message(for: error, context: .signIn))
         } catch {
-            return .failed(RemoteSignerErrorCopy.message(for: error))
+            return .failed(RemoteSignerErrorCopy.message(for: error, context: .signIn))
         }
     }
 

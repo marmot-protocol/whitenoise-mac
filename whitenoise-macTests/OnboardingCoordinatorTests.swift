@@ -318,6 +318,27 @@ import Testing
         #expect(model.visibleChecklistFailure?.isCancellation == false)
     }
 
+    @Test func aFailedReadAfterCancelOffersRetryInsteadOfReviewingTheCancelledStep() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let profile = F.step(.profile, .needsInput, actions: [.editProfile])
+        let model = await F.coordinator(F.snapshot(steps: [profile]), runtime: runtime)
+        defer { model.stop() }
+        runtime.onboardingReadError = MarmotKitError.TransportClosed
+
+        try #require(await model.cancel())
+        try #require(await waitFor { model.visibleChecklistFailure != nil })
+        #expect(model.checklistGuide.phase == .stopped)
+        #expect(model.checklistGuide.reviewStep == nil)
+        #expect(model.checklistGuide.steps.isEmpty)
+
+        runtime.onboardingReadError = nil
+        model.start()
+        #expect(model.checklistGuide.steps.isEmpty)
+        #expect(await waitFor { !model.isClosingSignIn && model.snapshot == nil })
+        #expect(model.error == nil)
+        #expect(runtime.cancelOnboardingCallCount == 1)
+    }
+
     @Test func cancellingEndsTheAttempt() async {
         let runtime = FakeMarmotRuntime(accounts: [])
         let model = await F.coordinator(

@@ -20,16 +20,6 @@ struct AccountSetupView: View {
     let model: OnboardingCoordinator
     @State private var acknowledgesRecoveryRisk = false
 
-    private var guide: AccountSetupGuide {
-        AccountSetupGuide(
-            snapshot: model.snapshot,
-            recoveryRequired: model.recoveryRequired,
-            acknowledgesSingleDeviceAutomatically: model.offersLinkingAfterSetup,
-            isClosingSignIn: model.isClosingSignIn,
-            hasFailure: model.visibleChecklistFailure != nil
-        )
-    }
-
     var body: some View {
         Group {
             if let step = model.reconnectingStep {
@@ -38,7 +28,7 @@ struct AccountSetupView: View {
                 AccountSetupStepScreen(model: model, step: step)
             } else {
                 AccountSetupChecklistPane(
-                    model: model, guide: guide, acknowledgesRecoveryRisk: $acknowledgesRecoveryRisk
+                    model: model, guide: model.checklistGuide, acknowledgesRecoveryRisk: $acknowledgesRecoveryRisk
                 )
             }
         }
@@ -62,49 +52,40 @@ private struct AccountSetupChecklistPane: View {
     /// nothing for the control to do; and once setup is ready, where Open Chats is the only way on
     /// and cancelling would sign a finished profile back out.
     private var exit: OnboardingExitControl? {
-        guard !model.isClosingSignIn, Self.canCancelSignIn(model) else { return nil }
+        guard Self.canCancelSignIn(model) else { return nil }
         return .cancelSignIn { pendingCancel = PendingCancelSignIn() }
     }
 
     /// Read from the model rather than this view's `guide`, so the alert's button, which runs
     /// after the view was drawn, sees where setup stands now.
     private static func canCancelSignIn(_ model: OnboardingCoordinator) -> Bool {
-        let guide = AccountSetupGuide(
-            snapshot: model.snapshot,
-            recoveryRequired: model.recoveryRequired,
-            acknowledgesSingleDeviceAutomatically: model.offersLinkingAfterSetup
-        )
-        return model.canStartSessionCommand && guide.phase != .ready
+        model.canStartSessionCommand && !model.isClosingSignIn && !model.hasObsoleteChecklist
+            && model.checklistGuide.phase != .ready
     }
 
     private func checklist() -> some View {
         let cancelSignIn = exit
-        let isClosingRecovery = model.recoveryRequired && guide.phase == .cancelling
         let groupSpacing = OnboardingLayout.accountSetupHeroToContentSpacing
         return OnboardingScaffold(
             exit: cancelSignIn,
             maximumHeroToContentSpacing: groupSpacing,
             hero: { AccountSetupHeader(guide: guide) },
             content: {
-                if !isClosingRecovery {
-                    if guide.phase == .recovery {
-                        AccountSetupRecoveryCard(
-                            acknowledgesRisk: $acknowledgesRecoveryRisk,
-                            isEnabled: !model.isBusy,
-                            isExternalSigner: model.isExternalSigner
-                        )
-                    } else if !guide.steps.isEmpty {
-                        AccountSetupChecklist(
-                            guide: guide,
-                            isEnabled: !model.isBusy,
-                            review: { model.review($0) }
-                        )
-                    }
+                if guide.phase == .recovery {
+                    AccountSetupRecoveryCard(
+                        acknowledgesRisk: $acknowledgesRecoveryRisk,
+                        isEnabled: model.canStartSessionCommand,
+                        isExternalSigner: model.isExternalSigner
+                    )
+                } else if !model.recoveryRequired, !guide.steps.isEmpty {
+                    AccountSetupChecklist(
+                        guide: guide,
+                        isEnabled: !model.isBusy,
+                        review: { model.review($0) }
+                    )
                 }
                 if let failure = model.visibleChecklistFailure {
-                    // The notice belongs with the body. Keep at least one group gap before the button.
                     failureNotice(failure, canCancelSignIn: isEnabled && cancelSignIn != nil)
-                        .padding(.bottom, max(0, groupSpacing - OnboardingLayout.contentToActionsSpacing))
                 }
             },
             actions: {
@@ -186,6 +167,12 @@ private struct AccountSetupChecklistPane: View {
                 cancelTitle: L10n.string("Keep Setting Up", locale: locale)
             )
         }
+        // Hiding Cancel during a command must not move the checklist or the pressed button.
+        .environment(
+            \.onboardingReservesExit,
+            guide.phase != .ready && guide.phase != .cancelling && model.signerAuthChallenge == nil
+                && !model.hasObsoleteChecklist && model.snapshot?.cancellationPending != true
+        )
         // Once there is nothing left to cancel (setup reached ready, a command started, or a
         // cancellation is already finishing), the question goes away with the header control
         // that asked it.
@@ -400,13 +387,15 @@ private struct AccountSetupPaneActions: View {
 
     var body: some View {
         if guide.phase == .recovery {
+            // Recovery keeps its explanation, but cannot run while cancellation finishes.
+            let closing = model.snapshot?.cancellationPending == true
             OnboardingActionButton(
-                title: L10n.string("Recover Sign-In Setup", locale: locale),
-                isLoading: model.isBusy
+                title: L10n.string(closing ? "Closing Sign-In…" : "Recover Sign-In Setup", locale: locale),
+                isLoading: !model.canStartSessionCommand
             ) {
                 Task { await model.recover(acknowledgeLatestOnlyEvidence: true) }
             }
-            .disabled(!acknowledgesRecoveryRisk || model.isBusy)
+            .disabled(!acknowledgesRecoveryRisk || !model.canStartSessionCommand)
         } else if guide.phase == .ready {
             OnboardingActionButton(
                 title: L10n.string(model.hasConfirmedOpenChats ? "Opening Chats…" : "Open Chats", locale: locale),
@@ -426,7 +415,8 @@ private struct AccountSetupPaneActions: View {
             .accessibilityIdentifier("onboarding.review-step")
         } else if guide.phase == .stopped {
             // A cancellation failure is retried from the header. This button resumes setup.
-            let title = model.visibleChecklistFailure?.isCancellation == true ? "Retry Setup" : "Try Again"
+            let canRetryCancel = model.canStartSessionCommand && model.visibleChecklistFailure?.isCancellation == true
+            let title = canRetryCancel ? "Retry Setup" : "Try Again"
             OnboardingActionButton(title: L10n.string(title, locale: locale)) {
                 model.start()
             }

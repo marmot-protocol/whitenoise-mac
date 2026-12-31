@@ -51,11 +51,12 @@ final class DeviceLinkingViewModel {
     }
 
     enum Action: Hashable {
-        case startLink, confirmMatch, cancelLink, reset, checkSignIns, startFresh, dismissCompromise
+        case startLink, confirmMatch, reportMismatch, cancelLink, reset, checkSignIns, startFresh, dismissCompromise
         case handleRepeatedLinkRequests
         case authenticatePrompt(promptId: String)
         case reportUnrecognizedLink(promptId: String)
         case link(promptId: String)
+        case reportPromptMismatch(promptId: String)
         case decline(promptId: String)
         case device(slotIdHex: String)
         case signIn(slotIdHex: String)
@@ -497,7 +498,15 @@ final class DeviceLinkingViewModel {
         }
     }
 
-    /// Cancel, and "They don't match": MDK leaves a mismatch for the user to report by cancelling.
+    /// On the new device: reports that the verification emoji differ so both devices end with
+    /// `.codesDiffer`.
+    func reportMismatch() async {
+        await perform(.reportMismatch) { runtime, accountRef in
+            try await runtime.reportDeviceLinkMismatch(accountRef: accountRef)
+        }
+    }
+
+    /// Cancels an in-progress link request from this new device.
     func cancelLink() async {
         await perform(.cancelLink) { runtime, accountRef in
             try await runtime.cancelDeviceLink(accountRef: accountRef)
@@ -949,6 +958,30 @@ final class DeviceLinkingViewModel {
 
     private func settleThisDeviceName(_ request: ThisDeviceName) {
         if pendingThisDeviceName == request { pendingThisDeviceName = nil }
+    }
+
+    /// On the signed-in device: reports that the verification emoji differ so both devices show
+    /// `.codesDiffer`. Leaves the prompt open on its ended `.codesDiffer` state and records the
+    /// refusal once in the repeat ledger.
+    func reportPromptMismatch(promptId: String) async {
+        let targetPrompt = prompt(id: promptId)
+        let occurredAt =
+            targetPrompt.map { DeviceLinkPresentation.promptOccurredAt(for: $0, fallback: now()) }
+            ?? now()
+        let reported = await perform(.reportPromptMismatch(promptId: promptId)) { runtime, accountRef in
+            try await runtime.reportDeviceLinkPromptMismatch(accountRef: accountRef, promptId: promptId)
+        }
+        if reported {
+            if requestLedger.record(
+                promptId: promptId,
+                slotIdHex: targetPrompt?.slotIdHex,
+                accountIdHex: accountIdHex,
+                occurredAt: occurredAt,
+                now: now()
+            ) {
+                requestLedgerRevision += 1
+            }
+        }
     }
 
     func decline(promptId: String) async {

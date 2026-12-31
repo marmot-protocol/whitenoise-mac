@@ -40,7 +40,7 @@ final class OnboardingCoordinator {
         let message: String
         let isCancellation: Bool
     }
-    private enum FailureSource { case setup, cancellation }
+    private enum FailureSource { case setup, cancellation, readAfterCancellation }
     private var failureSource: FailureSource?
     private var isCancellingSignIn = false
     private var isReadingAfterCancellation = false
@@ -48,6 +48,19 @@ final class OnboardingCoordinator {
     /// Keep the closing pane until the fresh read replaces the old checklist.
     var isClosingSignIn: Bool {
         isCancellingSignIn || isReadingAfterCancellation
+    }
+
+    /// A cancelled checkpoint can still be needed for shell routing, but its steps are obsolete.
+    var hasObsoleteChecklist: Bool { isReadingAfterCancellation || failureSource == .readAfterCancellation }
+
+    var checklistGuide: AccountSetupGuide {
+        AccountSetupGuide(
+            snapshot: hasObsoleteChecklist ? nil : snapshot,
+            recoveryRequired: !hasObsoleteChecklist && recoveryRequired,
+            acknowledgesSingleDeviceAutomatically: offersLinkingAfterSetup,
+            isClosingSignIn: isClosingSignIn,
+            hasFailure: visibleChecklistFailure != nil
+        )
     }
 
     var visibleChecklistFailure: ChecklistFailure? {
@@ -464,6 +477,7 @@ final class OnboardingCoordinator {
             isReadingAfterCancellation = false
             hasReadCheckpoint = true
             guard let restoredSnapshot = restored.0 else {
+                if awaitsSignInAfterCancellation { lastError = nil }
                 snapshot = nil
                 reviewingStep = nil
                 recoveryRequired = restored.1
@@ -496,9 +510,10 @@ final class OnboardingCoordinator {
             return
         } catch {
             guard !Task.isCancelled else { return }
-            isReadingAfterCancellation = false
             isObserving = false
             lastError = UserFacingError.message(for: error)
+            if isReadingAfterCancellation { failureSource = .readAfterCancellation }
+            isReadingAfterCancellation = false
         }
     }
 

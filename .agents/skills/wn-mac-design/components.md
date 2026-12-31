@@ -70,7 +70,7 @@ Paths are relative to `whitenoise-mac/`.
 
 | For | Use | Path |
 | --- | --- | --- |
-| An inline notice | `WNCallout`, neutral unless it is an error (E07) | `Views/WNCallout.swift` |
+| An inline notice | `WNCallout` in the sidebar or `WNInlineCallout` when the host supplies the background and insets (E07) | `Views/WNCallout.swift` |
 | A notice above the composer | `ComposerNotice` | `Views/ComposerNotice.swift` |
 | Nothing here, or no results | `ContentUnavailableView` in the sidebar and detail (N08, E01); `WNEmptyStateView` in other small panes | `Views/WNEmptyStateView.swift` |
 | History still loading | `AccountCatchingUpRow` | `Views/RecoveryStatusViews.swift` |
@@ -81,7 +81,7 @@ Paths are relative to `whitenoise-mac/`.
 | For | Use | Path |
 | --- | --- | --- |
 | An avatar | `ProfileImageAvatarView`, or `AvatarView` for initials alone. Sizes come from `MessagesLayout`; don't recolor the initials, their colors match the other apps | `Views/ProfileImageAvatarView.swift`, `Views/MessengerDesign.swift` |
-| Choosing a profile photo | `ProfileImageSourceMenu` | `Views/Settings/ProfileImageSourceMenu.swift` |
+| Choosing a profile photo or removing a draft photo | `ProfileImageSourceMenu` for Settings and Sign Up. Setup Profile uses the same `ProfileImageSourcePullDown` for Change Photo with only file and removal actions (S04, M-228). | `Views/Settings/ProfileImageSourceMenu.swift` |
 | Finding a picture on the web | `WebImageSearchSheet` | `Features/WebImageSearch/WebImageSearchSheet.swift` |
 | Cropping an avatar | `.avatarCropSheet(…)` | `Features/AvatarCrop/AvatarCropSheet.swift` |
 | The "your profile is public" note | `ProfilePrivacyNote` (S04, S08) | `Views/ProfilePrivacyNote.swift` |

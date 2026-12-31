@@ -54,6 +54,17 @@ import Testing
         #expect(stopped.steps.map { stopped.rowState($0) } == [.passed, .skipped, nil, nil])
     }
 
+    @Test func aFailedReadDuringPendingCancellationStopsProgressWithoutReopeningTheStep() {
+        var snapshot = F.snapshot(steps: [F.step(.relays, .retryableFailure, actions: [.retry])])
+        snapshot.cancellationPending = true
+        let guide = AccountSetupGuide(snapshot: snapshot, recoveryRequired: false, hasFailure: true)
+        #expect(guide.phase == .stopped)
+        #expect(guide.reviewStep == nil)
+        #expect(guide.steps.map { guide.rowState($0) } == [nil])
+        let recovery = AccountSetupGuide(snapshot: snapshot, recoveryRequired: true, hasFailure: true)
+        #expect(recovery.phase == .stopped)
+    }
+
     @Test func checkingProgressFollowsTheVisibleCheckEvenWhenAnEarlierStepNeedsReview() {
         let snapshot = F.snapshot(steps: [
             F.step(.relays, .retryableFailure, actions: [.retry]), F.step(.inboxRelays, .checking),

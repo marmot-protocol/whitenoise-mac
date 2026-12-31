@@ -84,6 +84,9 @@ struct AccountSetupGuide: Equatable {
             : allSteps
         if isClosingSignIn {
             phase = .cancelling
+        } else if hasFailure && snapshot?.cancellationPending == true {
+            // If observation failed, offer a fresh read. Recovery and cancellation are unavailable.
+            phase = .stopped
         } else if recoveryRequired {
             phase = .recovery
         } else if snapshot?.cancellationPending == true {
