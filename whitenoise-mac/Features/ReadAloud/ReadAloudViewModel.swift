@@ -40,9 +40,12 @@ nonisolated enum ReadAloudNotice: Equatable, Sendable {
 ///
 /// A session is attached to one chat, the passage's, from its first message until it runs out, the
 /// listener stops it, or its source is gone. Two feeds of its own watch that chat (`ReadAloudFeed`):
-/// - the passage's message, when the listener chose it or the other feed does not show it, for an
-///   edit or a deletion;
+/// - the passage's message, when the listener chose where to start or the other feed does not show
+///   it, for an edit or a deletion and for the messages after it;
 /// - the chat's newest messages, while it is opted into Auto-Read, for the queue.
+///
+/// **A message the listener starts** is read, and then every one after it to the end of the chat,
+/// read before or not, whatever the chat's Auto-Read choice. Their own messages are passed over.
 ///
 /// **Auto-Read** is chosen per chat. Its unread messages are read when it is opened or opted in, and
 /// arrivals are appended while something in it is being read, also after the listener has left it.
@@ -89,8 +92,15 @@ final class ReadAloudViewModel {
     @ObservationIgnored private var heldWindow: ReadAloudWindow?
     @ObservationIgnored private var messageFeed: (messageId: String, feed: (any ReadAloudFeeding)?)?
     @ObservationIgnored private var passageSender: String?
-    /// The listener chose the passage, so its message can be anywhere in the chat's history.
-    @ObservationIgnored private var passageWasChosen = false
+    /// The listener chose where to start, so reading goes on from each message to the one after it,
+    /// anywhere in the chat's history, until the chat's last one.
+    private var readsOn = false
+    /// The message feed's last window, where the message after the passage is found.
+    private var surroundings: ReadAloudWindow?
+    /// The passage has been read and the message after it is not known yet.
+    @ObservationIgnored private var awaitsNext = false
+    /// Where to look for the next message when none in the passage's own window can be read.
+    @ObservationIgnored private var searchedUpTo: String?
     /// The passage waited outside the window of newest messages, where an edit or a deletion goes
     /// unseen. Nothing of it is said until its own feed has reported how it is now.
     @ObservationIgnored private var awaitsSource = false
@@ -150,7 +160,7 @@ final class ReadAloudViewModel {
     var canGoToPreviousSentence: Bool { passage != nil && sentenceIndex > 0 }
     var canGoToNextSentence: Bool {
         guard let passage else { return false }
-        return sentenceIndex + 1 < passage.sentences.count || !queue.isEmpty
+        return sentenceIndex + 1 < passage.sentences.count || !queue.isEmpty || hasMessageToReadOn
     }
     /// Whether the passage is from a chat other than the one open in the window.
     var isReadingAnotherChat: Bool {
@@ -170,8 +180,8 @@ final class ReadAloudViewModel {
     /// was open), or for a disappearing message that has expired since, reads nothing. While the
     /// microphone is busy it does nothing at all, and whatever was being read stays as it was.
     ///
-    /// In a chat opted into Auto-Read, what is unread after the message follows it. What already
-    /// waited there is kept.
+    /// The messages after it follow, to the end of the chat. In a chat opted into Auto-Read, what
+    /// already waited there is kept.
     func start(_ request: ReadAloudRequest) {
         guard !isMicrophoneBusy else { return }
         let waiting = passage?.groupIdHex == request.groupIdHex
@@ -188,7 +198,7 @@ final class ReadAloudViewModel {
         } else if isExpired(request) {
             notice = .sourceUnavailable
         } else {
-            begin(request, as: .playing, chosen: true)
+            readsOn = begin(request, as: .playing)
         }
         if passage == nil {
             queue.discardWaiting()
@@ -266,6 +276,8 @@ final class ReadAloudViewModel {
         guard let passage else { return }
         if isWithheld(sender: passageSender, messageId: passage.messageId, in: passage.groupIdHex) {
             endSession(notice: .sourceUnavailable)
+        } else if awaitsNext {
+            advance()
         }
     }
 
@@ -394,6 +406,7 @@ final class ReadAloudViewModel {
         if messageFeed?.messageId != messageId {
             messageFeed?.feed?.stop()
             messageFeed = nil
+            surroundings = nil
             if let messageId, let passage {
                 let feed = continuation.makeFeed(passage.groupIdHex, .message(messageId)) { [weak self] event in
                     self?.messageFeedDidReport(event)
@@ -422,15 +435,23 @@ final class ReadAloudViewModel {
 
     private var followedMessageId: String? {
         guard let passage else { return nil }
-        let needsOwnFeed =
-            passageWasChosen || awaitsSource || !queue.isInLastWindow(messageId: passage.messageId)
+        if let searchedUpTo { return searchedUpTo }
+        let needsOwnFeed = readsOn || awaitsSource || !queue.isInLastWindow(messageId: passage.messageId)
         return needsOwnFeed ? passage.messageId : nil
     }
 
     private func messageFeedDidReport(_ event: ReadAloudFeedEvent) {
         switch event {
         case .window(let window):
-            if awaitsSource { confirmPassage(in: window) } else { checkPassage(in: window) }
+            surroundings = window
+            if awaitsSource {
+                confirmPassage(in: window)
+            } else if awaitsNext {
+                advance()
+            } else {
+                checkPassage(in: window)
+                updateMediaControls()
+            }
         case .failed(sourceGone: true) where awaitsSource:
             advance()
         case .failed(let sourceGone):
@@ -442,7 +463,7 @@ final class ReadAloudViewModel {
     /// while it was looked up.
     private func confirmPassage(in window: ReadAloudWindow) {
         guard let request = window.rows.first(where: { isReading(messageId: $0.messageId) })?.request,
-            !isExpired(request), begin(request, as: phase, chosen: false)
+            !isExpired(request), begin(request, as: phase)
         else {
             advance()
             return
@@ -520,7 +541,7 @@ final class ReadAloudViewModel {
     /// or no voice is installed. One that is not known to be current waits for its own feed.
     @discardableResult
     private func begin(
-        _ request: ReadAloudRequest, as phase: Phase, chosen: Bool, isCurrent: Bool = true
+        _ request: ReadAloudRequest, as phase: Phase, isCurrent: Bool = true
     ) -> Bool {
         guard
             let passage = ReadAloudPassage(
@@ -544,8 +565,9 @@ final class ReadAloudViewModel {
         }
         self.passage = passage
         passageSender = request.senderAccountIdHex
-        passageWasChosen = chosen
         awaitsSource = !isCurrent
+        awaitsNext = false
+        searchedUpTo = nil
         sentenceIndex = 0
         self.phase = phase
         if phase == .playing {
@@ -555,16 +577,66 @@ final class ReadAloudViewModel {
         return true
     }
 
-    /// Goes on to the next message waiting that can still be read, or ends the session.
+    /// Whether reading on finds, or may still find, a message after the passage.
+    private var hasMessageToReadOn: Bool {
+        guard readsOn, let surroundings else { return false }
+        return surroundings.hasMoreAfter || rowsToReadOn(in: surroundings).contains { canRead($0) }
+    }
+
+    private func rowsToReadOn(in window: ReadAloudWindow) -> ArraySlice<ReadAloudWindow.Row> {
+        let origin = searchedUpTo ?? passage?.messageId
+        guard let index = window.rows.firstIndex(where: { $0.messageId == origin }) else { return [] }
+        return window.rows[(index + 1)...]
+    }
+
+    private func canRead(_ row: ReadAloudWindow.Row) -> Bool {
+        guard let passage, let request = row.request else { return false }
+        return !isExpired(request)
+            && !isWithheld(sender: row.senderAccountIdHex, messageId: row.messageId, in: passage.groupIdHex)
+    }
+
+    /// Goes on to the message after the passage in the chat, or waits for the feed that will tell
+    /// which it is. False when there is none, and what waits in the queue is next.
+    private func readOn(as phase: Phase) -> Bool {
+        guard readsOn, messageFeed?.feed != nil else { return false }
+        // Until the block list has been read anyone may be blocked; `recheckSources` comes back here.
+        guard let window = surroundings, continuation.blockedAccountIDs() != nil else {
+            awaitsNext = true
+            return true
+        }
+        let rows = rowsToReadOn(in: window)
+        for row in rows where canRead(row) {
+            guard let request = row.request else { continue }
+            queue.remove(messageId: row.messageId)
+            if begin(request, as: phase) {
+                sessionDidChange()
+                return true
+            }
+            if notice == .noVoice { break }
+        }
+        if notice != .noVoice, window.hasMoreAfter, let last = rows.last {
+            // Nothing here to read, such as a long run of the listener's own messages: look further.
+            searchedUpTo = last.messageId
+            awaitsNext = true
+            updateFeeds()
+            return true
+        }
+        // What waits in the queue is followed by the queue, not by the messages after it.
+        readsOn = false
+        return false
+    }
+
+    /// Goes on to the next message that can still be read, or ends the session.
     private func advance(as phase: Phase? = nil) {
         let phase = phase ?? self.phase
         stopSpeaking()
+        if readOn(as: phase) { return }
         while let next = queue.popFirst() {
             guard !isExpired(next),
                 !isWithheld(sender: next.senderAccountIdHex, messageId: next.messageId, in: next.groupIdHex)
             else { continue }
             let isCurrent = queue.isInLastWindow(messageId: next.messageId)
-            if begin(next, as: phase, chosen: false, isCurrent: isCurrent) {
+            if begin(next, as: phase, isCurrent: isCurrent) {
                 sessionDidChange()
                 return
             }
@@ -589,8 +661,10 @@ final class ReadAloudViewModel {
         stopSpeaking()
         passage = nil
         passageSender = nil
-        passageWasChosen = false
+        readsOn = false
         awaitsSource = false
+        awaitsNext = false
+        searchedUpTo = nil
         sentenceIndex = 0
         phase = .paused
         playbackFocus?.release(focusID)
@@ -631,13 +705,18 @@ final class ReadAloudViewModel {
 
     private func move(to index: Int) {
         stopSpeaking()
+        if awaitsNext {
+            awaitsNext = false
+            searchedUpTo = nil
+            updateFeeds()
+        }
         sentenceIndex = index
         if phase == .playing { speakCurrentSentence() }
         updateMediaControls()
     }
 
     private func speakCurrentSentence() {
-        guard !awaitsSource, let passage, passage.sentences.indices.contains(sentenceIndex) else { return }
+        guard !awaitsSource, !awaitsNext, let passage, passage.sentences.indices.contains(sentenceIndex) else { return }
         heardMessageIds.insert(passage.messageId)
         lastUtterance += 1
         currentUtterance = lastUtterance
