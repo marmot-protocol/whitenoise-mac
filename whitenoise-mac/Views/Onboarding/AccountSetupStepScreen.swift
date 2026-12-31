@@ -200,9 +200,11 @@ struct AccountSetupStepLayout<Hero: View, Content: View, Actions: View>: View {
     @ViewBuilder var actions: Actions
 
     var body: some View {
-        OnboardingCardScroll {
-            AccountSetupStepColumn(hero: { hero }, content: { content }, actions: { actions })
-                .frame(maxWidth: .infinity)
+        OnboardingCardScroll { viewportHeight in
+            AccountSetupStepColumn(
+                viewportHeight: viewportHeight, hero: { hero }, content: { content }, actions: { actions }
+            )
+            .frame(maxWidth: .infinity)
         }
     }
 }
@@ -220,6 +222,7 @@ extension AccountSetupStepLayout where Hero == AccountSetupStepTitle {
 
 /// The column itself, unscrolled, so a test can measure what a step asks of the window.
 struct AccountSetupStepColumn<Hero: View, Content: View, Actions: View>: View {
+    var viewportHeight: CGFloat = 0
     @ViewBuilder var hero: Hero
     @ViewBuilder var content: Content
     @ViewBuilder var actions: Actions
@@ -233,7 +236,7 @@ struct AccountSetupStepColumn<Hero: View, Content: View, Actions: View>: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .onboardingActions { actions }
+        .onboardingActions(viewportHeight: viewportHeight) { actions }
     }
 }
 
