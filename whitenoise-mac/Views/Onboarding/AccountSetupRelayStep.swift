@@ -234,7 +234,7 @@ private struct AccountSetupRelaySecondaryButtons: View {
 
 /// The relay list editor: Review Changes proposes the edited list, which the overview then shows
 /// for approval.
-private struct AccountSetupRelayEditorPane: View {
+struct AccountSetupRelayEditorPane: View {
     @Environment(\.locale) private var locale
     let model: OnboardingCoordinator
     let step: OnboardingStepFfi
@@ -246,6 +246,7 @@ private struct AccountSetupRelayEditorPane: View {
     @State private var rowProblems: [UUID: AccountSetupRelayDraft.Problem] = [:]
     @State private var listProblem: AccountSetupRelayDraft.Problem?
     @State private var requestedReview = false
+    @State private var pendingFocusID: UUID?
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -260,7 +261,8 @@ private struct AccountSetupRelayEditorPane: View {
                 if !draft.entries.isEmpty { editorGuidance() }
 
                 AccountSetupRelayDraftEditor(
-                    draft: $draft, showsRoles: step != .inboxRelays, isEnabled: idle,
+                    draft: $draft, showsRoles: step != .inboxRelays, pendingFocusID: $pendingFocusID,
+                    isEnabled: idle,
                     rowProblems: rowProblems, listProblem: listProblem
                 )
                 .onChange(of: draft, draftChanged)
@@ -307,6 +309,8 @@ private struct AccountSetupRelayEditorPane: View {
             }
             rowProblems = Dictionary(uniqueKeysWithValues: rows)
             listProblem = rows.isEmpty ? found : nil
+            // A missing role needs a checkbox, not a text insertion point.
+            pendingFocusID = rows.first.flatMap { id, issue in issue == .invalidAddress ? id : nil }
             if let (id, _) = rows.first {
                 proxy.scrollTo(id, anchor: .center)
             } else {
@@ -574,10 +578,10 @@ struct AccountSetupRelayDraftEditor: View {
     @Environment(\.locale) private var locale
     @Binding var draft: AccountSetupRelayDraft
     let showsRoles: Bool
+    @Binding var pendingFocusID: UUID?
     var isEnabled = true
     var rowProblems: [UUID: AccountSetupRelayDraft.Problem] = [:]
     var listProblem: AccountSetupRelayDraft.Problem?
-    @State private var pendingFocusID: UUID?
 
     var body: some View {
         let needsAddress = !draft.hasAddress
@@ -754,7 +758,7 @@ private struct AccountSetupRelayDraftRow: View {
     ) { idle in
         AccountSetupRelayDraftEditor(
             draft: .constant(.init(entries: [.init(address: "wss://relay.example.com")])),
-            showsRoles: true, isEnabled: idle)
+            showsRoles: true, pendingFocusID: .constant(nil), isEnabled: idle)
     }
     .onboardingPaneControls()
 }
