@@ -21,6 +21,29 @@ import Testing
 /// the failure lands on whichever suite happened to be running.
 @Suite(.serialized) @MainActor struct OnboardingTests {
 
+    @Test func escapeLeavesLinkCheckingWithoutEditorFocus() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        workspace.showRemoteSigner()
+        let host = HostedViewWindow(
+            OnboardingSignInView()
+                .environment(\.submittedPastedLink, .constant(true))
+                .environment(workspace)
+                .environment(SessionState()),
+            size: CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight))
+        defer { host.close() }
+
+        try #require(await host.steadyDrawing() != nil)
+        try #require(workspace.authenticationMode == .remoteSigner)
+        let escape = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: host.window.windowNumber, context: nil, characters: "\u{1b}",
+                charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+        _ = host.window.performKeyEquivalent(with: escape)
+        #expect(await host.settle { workspace.authenticationMode == .login })
+    }
+
     // MARK: - The mark keeps its proportions
 
     /// 171 × 132 is the source SVG's `viewBox`. Spelled out here rather than read from the view, so

@@ -143496,6 +143496,72 @@
         }
       }
     },
+    "That bunker link isn’t valid. Copy it again from your signer.": {
+      "comment": "Sign In field error for an invalid bunker link.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Bunker-Link ist nicht gültig. Kopiere ihn erneut aus deinem Signer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ese enlace bunker no es válido. Vuelve a copiarlo desde tu app firmante."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuo bunker-linkki ei ole kelvollinen. Kopioi se uudelleen allekirjoitussovelluksestasi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce lien bunker n’est pas valide. Copiez-le à nouveau depuis votre application de signature."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo link bunker non è valido. Copialo di nuovo dalla tua app di firma."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esse link bunker não é válido. Copie-o novamente do seu assinador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эта ссылка bunker недействительна. Скопируйте её ещё раз из приложения для подписи."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu bunker bağlantısı geçerli değil. İmzalayıcınızdan tekrar kopyalayın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 bunker 链接无效。请从你的签名器中重新复制。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 bunker 連結無效。請從你的簽章器中重新複製。"
+          }
+        }
+      }
+    },
     "That device is already linked.": {
       "comment": "Device linking: Settings → Devices and the link sheets.",
       "extractionState": "manual",
@@ -177773,68 +177839,68 @@
         }
       }
     },
-    "Your other devices removed this device from the account. Remove this profile here, then link this device again.": {
-      "comment": "Error when the account's other devices unlinked this device.",
+    "Your other devices removed this Mac from the account. Remove this profile here, then link this Mac again.": {
+      "comment": "Error when the account's other devices unlinked this Mac.",
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine anderen Geräte haben dieses Gerät aus dem Konto entfernt. Entferne dieses Profil hier und verknüpfe das Gerät dann erneut."
+            "value": "Deine anderen Geräte haben diesen Mac aus dem Konto entfernt. Entferne dieses Profil hier und verknüpfe diesen Mac dann erneut."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tus otros dispositivos quitaron este dispositivo de la cuenta. Elimina este perfil aquí y luego vuelve a vincular este dispositivo."
+            "value": "Tus otros dispositivos quitaron este Mac de la cuenta. Elimina este perfil aquí y luego vuelve a vincular este Mac."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muut laitteesi poistivat tämän laitteen tililtä. Poista tämä profiili täältä ja yhdistä tämä laite sitten uudelleen."
+            "value": "Muut laitteesi poistivat tämän Macin tililtä. Poista tämä profiili täältä ja yhdistä tämä Mac sitten uudelleen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vos autres appareils ont retiré cet appareil du compte. Supprimez ce profil ici, puis associez à nouveau cet appareil."
+            "value": "Vos autres appareils ont retiré ce Mac du compte. Supprimez ce profil ici, puis associez à nouveau ce Mac."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "I tuoi altri dispositivi hanno rimosso questo dispositivo dall’account. Rimuovi qui questo profilo, poi collega di nuovo il dispositivo."
+            "value": "I tuoi altri dispositivi hanno rimosso questo Mac dall’account. Rimuovi qui questo profilo, poi collega di nuovo questo Mac."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seus outros dispositivos removeram este dispositivo da conta. Remova este perfil aqui e vincule este dispositivo novamente."
+            "value": "Seus outros dispositivos removeram este Mac da conta. Remova este perfil aqui e vincule este Mac novamente."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Другие ваши устройства удалили это устройство из аккаунта. Удалите этот профиль здесь, затем снова привяжите устройство."
+            "value": "Другие ваши устройства удалили этот Mac из аккаунта. Удалите этот профиль здесь, затем снова привяжите этот Mac."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diğer cihazlarınız bu cihazı hesaptan kaldırdı. Bu profili burada kaldırın, ardından bu cihazı yeniden bağlayın."
+            "value": "Diğer cihazlarınız bu Mac’i hesaptan kaldırdı. Bu profili buradan kaldırın, ardından bu Mac’i yeniden bağlayın."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你的其他设备已将此设备从账户中移除。请在此移除该个人资料，然后重新关联此设备。"
+            "value": "你的其他设备已将这台 Mac 从账户中移除。请在此移除该个人资料，然后重新关联这台 Mac。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "你的其他裝置已將此裝置從帳號中移除。請在此移除該個人檔案，然後重新連結此裝置。"
+            "value": "你的其他裝置已將這部 Mac 從帳號中移除。請在此移除該個人檔案，然後重新連結這部 Mac。"
           }
         }
       }
@@ -179762,6 +179828,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "你將退出群組，需要新的邀請才能重新加入。"
+          }
+        }
+      }
+    },
+    "You’ll review permissions before connecting.": {
+      "comment": "Sign In hint below a pasted bunker link.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vor dem Verbinden prüfst du die Berechtigungen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisarás los permisos antes de conectarte."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarkistat oikeudet ennen yhteyden muodostamista."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous vérifierez les autorisations avant la connexion."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prima di connetterti, esaminerai le autorizzazioni."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você vai revisar as permissões antes de se conectar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перед подключением вы проверите разрешения."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağlanmadan önce izinleri gözden geçireceksiniz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接前，你将查看所需的权限。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連線前，你將檢視所需的權限。"
           }
         }
       }

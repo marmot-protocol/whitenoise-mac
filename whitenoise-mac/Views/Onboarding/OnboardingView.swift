@@ -22,6 +22,7 @@ struct OnboardingView: View {
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.onboardingPresentation) private var presentation
+    @State private var submittedPastedLink = false
     let model: OnboardingCoordinator?
     let chatLinkNotice: ChatLinkNoticeViewModel
     var addProfile: AddProfileSheetModel?
@@ -56,6 +57,27 @@ struct OnboardingView: View {
     }
 
     private var panes: some View {
+        let mode = visibleMode
+        return panes(for: mode)
+            .environment(\.submittedPastedLink, $submittedPastedLink)
+            .onChange(of: mode) { _, _ in
+                // Back from review must return to the signer's own link editor.
+                submittedPastedLink = false
+            }
+    }
+
+    /// The workspace switches modes and scrubs the field before the signer's permission
+    /// snapshot arrives. Keep Sign In onscreen until there is a review or an entry error.
+    private var visibleMode: WorkspaceState.AuthenticationMode {
+        if submittedPastedLink, workspace.authenticationMode == .remoteSigner,
+            workspace.remoteSignerSignIn.step == .enterLink, workspace.remoteSignerSignIn.entryError == nil
+        {
+            return .login
+        }
+        return workspace.authenticationMode
+    }
+
+    private func panes(for mode: WorkspaceState.AuthenticationMode) -> some View {
         let expectsSetup = addProfile?.showsNewProfileSetup(in: workspace) == true
         let needsRecovery =
             model?.recoveryRequired == true || (model?.hasReadCheckpoint == false && model?.error != nil)
@@ -72,7 +94,7 @@ struct OnboardingView: View {
                 OnboardingLoadingPane()
                     .environment(\.onboardingHeaderChatLink, chatLink(.received))
             } else {
-                switch workspace.authenticationMode {
+                switch mode {
                 case .landing:
                     OnboardingWelcomeView(chatLink: chatLink(isEnteringAccount ? .received : .welcome))
                         .environment(\.onboardingHeaderChatLink, nil)
