@@ -62,8 +62,8 @@ struct OnboardingCardHeader: View {
 
             if let chatLink {
                 chatLink
-                    .padding(.top, isOffline ? 8 : OnboardingLayout.actionSpacing)
-                    .padding(.bottom, 24 - OnboardingLayout.cardHeaderToHeroSpacing)
+                    .padding(.top, isOffline ? 8 : OnboardingLayout.cardEdgeInset)
+                    .padding(.bottom, max(0, 24 - OnboardingLayout.cardHeaderToHeroSpacing))
             }
         }
     }

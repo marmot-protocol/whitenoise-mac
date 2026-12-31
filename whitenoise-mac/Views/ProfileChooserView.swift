@@ -64,8 +64,7 @@ struct ProfileChooserView: View {
             .disabled(isBusy)
         }
         .frame(maxWidth: OnboardingLayout.contentWidth)
-        .padding(.top, Self.groupSpacing)
-        .padding(.bottom, OnboardingLayout.cardBottomInset)
+        .padding(.vertical, OnboardingLayout.cardBottomInset)
 
         // A short roster centres above Add Profile. Once it no longer fits,
         // scroll the whole column so every profile and the action remain reachable.
