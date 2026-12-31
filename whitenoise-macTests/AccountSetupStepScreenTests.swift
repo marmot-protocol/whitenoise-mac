@@ -250,16 +250,15 @@ import Testing
         let size = CGSize(width: 480, height: 400)
         let host = HostedViewWindow(step.coordinateSpace(name: "step-host"), size: size)
         defer { host.close() }
-        _ = try #require(await host.steadyDrawing())
-
-        let body = try #require(message)
-        if hasActions {
-            let button = try #require(footer)
-            #expect(abs(size.height - button.maxY - 40) <= 1)
-            #expect(abs(body.midY - button.minY / 2) <= 1)
-        } else {
-            #expect(abs(body.midY - size.height / 2) <= 1)
+        // The clear groups draw nothing, so the drawing is steady before the scroll view has centred
+        // them. Each group reports its own frame, so wait for both to arrive.
+        let centred = await host.settle {
+            guard let message else { return false }
+            guard hasActions else { return abs(message.midY - size.height / 2) <= 1 }
+            guard let footer else { return false }
+            return abs(size.height - footer.maxY - 40) <= 1 && abs(message.midY - footer.minY / 2) <= 1
         }
+        #expect(centred, "message: \(String(describing: message)), actions: \(String(describing: footer))")
     }
 
     @Test func hidingCancelDuringSetupKeepsTheHeaderHeight() {

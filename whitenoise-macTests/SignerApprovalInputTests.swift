@@ -9,6 +9,8 @@ import Testing
         case returnKey, click
     }
 
+    private let attempts = 10
+
     /// Continue and Approve occupy the same action column. A repeat arriving on the new step
     /// must not grant consent. Send fresh input by the same route to rule out a missed button.
     @Test(arguments: Input.allCases)
@@ -30,18 +32,28 @@ import Testing
         defer { host.close() }
 
         try #require(await host.steadyDrawing() != nil)
-        try send(input, repeating: false, in: host.window)
-        try #require(
-            await host.settle {
+        // A drawing can look steady before the button takes input, so the first press can miss it.
+        // Pressing again is safe: Continue ignores input while it works, and the step is checked
+        // right before each press.
+        var reviewing = false
+        for _ in 0..<attempts where !reviewing {
+            try send(input, repeating: false, in: host.window)
+            reviewing = await host.settle(timeout: .milliseconds(500)) {
                 if case .reviewPermissions = model.step { return true }
                 return false
-            })
+            }
+        }
+        try #require(reviewing)
         try #require(await host.steadyDrawing() != nil)
-        try send(input, repeating: true, in: host.window)
-        let approvedEarly = await host.settle(timeout: .milliseconds(300)) { approvals != 0 }
-        #expect(!approvedEarly)
-        try send(input, repeating: false, in: host.window)
-        #expect(await host.settle { approvals == 1 })
+        // Fresh input follows each repeat at the same spot. If it misses, the repeat may have missed
+        // too, so try the pair again.
+        for _ in 0..<attempts where approvals == 0 {
+            try send(input, repeating: true, in: host.window)
+            let approvedEarly = await host.settle(timeout: .milliseconds(300)) { approvals != 0 }
+            try #require(!approvedEarly)
+            try send(input, repeating: false, in: host.window)
+            _ = await host.settle(timeout: .milliseconds(500)) { approvals != 0 }
+        }
         #expect(approvals == 1)
     }
 
