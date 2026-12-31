@@ -28,6 +28,9 @@ final class TextSelectionAppearance: NSObject {
 
     @objc private func becameKey(_ note: Notification) {
         guard let window = note.object as? NSWindow else { return }
+        // Decorative child windows can echo their parent's key notification
+        // without taking keyboard focus from its editor.
+        if window.parent != nil, !window.canBecomeKey { return }
         for owner in sequence(first: window, next: { $0.sheetParent ?? $0.parent }) {
             if owner is NSSavePanel { return }
             if roots.contains(owner) {

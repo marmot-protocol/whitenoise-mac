@@ -59,6 +59,27 @@ struct TextSelectionAppearanceTests {
         #expect(preview.selectedTextAttributes[.backgroundColor] as? NSColor == native[.backgroundColor] as? NSColor)
     }
 
+    @Test func aNonFocusableChildDoesNotTakeSelectionFromTheActiveWindow() throws {
+        let window = ShellTestWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 240, height: 80), styleMask: .borderless,
+            backing: .buffered, defer: true)
+        let style = TextSelectionAppearance()
+        defer { withExtendedLifetime(style) {} }
+        window.key = true
+        style.register(window)
+        let child = NSWindow(contentRect: window.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        child.parent = window
+        try #require(!child.canBecomeKey)
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: child)
+
+        let field = NSTextField(string: "Alice")
+        window.contentView?.addSubview(field)
+        #expect(window.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        #expect(editor.selectedTextAttributes[.foregroundColor] as? NSColor == WNNSColor.textSelectionForeground)
+        #expect(editor.selectedTextAttributes[.backgroundColor] as? NSColor == WNNSColor.textSelectionBackground)
+    }
+
     @Test func movingBetweenSecureAndPlainFieldsStylesBothWithoutChangingTheValue() throws {
         let window = ShellTestWindow(
             contentRect: NSRect(x: 0, y: 0, width: 240, height: 80), styleMask: .borderless,
