@@ -309,9 +309,10 @@ struct SiblingChatRecoveryTests {
 
         let resyncTask = Task { await model.requestSiblingChatResync() }
         await gate.waitUntilReached()
-        await model.refreshRecovery()
+        let refreshTask = Task { await model.refreshRecovery() }
         gate.release()
         await resyncTask.value
+        await refreshTask.value
 
         #expect(
             model.siblingResyncError
@@ -335,12 +336,61 @@ struct SiblingChatRecoveryTests {
         }
         let resyncTask2 = Task { await model.requestSiblingChatResync() }
         await gate2.waitUntilReached()
-        await model.refreshRecovery()
+        let refreshTask2 = Task { await model.refreshRecovery() }
         gate2.release()
         await resyncTask2.value
+        await refreshTask2.value
 
         #expect(model.recovery?.siblingRecovery?.state == .probing)
         #expect(model.siblingResyncError == nil)
+    }
+
+    @Test func concurrentRefreshDuringSiblingResyncDoesNotDropNewerRepairResult() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        let oldHealed = GroupRecoveryStatusFfi(
+            groupIdHex: "group-1",
+            automaticRecoveryFailed: false,
+            pendingReinvites: 0,
+            failedReinvites: 0,
+            rejoinInvitations: [],
+            siblingRecovery: Self.makeStatus(state: .healed)
+        )
+        runtime.groupRecoveryStatuses["group-1"] = oldHealed
+        let gate = AsyncFfiGate()
+        gate.isEnabled = true
+        runtime.requestSiblingChatResyncHandler = { _, groupIdHex in
+            await gate.passIfArmed()
+            return GroupRecoveryStatusFfi(
+                groupIdHex: groupIdHex,
+                automaticRecoveryFailed: false,
+                pendingReinvites: 0,
+                failedReinvites: 0,
+                rejoinInvitations: [],
+                siblingRecovery: Self.makeStatus(state: .probing)
+            )
+        }
+        let model = GroupSafetyViewModel(
+            accountRef: account.label,
+            accountIdHex: account.accountIdHex,
+            groupIdHex: "group-1",
+            runtime: runtime
+        )
+        await model.load(canModerate: false)
+        #expect(model.recovery?.siblingRecovery?.state == .healed)
+
+        // Start a new repair, then trigger a concurrent refresh while the repair is in flight.
+        let resyncTask = Task { await model.requestSiblingChatResync() }
+        await gate.waitUntilReached()
+        let refreshTask = Task { await model.refreshRecovery() }
+        // Give an unserialized refresh a chance to race ahead of the gated resync.
+        try? await Task.sleep(for: .milliseconds(20))
+        gate.release()
+        await resyncTask.value
+        await refreshTask.value
+
+        #expect(model.recovery?.siblingRecovery?.state == .probing)
     }
 
     @Test func failedReportsReadAfterSuccessfulRecoveryPreservesError() async {
