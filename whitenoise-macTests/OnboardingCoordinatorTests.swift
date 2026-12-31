@@ -223,7 +223,8 @@ import Testing
         #expect(AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: nil).actionError == nil)
     }
 
-    @Test func aLateRetryFailureDoesNotReplaceANewerProfileDiagnosis() async throws {
+    @Test(arguments: [OnboardingStatusFfi.waitingForSigner, .checking, .retryableFailure])
+    func aLateRetryFailureDefersOnlyToANewerProfileResult(_ status: OnboardingStatusFfi) async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.onboardingState = F.snapshot(steps: [F.step(.profile, .retryableFailure, actions: [.retry])])
         let model = OnboardingCoordinator(accountRef: "account", runtime: runtime)
@@ -237,20 +238,44 @@ import Testing
         runtime.onboardingState = nil
         let retry = Task { await model.retry(.profile) }
         await runtime.onboardingRetryGate.waitUntilReached()
-        let unreadable = F.step(
-            .profile, .retryableFailure, findings: [.preview(issue: .malformed, endpoint: nil)], actions: [.retry])
-        let newer = F.snapshot(steps: [unreadable], revision: 2)
+        var newer = F.snapshot(steps: [F.step(.profile, status)], revision: 2)
+        if status == .waitingForSigner {
+            newer.steps[0].findings = [.preview(issue: .signerRejected, endpoint: nil)]
+            newer.steps[0].actions = [.reconnectSigner]
+            newer.proposal = F.proposal(.profile, revision: 2, profile: F.profile(name: "Ada"))
+        } else if status == .retryableFailure {
+            // A new revision alone does not diagnose the failure.
+            newer.steps[0].actions = [.retry]
+        }
         subscription.deliver(newer)
         let advanced = await waitFor { model.snapshot == newer }
         runtime.onboardingRetryGate.release()
         await retry.value
-        try #require(advanced && model.error != nil)
+        try #require(advanced)
+        let failure = try #require(model.error)
+
+        let immediate = AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: nil)
+        if status == .waitingForSigner {
+            #expect(immediate.actionError == nil)
+            #expect(immediate.noticeKeys(locale: .current).contains("Your signer declined the request."))
+            model.endReview()
+            #expect(model.visibleChecklistFailure == nil)
+            #expect(model.checklistGuide.reviewStep == .profile)
+            model.review(.profile)
+        } else {
+            #expect(immediate.actionError == failure)
+            if status == .checking {
+                #expect(immediate.error == failure)
+                #expect(immediate.introKeys(locale: .current).isEmpty)
+            }
+        }
 
         subscription.deliver(newer)
         try #require(await waitFor { model.error == nil })
-        let profile = AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: nil)
-        #expect(profile.actionError == nil)
-        #expect(profile.noticeKeys(locale: .current).contains("We found profile information, but couldn’t read it."))
+        let repeated = AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: nil)
+        #expect(repeated.actionError == immediate.actionError)
+        #expect(repeated.error == immediate.error)
+        #expect(repeated.noticeKeys(locale: .current) == immediate.noticeKeys(locale: .current))
     }
 
     @Test func onlyAnExplicitProfileRetryKeepsTheSignerButtonsWhileChecking() async {

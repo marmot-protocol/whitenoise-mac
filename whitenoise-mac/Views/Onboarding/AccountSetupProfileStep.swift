@@ -301,7 +301,7 @@ struct AccountSetupProfileStep: View {
             isWorking = coordinator.isBusy || active != nil
             let retryError = coordinator.retryError(for: .profile)
             isRetryFailure = retryError != nil
-            actionError = retryError ?? coordinator.error
+            actionError = retryError ?? coordinator.profileCommandError
         }
 
         // Only the editable form keeps its failure's space during submission. An unavailable

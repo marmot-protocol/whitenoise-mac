@@ -40,7 +40,7 @@ final class OnboardingCoordinator {
         let message: String
         let isCancellation: Bool
     }
-    private enum FailureSource { case setup, cancellation, readAfterCancellation }
+    private enum FailureSource { case setup, cancellation, readAfterCancellation, supersededProfileRetry }
     private var failureSource: FailureSource?
     private var isCancellingSignIn = false
     private var isReadingAfterCancellation = false
@@ -65,6 +65,13 @@ final class OnboardingCoordinator {
 
     var visibleChecklistFailure: ChecklistFailure? {
         guard let error, let failureSource, !isBusy, !(isDurablyReady && hasConfirmedOpenChats) else { return nil }
+        // Back should show the same profile result as the step. Keep failures that
+        // the checklist needs for recovery or for a different unfinished step.
+        if failureSource == .supersededProfileRetry, currentStep?.step == .profile,
+            snapshot?.cancellationPending == false, !recoveryRequired
+        {
+            return nil
+        }
         return ChecklistFailure(message: error, isCancellation: failureSource == .cancellation)
     }
 
@@ -90,6 +97,12 @@ final class OnboardingCoordinator {
 
     func retryError(for step: OnboardingStepFfi) -> String? {
         retryFailure?.step == step ? retryFailure?.message : nil
+    }
+
+    /// A retry can fail after the subscription has already supplied a newer profile result.
+    /// Keep the failure for command handling and automatic retry policy, off the newer form.
+    var profileCommandError: String? {
+        failureSource == .supersededProfileRetry ? nil : error
     }
 
     /// Active `https://` `auth_url` challenge observed from `nip46Resume` while an onboarding
@@ -550,9 +563,12 @@ final class OnboardingCoordinator {
         } catch {
             let message = UserFacingError.message(for: error)
             lastError = message
-            // A subscription update during the retry may already have a new diagnosis.
-            // Only carry this message across repeats of the checkpoint we retried.
-            if let step, snapshotBeforeCommand == snapshot {
+            // Keep the failure across repeats of the checkpoint visible when the retry ends.
+            // Profile progress or an unrelated revision can arrive without a new diagnosis.
+            if step == .profile, hasNewProfileResult {
+                retryFailure = nil
+                failureSource = .supersededProfileRetry
+            } else if let step, step == .profile || snapshotBeforeCommand == snapshot {
                 retryFailure = (step, message)
             } else {
                 retryFailure = nil
@@ -560,6 +576,14 @@ final class OnboardingCoordinator {
         }
         isBusy = false
         runAutomaticallyIfNeeded()
+    }
+
+    /// A progress update or an unrelated revision cannot explain why the retry failed.
+    private var hasNewProfileResult: Bool {
+        guard let status = snapshot?.steps.first(where: { $0.step == .profile })?.status,
+            [.needsInput, .retryableFailure, .waitingForSigner].contains(status)
+        else { return false }
+        return AccountSetupProfilePlan(snapshot: snapshot) != AccountSetupProfilePlan(snapshot: snapshotBeforeCommand)
     }
 
     private func startSignerMonitor(runtime: any MarmotRuntime) {
