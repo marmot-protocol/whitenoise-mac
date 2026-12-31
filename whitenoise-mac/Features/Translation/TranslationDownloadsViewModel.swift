@@ -25,8 +25,10 @@ nonisolated struct TranslationDownloadNotice: Identifiable, Equatable {
 ///
 /// The download itself is the system's: `TranslationSession.translate` shows Apple's sheet, and a
 /// download agreed to there goes on after the sheet closes. The framework publishes neither its
-/// progress nor the person's answer, so both are inferred. A translation still waiting once the
-/// sheet has closed is waiting for the download, and `LanguageAvailability` says when it is over.
+/// progress nor the person's answer, so both are inferred. Closing the sheet with Done while the
+/// download runs ends the translation with the very error Cancel gives, so progress shows after
+/// either. A translation still waiting once the sheet has closed is waiting for the download.
+/// `LanguageAvailability` says when it is over.
 /// `reporting(_:)` tells this model when such a translation starts and ends.
 ///
 /// Owned by `AccountScope` rather than the conversation, whose own translation ends when the
@@ -38,8 +40,10 @@ final class TranslationDownloadsViewModel {
         /// Whether `language` is on this Mac, asked together with the other language of the pair
         /// when that is known.
         var isInstalled: @MainActor (_ language: Locale.Language, _ other: Locale.Language?) async -> Bool
-        /// Whether a sheet covers one of the app's windows. Apple's download sheet is one.
-        var isSheetShown: @MainActor () -> Bool = { NSApp.windows.contains { $0.attachedSheet != nil } }
+        /// Whether a sheet covers the conversation window, whose views run the translations, so
+        /// that is where Apple's download sheet opens. The framework does not say which sheet is
+        /// its own: one of the app's on that window counts too.
+        var isSheetShown: @MainActor () -> Bool = { ConversationWindowIdentity.window?.attachedSheet != nil }
         var sleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     }
 
@@ -68,6 +72,10 @@ final class TranslationDownloadsViewModel {
         var languages: [Locale.Language] = []
         /// The download is known to go on without the sheet, so its progress is worth showing.
         var isInBackground = false
+        /// Progress was shown, so the end is announced, even if the person hid it meanwhile.
+        var hasShownProgress = false
+        /// Checks since a sheet closed with an error, with no translation waiting any more.
+        var checksSinceUnclearEnd = 0
         var task: Task<Void, Never>?
     }
 
@@ -82,6 +90,9 @@ final class TranslationDownloadsViewModel {
     private static let checksWithNoSheetAtAll = 4
     /// The system says nothing of a download it gave up on, so following one ends at some point.
     private static let maximumChecks = 600
+    /// About five minutes. After a sheet closed with an error there may be no download at all, so
+    /// its progress is not shown for as long as one known to run. Its end is still announced.
+    static let checksShowingUnclearProgress = 100
 
     private(set) var notices: [TranslationDownloadNotice] = []
 
@@ -107,14 +118,17 @@ final class TranslationDownloadsViewModel {
     /// A translation that needs a language this Mac does not have is about to run.
     func translationDidStart(_ pair: Pair) {
         var download = downloads[pair] ?? Download()
-        // Trying again after declining: this is another sheet.
-        if download.waiting == 0 { download.hasSeenSheet = false }
+        // Trying again: this is another sheet, whose answer is not known yet.
+        if download.waiting == 0 {
+            download.hasSeenSheet = false
+            download.isInBackground = false
+        }
         download.waiting += 1
         download.checksWithoutSheet = 0
         downloads[pair] = download
         guard download.task == nil else { return }
-        downloads[pair]?.task = Task { [weak self, hooks] in
-            await self?.findLanguages(for: pair)
+        downloads[pair]?.task = Task { [weak self, hooks, id = download.id] in
+            await self?.findLanguages(for: pair, downloadID: id)
             for _ in 0..<Self.maximumChecks {
                 guard let interval = self?.checkInterval(for: pair) else { return }
                 do { try await hooks.sleep(interval) } catch { return }
@@ -134,20 +148,26 @@ final class TranslationDownloadsViewModel {
             finish(pair)
         case .cancelled:
             // Only an answered sheet lets the person get at the chat list or the composer. One
-            // never seen may not have been shown, so nothing is known to be downloading.
+            // never seen may not have been shown, so nothing is known to be downloading. One still
+            // up may be the app's own, opened after Apple's was answered: the checks go on quietly.
             if download.hasSeenSheet, !hooks.isSheetShown() {
                 showProgress(pair)
-            } else if download.waiting == 0, !download.isInBackground {
+            } else if download.waiting == 0, !download.hasShownProgress, !download.hasSeenSheet {
                 forget(pair)
             }
         case .failed:
-            // Before the download was known to go on, this is most likely the sheet's Cancel, and
-            // the translation says so itself. The checks go on quietly all the same: if the
-            // languages do arrive, the person hears of it.
-            guard download.isInBackground else { return }
+            guard download.isInBackground else {
+                // The sheet was closed: with Done, and the download goes on, or with Cancel. The
+                // error is the same. Without a sheet, the translation says itself what went wrong.
+                guard download.hasSeenSheet || hooks.isSheetShown() else { return }
+                downloads[pair]?.checksSinceUnclearEnd = 0
+                show(.downloading, for: pair)
+                return
+            }
             if await isInstalled(pair) {
                 finish(pair)
-            } else if downloads[pair]?.id == download.id {
+            } else if let current = downloads[pair], current.id == download.id, current.waiting == 0 {
+                // While another translation waits for these languages, its end tells how it went.
                 show(.failed, for: pair)
                 forget(pair, keepingNotice: true)
             }
@@ -184,6 +204,11 @@ final class TranslationDownloadsViewModel {
             guard download.checksWithoutSheet >= needed else { return true }
             showProgress(pair)
         }
+        if download.waiting == 0, !download.isInBackground, download.hasShownProgress {
+            download.checksSinceUnclearEnd += 1
+            downloads[pair] = download
+            if download.checksSinceUnclearEnd == Self.checksShowingUnclearProgress { dismissNotice(download.id) }
+        }
         let isInstalled = await isInstalled(pair)
         guard downloads[pair]?.id == download.id else { return false }
         guard isInstalled else { return true }
@@ -193,11 +218,13 @@ final class TranslationDownloadsViewModel {
         return false
     }
 
-    private func findLanguages(for pair: Pair) async {
+    private func findLanguages(for pair: Pair, downloadID: UUID) async {
         var missing: [Locale.Language] = []
         for language in [pair.source, pair.target].compactMap({ $0 }) where !(await hooks.isInstalled(language, nil)) {
             missing.append(language)
         }
+        // Another download of the pair may have taken this one's place during the search.
+        guard downloads[pair]?.id == downloadID else { return }
         // The pair needs a download, so with neither found missing, name both.
         downloads[pair]?.languages = missing.isEmpty ? [pair.source, pair.target].compactMap { $0 } : missing
     }
@@ -216,7 +243,7 @@ final class TranslationDownloadsViewModel {
     /// otherwise the person was watching it, and the translation is on screen.
     private func finish(_ pair: Pair) {
         guard let download = downloads[pair] else { return }
-        if download.isInBackground {
+        if download.isInBackground || download.hasShownProgress {
             show(.ready, for: pair)
         }
         forget(pair, keepingNotice: true)
@@ -230,6 +257,7 @@ final class TranslationDownloadsViewModel {
 
     private func show(_ stage: TranslationDownloadNotice.Stage, for pair: Pair) {
         guard let download = downloads[pair] else { return }
+        if stage == .downloading { downloads[pair]?.hasShownProgress = true }
         let languages = download.languages.isEmpty ? [pair.target] : download.languages
         let notice = TranslationDownloadNotice(id: download.id, languages: languages, stage: stage)
         if let index = notices.firstIndex(where: { $0.id == download.id }) {

@@ -19,16 +19,25 @@ struct TranslationDownloadsTests {
         var isSheetShown = false
         private(set) var sleeps = 0
         private var sleeper: CheckedContinuation<Void, Never>?
+        /// Holds the next language check, which then gives the answer it had when it was asked.
+        var holdsNextLanguageCheck = false
+        private(set) var heldLanguageCheck: CheckedContinuation<Void, Never>?
 
         init(installed: Set<Locale.Language>) { self.installed = installed }
 
         var hooks: TranslationDownloadsViewModel.Hooks {
             .init(
                 isInstalled: { [self] language, other in
-                    installed.contains(language) && (other.map(installed.contains) ?? true)
+                    let answer = installed.contains(language) && (other.map(installed.contains) ?? true)
+                    if holdsNextLanguageCheck {
+                        holdsNextLanguageCheck = false
+                        await withCheckedContinuation { heldLanguageCheck = $0 }
+                    }
+                    return answer
                 },
                 isSheetShown: { [self] in isSheetShown },
                 sleep: { [self] _ in
+                    try Task.checkCancellation()
                     await withCheckedContinuation { continuation in
                         sleeper = continuation
                         sleeps += 1
@@ -122,15 +131,11 @@ struct TranslationDownloadsTests {
         #expect(setup.model.notices.map(\.stage) == [.ready])
     }
 
-    @Test func aDeclinedDownloadShowsNothingUnlessTheLanguageArrivesAnyway() async {
+    @Test func aSheetStillUpWhenTheChatClosesDoesNotLoseTheDownload() async {
         let setup = await startTranslation()
         await setup.mac.tick()
-        setup.mac.isSheetShown = false
-        setup.base.translateError = .other
-        setup.base.releaseHeldTranslations()
-        await #expect(throws: MessageTranslatorError.other) { try await setup.translation.value }
-        await setup.mac.tick()
-        await setup.mac.tick()
+        setup.translation.cancel()
+        _ = await setup.translation.result
         await setup.mac.tick()
         #expect(setup.model.notices.isEmpty)
 
@@ -138,6 +143,74 @@ struct TranslationDownloadsTests {
         await setup.mac.tick(isLast: true)
         _ = await waitFor { !setup.model.notices.isEmpty }
         #expect(setup.model.notices.map(\.stage) == [.ready])
+    }
+
+    /// Closes the sheet as Apple's does, by Done or Cancel alike: the translation ends with an error.
+    private func closeSheetEndingTranslation(_ setup: Setup) async {
+        await setup.mac.tick()
+        setup.base.translateError = .other
+        setup.base.releaseHeldTranslations()
+        await #expect(throws: MessageTranslatorError.other) { try await setup.translation.value }
+        setup.mac.isSheetShown = false
+    }
+
+    @Test func aSheetClosedWithAnErrorShowsProgressThatTurnsIntoReady() async throws {
+        let setup = await startTranslation()
+        await closeSheetEndingTranslation(setup)
+        #expect(setup.model.notices.map(\.stage) == [.downloading])
+        #expect(setup.model.notices.first?.languages == [Self.japanese])
+        let id = try #require(setup.model.notices.first?.id)
+        await setup.mac.tick()
+        #expect(setup.model.notices.map(\.stage) == [.downloading])
+
+        setup.mac.installed.insert(Self.japanese)
+        await setup.mac.tick(isLast: true)
+        _ = await waitFor { setup.model.notices.first?.stage == .ready }
+        #expect(setup.model.notices.map(\.stage) == [.ready])
+        #expect(setup.model.notices.first?.id == id)
+    }
+
+    @Test func tryingAgainDuringTheDownloadKeepsItsProgress() async {
+        let setup = await startTranslation()
+        await closeSheetEndingTranslation(setup)
+        let pair = TranslationDownloadsViewModel.Pair(source: Self.spanish, target: Self.japanese)
+        setup.model.translationDidStart(pair)
+        setup.mac.isSheetShown = true
+        await setup.mac.tick()
+        await setup.model.translationDidEnd(pair, .failed)
+        setup.mac.isSheetShown = false
+        #expect(setup.model.notices.map(\.stage) == [.downloading])
+
+        setup.model.translationDidStart(pair)
+        setup.mac.installed.insert(Self.japanese)
+        await setup.model.translationDidEnd(pair, .translated)
+        #expect(setup.model.notices.map(\.stage) == [.ready])
+        setup.mac.wake()
+    }
+
+    @Test func progressAfterADeclinedDownloadGoesAwayButItsArrivalIsAnnounced() async {
+        let setup = await startTranslation()
+        await closeSheetEndingTranslation(setup)
+        for _ in 1..<TranslationDownloadsViewModel.checksShowingUnclearProgress { await setup.mac.tick() }
+        #expect(setup.model.notices.map(\.stage) == [.downloading])
+        await setup.mac.tick()
+        #expect(setup.model.notices.isEmpty)
+
+        setup.mac.installed.insert(Self.japanese)
+        await setup.mac.tick(isLast: true)
+        _ = await waitFor { !setup.model.notices.isEmpty }
+        #expect(setup.model.notices.map(\.stage) == [.ready])
+    }
+
+    @Test func aFailureWithoutASheetShowsNoProgress() async {
+        let setup = await startTranslation()
+        setup.mac.isSheetShown = false
+        setup.base.translateError = .other
+        setup.base.releaseHeldTranslations()
+        _ = await setup.translation.result
+        #expect(setup.model.notices.isEmpty)
+        setup.model.stop()
+        setup.mac.wake()
     }
 
     @Test func aTranslationFinishedUnderTheSheetIsNotAnnounced() async throws {
@@ -159,6 +232,47 @@ struct TranslationDownloadsTests {
         _ = await setup.translation.result
         #expect(setup.model.notices.map(\.stage) == [.failed])
         setup.mac.wake()
+    }
+
+    @Test func aFailureLeavesTheDownloadToATranslationStillWaiting() async {
+        let setup = await startTranslation()
+        let pair = TranslationDownloadsViewModel.Pair(source: Self.spanish, target: Self.japanese)
+        setup.model.translationDidStart(pair)
+        await closeSheet(setup)
+        setup.base.translateError = .other
+        setup.base.releaseHeldTranslations()
+        await #expect(throws: MessageTranslatorError.other) { try await setup.translation.value }
+        #expect(setup.model.notices.map(\.stage) == [.downloading])
+        await setup.mac.tick()
+        #expect(setup.model.notices.map(\.stage) == [.downloading])
+
+        setup.mac.installed.insert(Self.japanese)
+        await setup.model.translationDidEnd(pair, .translated)
+        #expect(setup.model.notices.map(\.stage) == [.ready])
+        setup.mac.wake()
+    }
+
+    @Test func aSearchFromAReplacedDownloadDoesNotRenameTheNewOne() async throws {
+        let mac = Mac(installed: [])
+        mac.isSheetShown = true
+        mac.holdsNextLanguageCheck = true
+        let model = TranslationDownloadsViewModel(hooks: mac.hooks)
+        let pair = TranslationDownloadsViewModel.Pair(source: Self.spanish, target: Self.japanese)
+        model.translationDidStart(pair)
+        _ = await waitFor { mac.heldLanguageCheck != nil }
+        await model.translationDidEnd(pair, .translated)
+
+        mac.installed = [Self.spanish]
+        model.translationDidStart(pair)
+        await mac.tick()
+        try #require(mac.heldLanguageCheck).resume()
+        mac.isSheetShown = false
+        await mac.tick()
+        await mac.tick()
+        #expect(model.notices.map(\.stage) == [.downloading])
+        #expect(model.notices.first?.languages == [Self.japanese])
+        model.stop()
+        mac.wake()
     }
 
     @Test func hiddenProgressStillAnnouncesTheEnd() async throws {
