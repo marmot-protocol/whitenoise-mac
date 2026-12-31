@@ -23,7 +23,10 @@ struct OnboardingSignUpAvatar: View {
     @Environment(\.locale) private var locale
     @Binding private var photoError: String?
 
-    init(photoError: Binding<String?> = .constant(nil)) {
+    @Binding private var draftCrop: AvatarCropViewModel?
+
+    init(photoError: Binding<String?> = .constant(nil), draftCrop: Binding<AvatarCropViewModel?> = .constant(nil)) {
+        _draftCrop = draftCrop
         _photoError = photoError
     }
 
@@ -43,11 +46,13 @@ struct OnboardingSignUpAvatar: View {
                 destination: .signUpDraft,
                 isEnabled: !isBusy,
                 removePhoto: removePhoto,
+                draftCrop: $draftCrop,
                 draftPhotoError: $photoError
             ) {
                 Text(L10n.string(hasPhoto ? "Change Photo" : "Add Photo", locale: locale))
             }
             .accessibilityIdentifier("onboarding.sign-up.photo")
+            .modifier(PhotoImportControl())
             .onboardingPhotoControl(error: photoError)
         }
         // The hero is centred by a frame rather than by the scaffold, which lays its children out
@@ -69,8 +74,9 @@ struct OnboardingSignUpAvatar: View {
 /// failures, such as missing permission, so the user knows what to fix.
 enum OnboardingPhotoImport {
     static func message(for error: Error) -> String {
-        switch (error as? CocoaError)?.code {
-        case .fileReadCorruptFile, .fileReadUnknown:
+        switch error {
+        case OutgoingMediaDraftProcessor.Failure.unsupportedImage,
+            CocoaError.fileReadCorruptFile, CocoaError.fileReadUnknown:
             L10n.string("This photo couldn’t be opened. Choose another photo.")
         default:
             UserFacingError.message(for: error)

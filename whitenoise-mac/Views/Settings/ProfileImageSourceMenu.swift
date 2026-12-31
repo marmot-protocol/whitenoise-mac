@@ -16,6 +16,7 @@ struct ProfileImageSourceMenu<Label: View>: View {
     let destination: WorkspaceState.ProfileImagePickerDestination
     var isEnabled = true
     var removePhoto: (() -> Void)?
+    var draftCrop: Binding<AvatarCropViewModel?>?
     var draftPhotoError: Binding<String?>?
     @ViewBuilder var label: () -> Label
 
@@ -77,7 +78,7 @@ struct ProfileImageSourceMenu<Label: View>: View {
         if destination == .activeAccount {
             guard let expectedAccountId, workspace.activeAccountId == expectedAccountId else { return }
         }
-        cropModel = AvatarCropViewModel(
+        let editor = AvatarCropViewModel(
             loadData: { try await AvatarImageCropSource.data(fromFileURL: url) },
             commit: { [workspace] data in
                 if let expectedAccountId, workspace.activeAccountId != expectedAccountId { return }
@@ -89,6 +90,11 @@ struct ProfileImageSourceMenu<Label: View>: View {
                 try await workspace.setProfileImage(croppedImageData: data, expectedAccountId: expectedAccountId)
             }
         )
+        if let draftCrop, destination == .signUpDraft {
+            draftCrop.wrappedValue = editor
+        } else {
+            cropModel = editor
+        }
     }
 
     private func findOnWeb() {

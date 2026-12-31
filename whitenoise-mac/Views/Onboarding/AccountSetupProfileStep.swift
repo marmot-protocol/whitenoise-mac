@@ -185,7 +185,6 @@ struct AccountSetupProfileStep: View {
                 photoError = OnboardingPhotoImport.message(for: error)
             }
         }
-        .avatarCropSheet($cropModel)
         .onAppear(perform: prefill)
         .accountSetupStepBack(.backToSetup(back), isEnabled: !model.isBusy)
         // Toolbar Back, ⌘[ and Escape all ask through `.discard`; Not Now on an edited form skips
@@ -199,6 +198,7 @@ struct AccountSetupProfileStep: View {
                 cancelTitle: L10n.string(pending == .skip ? "Keep Editing" : "Cancel", locale: locale)
             )
         }
+        .modifier(OnboardingPhotoCrop(pending: $cropModel, error: $photoError))
         // A question whose answer can no longer be carried out, or that has nothing left to
         // discard, goes away: MarmotKit started work (Back and Not Now are off meanwhile), or the
         // step stopped being skippable.
@@ -245,6 +245,10 @@ struct AccountSetupProfileStep: View {
 
     /// Back to the checklist: straight away from an untouched form, after asking otherwise.
     private func back() {
+        if cropModel != nil {
+            cropModel = nil
+            return
+        }
         if hasUnsavedEdits {
             pendingConfirmation = .discard
         } else {
@@ -298,6 +302,7 @@ struct AccountSetupProfileAvatar: View {
             }
             .accessibilityIdentifier("onboarding.account-setup.photo")
             .disabled(!isEnabled)
+            .modifier(PhotoImportControl())
             .onboardingPhotoControl(error: photoError)
         }
         .frame(maxWidth: .infinity)
