@@ -70,6 +70,11 @@ struct OnboardingActionButton: View {
         }
         // A plain button has no bezel to swap; its label dims instead.
         .onboardingActionTier(isEnabled || isLoading || tier == .plain ? shownTier : .secondary)
+        // An assistive press has no mouse or key event. AppKit may still report the last click.
+        .accessibilityAction(.default) {
+            guard isEnabled, !isLoading else { return }
+            action()
+        }
         .allowsHitTesting(!isLoading)
         .environment(\.isEnabled, isEnabled || isLoading)
     }

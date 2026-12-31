@@ -267,7 +267,7 @@ struct AccountSetupCallout<Lines: View>: View {
     @ViewBuilder var lines: Lines
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 12) {
             Group {
                 if isLoading {
                     ProgressView().controlSize(.small)
