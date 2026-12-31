@@ -257,22 +257,7 @@ private struct AccountSetupRelayEditorPane: View {
                 revealFailure: { proxy.scrollTo(AccountSetupRelayFormTarget.submit, anchor: .center) },
                 cancel: cancel, submit: { await review(using: proxy) }
             ) { idle in
-                VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
-                    if step == .inboxRelays {
-                        Text(L10n.string("Inbox relays receive invitations to new chats and groups.", locale: locale))
-                    } else if !draft.entries.isEmpty {
-                        Text(L10n.string("To publish updates, select Write for at least one relay.", locale: locale))
-                    }
-                    Text(
-                        L10n.string(
-                            step == .inboxRelays
-                                ? "Saving replaces your inbox relay list. Relays you leave out will be removed. Nothing is published until you review and approve the list."
-                                : "Saving replaces your public relay list. Relays you leave out will be removed. Review and approve to publish.",
-                            locale: locale))
-                }
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                if !draft.entries.isEmpty { editorGuidance() }
 
                 AccountSetupRelayDraftEditor(
                     draft: $draft, showsRoles: step != .inboxRelays, isEnabled: idle,
@@ -281,6 +266,25 @@ private struct AccountSetupRelayEditorPane: View {
                 .onChange(of: draft, draftChanged)
             }
         }
+    }
+
+    private func editorGuidance() -> some View {
+        VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
+            if step == .inboxRelays {
+                Text(L10n.string("Inbox relays receive invitations to new chats and groups.", locale: locale))
+            } else {
+                Text(L10n.string("To publish updates, select Write for at least one relay.", locale: locale))
+            }
+            Text(
+                L10n.string(
+                    step == .inboxRelays
+                        ? "Saving replaces your inbox relay list. Relays you leave out will be removed. Nothing is published until you review and approve the list."
+                        : "Saving replaces your public relay list. Relays you leave out will be removed. Review and approve to publish.",
+                    locale: locale))
+        }
+        .font(.body)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func draftChanged(from previous: AccountSetupRelayDraft, to current: AccountSetupRelayDraft) {
@@ -582,9 +586,13 @@ struct AccountSetupRelayDraftEditor: View {
         let needsAddress = !draft.hasAddress
         VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
             if draft.entries.isEmpty {
-                Text(L10n.string("No relays added", locale: locale))
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
+                WNEmptyStateView(
+                    title: L10n.string("No relays added", locale: locale),
+                    description: L10n.string("Add a relay before continuing.", locale: locale),
+                    systemImage: showsRoles ? "network" : "tray"
+                )
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
             } else {
                 VStack(alignment: .leading, spacing: WNInputMetrics.labelSpacing) {
                     Text(L10n.string("Relay URLs", locale: locale))
