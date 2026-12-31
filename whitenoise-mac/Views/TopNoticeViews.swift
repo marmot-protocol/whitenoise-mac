@@ -10,8 +10,8 @@
 //  condition with no dismiss button, so it is laid out in the pane's top safe area, below the
 //  title or conversation header, as a small bubble the content starts under — never floating
 //  over the header for as long as the network stays down. A background-task failure is
-//  transient and dismissible, so it stays a floating card: shifting the whole transcript
-//  down and back up for a few seconds costs more than it earns.
+//  transient and dismissible, so it floats over the transcript. In the standalone onboarding
+//  window it sits below Close or Back to leave the mark and fields clear.
 //
 
 import SwiftUI
@@ -98,6 +98,7 @@ private struct OfflineNoticeBubbleBackground: View {
 /// the user just did: on a login or new-chat form they would read as a rejection of the button
 /// that was pressed.
 struct BackgroundStatusBanner: View {
+    @Environment(\.isStandaloneOnboarding) private var isStandalone
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -106,9 +107,8 @@ struct BackgroundStatusBanner: View {
             BackgroundStatusBannerContent(status: status) {
                 workspace.clearBackgroundStatus()
             }
-            // Hung off the top of the shell's *content*, below the offline bubble's inset, so
-            // the two never draw over one another.
-            .padding(.top, 12)
+            // A standalone banner can be the first item in a card without navigation.
+            .padding(.top, isStandalone ? OnboardingLayout.cardEdgeInset : 12)
             .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             .animation(reduceMotion ? .none : .smooth(duration: 0.2), value: workspace.backgroundStatus)
         }
@@ -116,19 +116,38 @@ struct BackgroundStatusBanner: View {
 }
 
 struct BackgroundStatusBannerContent: View {
+    @Environment(\.isStandaloneOnboarding) private var isStandalone
+    @Environment(\.onboardingCardIsOffline) private var isOffline
+    @Environment(\.wnNoteFill) private var noteFill
     let status: String
     let onDismiss: () -> Void
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
+        let message = Text(status)
+            .font(.subheadline)
+            .foregroundStyle(.primary)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+        let banner = HStack(alignment: isStandalone ? .top : .firstTextBaseline, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(WNColor.intentionWarningContent)
                 .accessibilityHidden(true)
-            Text(status)
-                .font(.subheadline)
-                .foregroundStyle(.primary)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
+            if isStandalone {
+                // Long messages scroll beside Dismiss. When offline, share the space with
+                // the pill to keep both notices above the centred loading indicator.
+                let noticeHeight = OnboardingLayout.minimumCardHeight / 4
+                FittedHeightLayout(maximumHeight: isOffline ? noticeHeight / 2 : noticeHeight) {
+                    ViewThatFits(in: .vertical) {
+                        message
+                        ScrollView {
+                            message.frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                    }
+                }
+            } else {
+                message
+            }
             Spacer(minLength: 8)
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
@@ -142,12 +161,17 @@ struct BackgroundStatusBannerContent: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .frame(maxWidth: 520)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(WNColor.borderTertiary, lineWidth: 1)
+
+        if isStandalone {
+            banner
+                .background(noteFill, in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous))
+        } else {
+            let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+            banner
+                .background(.regularMaterial, in: shape)
+                .overlay { shape.strokeBorder(WNColor.borderTertiary, lineWidth: 1) }
+                .shadow(color: WNColor.shadow.opacity(0.08), radius: 8, y: 2)
         }
-        .shadow(color: WNColor.shadow.opacity(0.08), radius: 8, y: 2)
     }
 }
 
@@ -175,4 +199,16 @@ struct BackgroundStatusBannerContent: View {
         onDismiss: {}
     )
     .padding()
+}
+
+#Preview("Background status banner, standalone onboarding") {
+    BackgroundStatusBannerContent(
+        status: "Couldn’t reach your relays. Check your connection and try again.",
+        onDismiss: {}
+    )
+    .environment(\.isStandaloneOnboarding, true)
+    .environment(\.wnNoteFill, WNColor.fillSecondary)
+    .frame(width: OnboardingLayout.contentWidth)
+    .padding()
+    .background(Color(nsColor: .windowBackgroundColor))
 }

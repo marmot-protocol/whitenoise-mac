@@ -8,8 +8,7 @@
 import SwiftUI
 
 /// An onboarding pane in the card (M-108): the header row (the way out and the pane's title), then
-/// the hero, the pane's content and its actions, one column centred in the rest of the fixed-size
-/// card.
+/// the hero, the pane's content and its actions in one column below it.
 ///
 /// **The hero is the one part a pane may replace.** Welcome and Sign In stand the mark over "White
 /// Noise" (`OnboardingMarkHero`); the sign-up pane puts the avatar being created in its place — the
@@ -157,9 +156,8 @@ extension EnvironmentValues {
     @Entry var onboardingReservesExit = false
 }
 
-/// The card below its header: a pane shorter than that space sits in its middle, and a taller one
-/// scrolls instead of clipping. The card's size is fixed (M-108), so the panes do not resize it as
-/// they swap. Shared with the setup step screens.
+/// Long content scrolls below the header in both the standalone window and the Add Profile
+/// sheet. Shared with the setup steps.
 struct OnboardingCardScroll<Content: View>: View {
     @ViewBuilder let content: () -> Content
     @State private var hasScrolled = false

@@ -49,6 +49,7 @@ struct MessengerShellView: View {
     }
 
     var body: some View {
+        let isCardWindow = OnboardingView.isCardWindow(workspace, addProfile: addProfile)
         let batchEscape = sidebarSelectionEscape
         Group {
             if workspace.showsMessengerChrome || showsChatsUnderAddProfile {
@@ -124,12 +125,15 @@ struct MessengerShellView: View {
                     settings: settings, addProfile: addProfile,
                     isDeletingMessageSelection: $isDeletingMessageSelection
                 )
+                .environment(\.onboardingStatusBanner, isCardWindow ? BackgroundStatusBanner() : nil)
+                .onboardingCardWindow(
+                    isPresented: isCardWindow, isStarting: workspace.phase == .bootstrapping,
+                    isCovered: isCoveredByAddProfile
+                )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    // The fixed-size standalone card lays the bubble out under its own header.
-                    if showsOfflineNotice
-                        && !OnboardingView.isCardWindow(workspace, coveredByAddProfile: isCoveredByAddProfile)
-                    {
+                    // The standalone card lays the bubble out under its own header.
+                    if showsOfflineNotice && !isCardWindow {
                         OfflineNoticeBubble()
                             .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                     }
@@ -137,7 +141,7 @@ struct MessengerShellView: View {
                 .background {
                     // None while the window is the onboarding card: the card's rounded corners
                     // are the window's, and a background would square them off (M-108).
-                    if !OnboardingView.isCardWindow(workspace, coveredByAddProfile: isCoveredByAddProfile) {
+                    if !isCardWindow {
                         MessagesWindowBackground()
                     }
                 }
@@ -165,7 +169,7 @@ struct MessengerShellView: View {
         // A dismissible, transient failure keeps floating over the content instead of
         // shifting the transcript down and back up for a few seconds.
         .overlay(alignment: .top) {
-            BackgroundStatusBanner()
+            if !isCardWindow { BackgroundStatusBanner() }
         }
         .onPreferenceChange(VisibleSidebarSelectionKey.self) { showsSidebarSelection = $0 }
         .environment(\.sidebarSelectionEscape, batchEscape)
@@ -228,9 +232,6 @@ struct MessengerShellView: View {
                 isShowingSettings: isShowingSettings
             )
         }
-        .modifier(
-            SignedOutLaunchWindow(
-                isStarting: workspace.phase == .bootstrapping, isSignedOut: workspace.activeAccountId == nil))
     }
 
     /// An unhandled Escape in either pane clears the sidebar selection. Focused commands in an
@@ -339,6 +340,14 @@ private struct DetailPaneView: View {
         let phase = addProfile.coversOrigin(in: workspace) ? .ready : workspace.phase
         return phase == .ready && workspace.signedInAccounts.isEmpty ? .onboarding : phase
     }
+
+    /// After cancelling setup and signing in to a different account, the previous
+    /// checkpoint can still be present until the app replaces its account scope.
+    private var activeOnboarding: OnboardingCoordinator? {
+        guard let scope = session.accountScope, scope.account.id == workspace.activeAccountId else { return nil }
+        return scope.onboarding
+    }
+
     @Binding var isDeletingMessageSelection: Bool
 
     var body: some View {
@@ -346,15 +355,17 @@ private struct DetailPaneView: View {
             switch shownPhase {
             case .bootstrapping:
                 StartupView()
+                    .modifier(OnboardingEntryCard(isOffline: workspace.isOffline))
             case .onboarding:
                 if addProfile.isPresented(in: workspace) {
                     // Once the origin changes, the active form or setup belongs to the sheet.
                     Color.clear
                 } else {
-                    OnboardingView(model: session.accountScope?.onboarding)
+                    OnboardingView(model: activeOnboarding)
                 }
             case .failed(let message):
                 FailureView(message: message)
+                    .modifier(OnboardingEntryCard(isOffline: workspace.isOffline))
             case .ready:
                 if workspace.activeAccount?.signedOut != false, !workspace.signedInAccounts.isEmpty {
                     // The active profile was deleted or signed out of, and two or more others are
@@ -374,6 +385,10 @@ private struct DetailPaneView: View {
                         },
                         onAddProfile: { addProfile.begin(in: workspace) }
                     )
+                    .modifier(
+                        OnboardingEntryCard(
+                            isOffline: workspace.isOffline && !addProfile.isPresented(in: workspace),
+                            scrollsIndependently: true))
                 } else if let chat = workspace.selectedChat,
                     let scope = session.accountScope,
                     scope.account.id == workspace.activeAccountId

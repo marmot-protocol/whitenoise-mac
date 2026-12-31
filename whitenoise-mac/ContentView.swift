@@ -44,7 +44,7 @@ struct ContentView: View {
     }
 
     private var isCardWindow: Bool {
-        OnboardingView.isCardWindow(workspace, coveredByAddProfile: showsAddProfileSheet)
+        !isAppLocked && OnboardingView.isCardWindow(workspace, addProfile: addProfile)
     }
 
     /// Chat Info has been asked to close but its pane may still be on its way out: the minimum

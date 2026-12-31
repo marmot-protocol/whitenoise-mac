@@ -39,9 +39,7 @@ enum OnboardingLayout {
     static let actionSpacing = itemSpacing
     static let titledHeroToContentSpacing = groupSpacing
 
-    /// The heading under a small mark (Sign In, the account-setup checklist). The welcome pane's
-    /// app name, under the large mark, keeps the larger title: it is the app's name, not a pane
-    /// heading.
+    /// The heading below the compact mark. Welcome and Sign In use a larger title for the app name.
     static let paneHeadingFont: Font = .title2.weight(.semibold)
 
     /// Between the mark and the title under it, and the title and its secondary line.
@@ -85,13 +83,9 @@ enum OnboardingLayout {
     /// Also the startup splash's mark, so the splash hands over to Welcome without a size change.
     static let markWidth: CGFloat = 152
 
-    /// The small mark the sign-in and account-setup panes stand under their heading.
-    static let smallMarkWidth: CGFloat = 72
-
-    /// The mark on the account-setup pane. Smaller than the welcome and sign-in panes' mark: that
-    /// pane carries a header, the step tracker and a card above its buttons, and all of it has to
-    /// fit the 620pt window. Still the same mark in the same place, so moving from Sign In to the
-    /// setup reads as the same screen moving on rather than a new one opening.
+    /// The mark above setup and remote signer headings. At 40 pt tall it leaves room for
+    /// the signer approval prompt below the checklist.
+    static let smallMarkWidth: CGFloat = 52
     static let accountSetupMarkWidth: CGFloat = smallMarkWidth
 
     /// Between the account-setup hero and the checklist under it.
@@ -102,11 +96,29 @@ enum OnboardingLayout {
 
     // MARK: - The onboarding card (M-108)
 
-    /// The card's one size, the same on every pane and in the Add Profile sheet (M-108): portrait,
-    /// as Xcode's welcome card is. A pane shorter than the card sits in its middle; a taller one
-    /// scrolls inside it.
+    /// The window and native onboarding sheets fit each pane within the same bounds (M-230).
     static let cardWidth: CGFloat = 480
+    static let minimumCardHeight: CGFloat = 400
     static let cardHeight: CGFloat = 680
+
+    /// Centre the first pane in the saved window, leaving room for the tallest pane below
+    /// its header. After a drag, scroll sooner if there's less room below the header.
+    static func windowFrame(for size: CGSize, in visible: CGRect?, from old: CGRect, isInitial: Bool) -> CGRect {
+        var x = isInitial ? (old.midX - size.width / 2).rounded() : old.minX
+        var top = isInitial ? (old.midY + size.height / 2).rounded() : old.maxY
+        var limit = cardHeight
+        if let visible {
+            let room = isInitial ? cardHeight : minimumCardHeight
+            // Respect a user dragging the window across the edge between displays.
+            if isInitial || old.maxX <= visible.minX || old.minX >= visible.maxX {
+                x = max(visible.minX, min(x, visible.maxX - size.width))
+            }
+            top = min(visible.maxY, max(top, visible.minY + room))
+            limit = min(cardHeight, (top - visible.minY).rounded(.down))
+        }
+        let height = min(size.height, limit)
+        return CGRect(x: x, y: top - height, width: size.width, height: height)
+    }
 
     /// The card's corners where it stands over a window rather than being one. As the window or a
     /// sheet, the system draws the corners and the shadow.
