@@ -21,7 +21,53 @@ final class OnboardingCoordinator {
     /// nothing runs.
     private var snapshotBeforeCommand: OnboardingSnapshotFfi?
     private(set) var isObserving = false
-    private(set) var error: String?
+    private var lastError: String? {
+        // A fresh failure can arrive while Try Again is still reading the checkpoint,
+        // including a failed cancellation with the same message as the previous error.
+        didSet { failureSource = lastError == nil ? nil : .setup }
+    }
+
+    /// Cancel Sign-In belongs to the checklist. Reviewing a step hides that failure until
+    /// Back, leaving the underlying error in place for command results and automatic retries.
+    var error: String? {
+        if reviewingStep != nil, failureSource == .cancellation { return nil }
+        return lastError
+    }
+
+    /// The checklist can hide a previous failure while rereading the checkpoint. The original
+    /// error still drives the shell's routing and the automatic command policy.
+    struct ChecklistFailure: Equatable {
+        let message: String
+        let isCancellation: Bool
+    }
+    private enum FailureSource { case setup, cancellation, readAfterCancellation }
+    private var failureSource: FailureSource?
+    private var isCancellingSignIn = false
+    private var isReadingAfterCancellation = false
+
+    /// Keep the closing pane until the fresh read replaces the old checklist.
+    var isClosingSignIn: Bool {
+        isCancellingSignIn || isReadingAfterCancellation
+    }
+
+    /// A cancelled checkpoint can still be needed for shell routing, but its steps are obsolete.
+    var hasObsoleteChecklist: Bool { isReadingAfterCancellation || failureSource == .readAfterCancellation }
+
+    var checklistGuide: AccountSetupGuide {
+        AccountSetupGuide(
+            snapshot: hasObsoleteChecklist ? nil : snapshot,
+            recoveryRequired: !hasObsoleteChecklist && recoveryRequired,
+            acknowledgesSingleDeviceAutomatically: offersLinkingAfterSetup,
+            isClosingSignIn: isClosingSignIn,
+            hasFailure: visibleChecklistFailure != nil
+        )
+    }
+
+    var visibleChecklistFailure: ChecklistFailure? {
+        guard let error, let failureSource, !isBusy, !(isDurablyReady && hasConfirmedOpenChats) else { return nil }
+        return ChecklistFailure(message: error, isCancellation: failureSource == .cancellation)
+    }
+
     /// Set once this coordinator has installed a snapshot that was not ready, i.e. the user has
     /// been walked through at least one check on this launch. Only then does entering the chats
     /// wait for `openChats()`; an account whose checkpoint was already ready goes straight in.
@@ -121,6 +167,8 @@ final class OnboardingCoordinator {
     /// Cancel, Recover — begins again from the top, so no step's screen survives into it.
     func start() {
         stop()
+        failureSource = nil
+        isReadingAfterCancellation = awaitsSignInAfterCancellation
         reviewingStep = nil
         retryFailure = nil
         // A new session may send an automatic command once more on the same revision: Try Again
@@ -137,7 +185,7 @@ final class OnboardingCoordinator {
         hasReadCheckpoint = false
         snapshot = nil
         recoveryRequired = false
-        error = nil
+        lastError = nil
         hasShownIncompleteSetup = false
         hasConfirmedOpenChats = false
         hasEnteredChats = false
@@ -152,6 +200,8 @@ final class OnboardingCoordinator {
         stopSignerMonitor()
         reconnectingStep = nil
         isBusy = false
+        isReadingAfterCancellation = false
+        isCancellingSignIn = false
         isObserving = false
     }
 
@@ -328,7 +378,7 @@ final class OnboardingCoordinator {
             else { throw CancellationError() }
             return try await runtime.proposeOnboardingProfile(accountRef: accountRef, profile: profile)
         }
-        return error == nil && snapshot?.steps.first { $0.step == .profile }?.status == .passed
+        return lastError == nil && snapshot?.steps.first { $0.step == .profile }?.status == .passed
     }
 
     /// Use Default Relays: proposes the recommended relays for `step` and approves the proposal in
@@ -388,7 +438,7 @@ final class OnboardingCoordinator {
         } catch {
             retryFailure = nil
             isBusy = false
-            self.error = UserFacingError.message(for: error)
+            lastError = UserFacingError.message(for: error)
         }
     }
 
@@ -400,6 +450,7 @@ final class OnboardingCoordinator {
     func cancel() async -> Bool {
         guard canStartSessionCommand, let runtime else { return false }
         isBusy = true
+        isCancellingSignIn = true
         do {
             try await runtime.cancelOnboarding(accountRef: accountRef)
             awaitsSignInAfterCancellation = true
@@ -409,7 +460,11 @@ final class OnboardingCoordinator {
         } catch {
             if !(error is CancellationError) { retryFailure = nil }
             isBusy = false
-            if !(error is CancellationError) { self.error = UserFacingError.message(for: error) }
+            isCancellingSignIn = false
+            if !(error is CancellationError) {
+                lastError = UserFacingError.message(for: error)
+                failureSource = .cancellation
+            }
             return false
         }
     }
@@ -430,8 +485,10 @@ final class OnboardingCoordinator {
                 )
             }
             try Task.checkCancellation()
+            isReadingAfterCancellation = false
             hasReadCheckpoint = true
             guard let restoredSnapshot = restored.0 else {
+                if awaitsSignInAfterCancellation { lastError = nil }
                 snapshot = nil
                 reviewingStep = nil
                 recoveryRequired = restored.1
@@ -460,12 +517,15 @@ final class OnboardingCoordinator {
             try Task.checkCancellation()
             isObserving = false
         } catch is CancellationError {
+            if !Task.isCancelled { isReadingAfterCancellation = false }
             return
         } catch {
             if !Task.isCancelled { retryFailure = nil }
             guard !Task.isCancelled else { return }
             isObserving = false
-            self.error = UserFacingError.message(for: error)
+            lastError = UserFacingError.message(for: error)
+            if isReadingAfterCancellation { failureSource = .readAfterCancellation }
+            isReadingAfterCancellation = false
         }
     }
 
@@ -481,22 +541,24 @@ final class OnboardingCoordinator {
         defer {
             stopSignerMonitor()
         }
-        var receivedCheckpoint = false
         do {
             install(try await operation(runtime, accountRef))
-            receivedCheckpoint = true
+            retryFailure = nil
         } catch is CancellationError {
             isBusy = false
             return
         } catch {
-            self.error = UserFacingError.message(for: error)
+            let message = UserFacingError.message(for: error)
+            lastError = message
+            // A subscription update during the retry may already have a new diagnosis.
+            // Only carry this message across repeats of the checkpoint we retried.
+            if let step, snapshotBeforeCommand == snapshot {
+                retryFailure = (step, message)
+            } else {
+                retryFailure = nil
+            }
         }
         isBusy = false
-        if !receivedCheckpoint, let step, let error {
-            retryFailure = (step, error)
-        } else {
-            retryFailure = nil
-        }
         runAutomaticallyIfNeeded()
     }
 
@@ -545,7 +607,7 @@ final class OnboardingCoordinator {
         snapshot = replacement
         if !replacement.ready { hasShownIncompleteSetup = true }
         recoveryRequired = replacement.recoveryEpoch != nil
-        error = nil
+        lastError = nil
         closeFinishedReview()
     }
 
@@ -573,15 +635,15 @@ final class OnboardingCoordinator {
         let operation: @MainActor (OnboardingCoordinator) async -> Void
         // Not after an error: a run that throws rather than returning a failed step would
         // otherwise be retried at once, forever. Try Again (`start()`) clears it.
-        if error == nil, currentStep?.status == .pending {
+        if lastError == nil, currentStep?.status == .pending {
             operation = { await $0.run() }
-        } else if error == nil,
+        } else if lastError == nil,
             Self.acknowledgesSingleDeviceAutomatically(snapshot, deviceGroupsEnabled: offersLinkingAfterSetup),
             lastAutomaticRevision != snapshot.revision
         {
             lastAutomaticRevision = snapshot.revision
             operation = { await $0.acknowledgeSingleDevice() }
-        } else if error == nil, let followsAction = Self.automaticFollowsAction(snapshot),
+        } else if lastError == nil, let followsAction = Self.automaticFollowsAction(snapshot),
             lastAutomaticRevision != snapshot.revision
         {
             lastAutomaticRevision = snapshot.revision

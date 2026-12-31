@@ -155,6 +155,147 @@ import Testing
         }
     }
 
+    @Test func aStepWithoutContentLeavesOneGapBetweenItsHeadingAndActions() {
+        func height(showsContent: Bool) -> CGFloat {
+            let column = AccountSetupStepColumn {
+                Color.clear.frame(height: 20)
+            } content: {
+                if showsContent {
+                    Color.clear.frame(height: 16)
+                    Color.clear.frame(height: 16)
+                }
+                // The profile step still supplies these views while both messages are absent.
+                AccountSetupNoActionLines(step: .profile, snapshot: nil)
+                AccountSetupErrorLine(message: nil)
+            } actions: {
+                Color.clear.frame(height: 40)
+            }
+            return F.hostedSize(column).height
+        }
+
+        let emptyHeight = height(showsContent: false)
+        let populatedHeight = height(showsContent: true)
+        let insets: CGFloat = 40 + 40
+        let expectedEmptyHeight: CGFloat = insets + 20 + 24 + 40
+        // The two 16 pt sections keep their original 16 pt gap.
+        let expectedPopulatedHeight: CGFloat = insets + 20 + 24 + 16 + 16 + 16 + 24 + 40
+        #expect(emptyHeight == expectedEmptyHeight)
+        #expect(populatedHeight == expectedPopulatedHeight)
+    }
+
+    @Test func anEmptyChecklistStackLeavesOnlyOneGapBeforeTheAction() throws {
+        let pane = OnboardingScaffold {
+            Color.clear.frame(height: 340)
+        } content: {
+            // The checklist keeps its container even when there are no rows or notices.
+            VStack { EmptyView() }
+        } actions: {
+            Color.clear.frame(height: 40)
+        }
+        let geometry = try #require(F.scrollGeometry(pane, size: CGSize(width: 480, height: 400)))
+        let expectedHeight: CGFloat = 40 + 340 + 24 + 40 + 40
+        #expect(abs(geometry.documentHeight - expectedHeight) <= 1)
+    }
+
+    /// Collapsing a long notice should let the host shrink even while the old viewport is tall.
+    @Test func aShortStepReportsItsNaturalHeightAfterScrollingContentCollapses() {
+        func step(expanded: Bool) -> some View {
+            AccountSetupStepLayout {
+                Color.clear.frame(height: 40)
+            } content: {
+                Color.clear.frame(height: expanded ? 800 : 60)
+            } actions: {
+                Color.clear.frame(height: 40)
+            }
+            .frame(width: 480)
+        }
+
+        let host = NSHostingView(rootView: step(expanded: true))
+        host.frame.size = CGSize(width: 480, height: 680)
+        host.layoutSubtreeIfNeeded()
+        host.rootView = step(expanded: false)
+        host.layoutSubtreeIfNeeded()
+        let height = host.intrinsicContentSize.height
+        let naturalHeight: CGFloat = 40 + 40 + 24 + 60 + 24 + 40 + 40
+        #expect(height == naturalHeight)
+    }
+
+    /// A short status message sits halfway between the header and the action group. Without
+    /// actions the message gets the whole viewport, including the space reserved for buttons.
+    @Test(arguments: [(true, 60), (false, 60), (false, 320)])
+    func shortStepCentresItsMessageAboveTheActions(_ hasActions: Bool, _ messageHeight: Int) async throws {
+        var message: CGRect?
+        var footer: CGRect?
+        let step = AccountSetupStepLayout {
+            Color.clear.frame(height: CGFloat(messageHeight))
+                .onGeometryChange(for: CGRect.self) {
+                    $0.frame(in: .named("step-host"))
+                } action: {
+                    message = $0
+                }
+        } content: {
+            EmptyView()
+        } actions: {
+            if hasActions {
+                Color.clear.frame(height: 40)
+                    .onGeometryChange(for: CGRect.self) {
+                        $0.frame(in: .named("step-host"))
+                    } action: {
+                        footer = $0
+                    }
+            }
+        }
+
+        // Measure in the window so the frames include the scroll view's centring of a short document.
+        let size = CGSize(width: 480, height: 400)
+        let host = HostedViewWindow(step.coordinateSpace(name: "step-host"), size: size)
+        defer { host.close() }
+        _ = try #require(await host.steadyDrawing())
+
+        let body = try #require(message)
+        if hasActions {
+            let button = try #require(footer)
+            #expect(abs(size.height - button.maxY - 40) <= 1)
+            #expect(abs(body.midY - button.minY / 2) <= 1)
+        } else {
+            #expect(abs(body.midY - size.height / 2) <= 1)
+        }
+    }
+
+    @Test func hidingCancelDuringSetupKeepsTheHeaderHeight() {
+        func headerHeight(exit: OnboardingExitControl?) -> CGFloat {
+            F.hostedSize(
+                OnboardingCardHeader(exit: exit, topInset: OnboardingLayout.cardEdgeInset)
+                    .environment(\.onboardingReservesExit, true)
+                    .frame(width: 480)
+            ).height
+        }
+        let idle = headerHeight(exit: .cancelSignIn {})
+        #expect(idle > 0)
+        #expect(headerHeight(exit: nil) == idle)
+    }
+
+    @Test func aStatusWithoutNavigationOrActionsIsCentredInTheWholeCard() async throws {
+        var middle: CGFloat?
+        let pane = OnboardingScaffold {
+            Color.clear.frame(height: 64)
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.frame(in: .named("card")).midY
+                } action: {
+                    middle = $0
+                }
+        } content: {
+            EmptyView()
+        } actions: {
+            EmptyView()
+        }
+        let host = HostedViewWindow(pane.coordinateSpace(name: "card"), size: CGSize(width: 480, height: 400))
+        defer { host.close() }
+        _ = try #require(await host.steadyDrawing())
+        let position = try #require(middle)
+        #expect(abs(position - 200) <= 1)
+    }
+
     /// A relay screen can stack four of the biggest buttons under its content. In every language
     /// they stay one button tall each — inside the onboarding column, not wrapped onto two lines.
     @Test func theRelayActionColumnStaysInTheOnboardingColumnInEveryLanguage() throws {
@@ -207,42 +348,13 @@ import Testing
                     ),
                     "\(language) at \(height)pt: no scroll view"
                 )
+                #expect(geometry.visibleTop <= 0.5, "\(language) at \(height)pt: the column did not open at its top")
                 #expect(geometry.documentHeight >= column - 1, "\(language) at \(height)pt: \(geometry)")
                 // The end is in view either way: scrolled to, or already above the bottom edge.
                 #expect(
                     geometry.maximumVisibleBottom >= geometry.documentHeight - 1,
                     "\(language) at \(height)pt: the end of the column is out of reach — \(geometry)")
             }
-        }
-    }
-
-    /// With the privacy card open the column is taller than the smallest window in every language
-    /// but Chinese. The screen still opens at its top, and scrolling reaches
-    /// Save and Not Now.
-    @Test func anOpenedPrivacyCardKeepsSaveAndNotNowReachable() throws {
-        let model = OnboardingCoordinator.preview(steps: [
-            F.step(.profile, .needsInput, actions: [.editProfile, .continueWithout])
-        ])
-        for language in Bundle.main.localizations where language != "Base" {
-            let screen = AccountSetupStepLayout {
-                AccountSetupProfileAvatar(avatar: nil, displayName: "", choosePhoto: {}, removePhoto: {})
-            } content: {
-                AccountSetupProfileForm(
-                    displayName: .constant(""), about: .constant(""), isPrivacyNoteInitiallyExpanded: true
-                )
-            } actions: {
-                AccountSetupStepButton(titleKey: "Not Now", tier: .plain, model: model, active: .constant(nil)) {}
-                AccountSetupStepButton(titleKey: "Save", model: model, active: .constant(nil)) {}
-            }
-            .controlSize(.extraLarge)
-            .wnButtonShape(.capsule)
-            .environment(\.locale, Locale(identifier: language))
-
-            let geometry = try #require(
-                F.scrollGeometry(screen, size: Self.windowSize), "\(language): no scroll view")
-            // The screen opens at the top of its column, and scrolling reaches its end.
-            #expect(geometry.visibleTop <= 0.5, "\(language): the column did not open at its top — \(geometry)")
-            #expect(geometry.maximumVisibleBottom >= geometry.documentHeight - 1, "\(language): \(geometry)")
         }
     }
 
@@ -274,8 +386,7 @@ import Testing
         )
         .environment(\.locale, locale)
         .environment(WorkspaceState.preview())
-        let columnHeight = try #require(ImageRenderer(content: column).nsImage?.size.height)
-        return columnHeight + OnboardingLayout.cardHeaderToHeroSpacing + OnboardingLayout.cardBottomInset
+        return try #require(ImageRenderer(content: column).nsImage?.size.height)
     }
 
     /// The progress over the heading counts the step being reviewed among the checklist's steps.
@@ -498,8 +609,9 @@ import Testing
     @Test func theOnboardingSurfaceRoutesOnTheCheckpoint() async {
         let model = await F.coordinator(F.snapshot(steps: [F.step(.relays, .checking)]))
 
-        let withSetup = F.hostedSize(OnboardingView(model: model).frame(width: 940))
-        let withoutSetup = F.hostedSize(OnboardingView(model: nil).frame(width: 940))
+        let notice = ChatLinkNoticeViewModel()
+        let withSetup = F.hostedSize(OnboardingView(model: model, chatLinkNotice: notice).frame(width: 940))
+        let withoutSetup = F.hostedSize(OnboardingView(model: nil, chatLinkNotice: notice).frame(width: 940))
 
         #expect(withSetup.width == 940)
         #expect(withoutSetup.width == 940)

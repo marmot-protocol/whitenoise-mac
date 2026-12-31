@@ -233,6 +233,7 @@ private struct NostrEventAuthorLine: View {
                 seed: preview.authorIdHex,
                 initials: author?.name ?? "",
                 sanitizedPictureURL: author?.pictureURL,
+                profileID: preview.authorIdHex,
                 size: NostrEventPreviewCardContent.avatarSize,
                 isSelected: false
             )

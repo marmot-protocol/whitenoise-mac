@@ -28,7 +28,7 @@ import Testing
         #expect(plainColor == WNNSColor.textPrimary)
     }
 
-    @Test func composerTextViewUsesNativeSelectionAttributesAndLayoutManager() async throws {
+    @Test func unfocusedComposerKeepsNativeSelectionAttributesAndLayoutManager() async throws {
         var draft = "First line.\n\nSecond line."
         var measuredHeight: CGFloat = 22
         var mentionSelections: [ComposerMentionSelection] = []

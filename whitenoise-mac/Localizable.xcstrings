@@ -20553,6 +20553,72 @@
         }
       }
     },
+    "All permissions": {
+      "comment": "Disclosure for the version and exact grants the signer will be asked to approve.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Berechtigungen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos los permisos"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaikki oikeudet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toutes les autorisations"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutte le autorizzazioni"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todas as permissões"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Все разрешения"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tüm izinler"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有权限"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有權限"
+          }
+        }
+      }
+    },
     "All relay lists are published.": {
       "extractionState": "manual",
       "localizations": {
@@ -21664,6 +21730,72 @@
         }
       }
     },
+    "Another copy of White Noise is using this data. Quit all copies, then reopen White Noise.": {
+      "comment": "Launch failure when another copy has the app’s data open. Includes the entire recovery instruction.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine andere Instanz von White Noise verwendet diese Daten. Beende alle Instanzen und öffne White Noise erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otra instancia de White Noise está usando estos datos. Cierra todas las instancias y vuelve a abrir White Noise."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toinen White Noise -sovelluksen kopio käyttää näitä tietoja. Lopeta kaikki kopiot ja avaa White Noise uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une autre copie de White Noise utilise ces données. Quittez toutes les copies, puis rouvrez White Noise."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un’altra copia di White Noise sta usando questi dati. Esci da tutte le copie, poi riapri White Noise."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outra cópia do White Noise está usando estes dados. Encerre todas as cópias e abra o White Noise novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эти данные использует другая копия White Noise. Закройте все копии и снова откройте White Noise."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu verileri White Noise’un başka bir kopyası kullanıyor. Tüm kopyaları kapatıp White Noise’u yeniden açın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一个 White Noise 实例正在使用这些数据。请退出所有实例，然后重新打开 White Noise。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一個 White Noise 執行個體正在使用這些資料。請結束所有執行個體，然後重新開啟 White Noise。"
+          }
+        }
+      }
+    },
     "Another copy of White Noise is using this data. Quit it, then try again.": {
       "extractionState": "manual",
       "localizations": {
@@ -21790,6 +21922,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "另一部裝置正在使用不同的量子安全金鑰登入您的帳號。請從此 Mac 連結它，否則您的聯絡人會看到安全警告。"
+          }
+        }
+      }
+    },
+    "Another device sent a working copy of this chat. Accept the invitation below to finish repairing it.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein anderes Gerät hat eine funktionierende Kopie dieses Chats gesendet. Nimm die Einladung unten an, um die Reparatur abzuschließen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otro dispositivo envió una copia funcional de este chat. Acepta la invitación de abajo para terminar de repararlo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toinen laite lähetti toimivan kopion tästä keskustelusta. Hyväksy alla oleva kutsu viimeistelläksesi korjauksen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un autre appareil a envoyé une copie fonctionnelle de cette discussion. Acceptez l'invitation ci-dessous pour terminer la réparation."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un altro dispositivo ha inviato una copia funzionante di questa chat. Accetta l'invito qui sotto per completare il ripristino."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outro dispositivo enviou uma cópia funcional desta conversa. Aceite o convite abaixo para concluir a reparação."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Другое устройство отправило рабочую копию этого чата. Примите приглашение ниже, чтобы завершить восстановление."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir cihaz bu sohbetin çalışan bir kopyasını gönderdi. Onarımı tamamlamak için aşağıdaki daveti kabul edin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一台设备已发送此聊天的正常副本。接受下方的邀请即可完成修复。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一台裝置已傳送此聊天的正常副本。接受下方的邀請即可完成修復。"
           }
         }
       }
@@ -24609,6 +24807,72 @@
         }
       }
     },
+    "Ask a group admin to add this device again.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bitte einen Gruppenadministrator, dieses Gerät erneut hinzuzufügen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pide a un administrador del grupo que vuelva a añadir este dispositivo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pyydä ryhmän ylläpitäjää lisäämään tämä laite uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demandez à un administrateur du groupe d'ajouter à nouveau cet appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiedi a un amministratore del gruppo di aggiungere di nuovo questo dispositivo."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peça a um administrador do grupo para voltar a adicionar este dispositivo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Попросите администратора группы добавить это устройство заново."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir grup yöneticisinden bu cihazı yeniden eklemesini isteyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请让群组管理员重新添加此设备。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請讓群組管理員重新加入此裝置。"
+          }
+        }
+      }
+    },
     "Ask a question": {
       "comment": "Placeholder for the poll question field.",
       "extractionState": "manual",
@@ -26657,6 +26921,72 @@
         }
       }
     },
+    "Auto-Read New Messages": {
+      "comment": "Read Aloud: the message action, its transport above the composer and its notices.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Nachrichten automatisch vorlesen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leer mensajes nuevos automáticamente"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lue uudet viestit automaattisesti"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lire automatiquement les nouveaux messages"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leggi automaticamente i nuovi messaggi"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ler novas mensagens automaticamente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматически читать новые сообщения вслух"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeni Mesajları Otomatik Oku"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动朗读新消息"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動朗讀新訊息"
+          }
+        }
+      }
+    },
     "Auto-delete after": {
       "extractionState": "manual",
       "localizations": {
@@ -28174,6 +28504,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "備份與刪除"
+          }
+        }
+      }
+    },
+    "Before granting White Noise access, check that this public key matches the one in your signer app.": {
+      "comment": "Before pairing, compare the public key in the submitted bunker link with the one in the signer app.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfe, ob dieser öffentliche Schlüssel mit dem in deiner Signer-App übereinstimmt, bevor du White Noise Zugriff gewährst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de dar acceso a White Noise, comprueba que esta llave pública coincida con la de tu app firmante."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ennen kuin annat White Noiselle käyttöoikeuden, tarkista, että tämä julkinen avain vastaa allekirjoitussovelluksessasi näkyvää avainta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avant d’accorder ces autorisations à White Noise, vérifiez que cette clé publique correspond à celle de votre application de signature."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prima di concedere l’accesso a White Noise, verifica che questa chiave pubblica corrisponda a quella nell’app di firma."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de conceder acesso ao White Noise, confira se esta chave pública corresponde à do seu app assinador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прежде чем предоставить доступ White Noise, убедитесь, что этот публичный ключ совпадает с ключом в приложении для подписи."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise’a erişim izni vermeden önce bu açık anahtarın imzalayıcı uygulamanızdaki anahtarla eşleştiğini doğrulayın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在授予 White Noise 访问权限之前，请确认此公钥与签名器应用中的公钥一致。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授予 White Noise 存取權限前，請確認此公鑰與簽章器 App 中的公鑰相符。"
           }
         }
       }
@@ -29717,6 +30113,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "可離開"
+          }
+        }
+      }
+    },
+    "Can’t Access Keychain": {
+      "comment": "Title when White Noise cannot read the keychain during startup.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein Zugriff auf den Schlüsselbund"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se puede acceder al llavero"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avainnippua ei voi käyttää"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accès au trousseau impossible"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile accedere al Portachiavi"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível acessar as Chaves"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет доступа к связке ключей"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anahtar Zincirine Erişilemiyor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法访问钥匙串"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法取用鑰匙圈"
           }
         }
       }
@@ -31493,6 +31955,138 @@
         }
       }
     },
+    "Chat Link": {
+      "comment": "Title of a reminder for a chat link received before signing in.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat-Link"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlace de chat"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keskustelulinkki"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lien de discussion"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link alla chat"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link de conversa"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ссылка на чат"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbet Bağlantısı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聊天链接"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聊天連結"
+          }
+        }
+      }
+    },
+    "Chat Recovery": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat-Wiederherstellung"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperación del chat"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keskustelun palautus"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Récupération de la discussion"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ripristino della chat"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperação da conversa"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановление чата"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbet Kurtarma"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聊天恢复"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聊天恢復"
+          }
+        }
+      }
+    },
     "Chat archived": {
       "extractionState": "manual",
       "localizations": {
@@ -31684,6 +32278,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "聊天資訊"
+          }
+        }
+      }
+    },
+    "Chat link received.": {
+      "comment": "Neutral chat link notice when no sign-in or setup instruction applies.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat-Link erhalten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se ha recibido un enlace de chat."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keskustelulinkki vastaanotettu."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lien de discussion reçu."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link alla chat ricevuto."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link de conversa recebido."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получена ссылка на чат."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbet bağlantısı alındı."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已收到聊天链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已收到聊天連結。"
           }
         }
       }
@@ -34076,6 +34736,72 @@
         }
       }
     },
+    "Checking your other linked devices for a working copy of this chat…": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suche auf deinen anderen verknüpften Geräten nach einer funktionierenden Kopie dieses Chats…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprobando tus otros dispositivos vinculados para encontrar una copia funcional de este chat…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarkistetaan muilta linkitetyiltä laitteiltasi toimivaa kopiota tästä keskustelusta…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherche d'une copie fonctionnelle de cette discussion sur vos autres appareils associés…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controllo degli altri dispositivi collegati per una copia funzionante di questa chat…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A verificar nos seus outros dispositivos vinculados uma cópia funcional desta conversa…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поиск рабочей копии этого чата на других ваших связанных устройствах…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbetin çalışan bir kopyası için diğer bağlı cihazlarınız kontrol ediliyor…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在其他已关联设备上检查此聊天的正常副本…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在其他已連結裝置上檢查此聊天的正常副本…"
+          }
+        }
+      }
+    },
     "Checking…": {
       "extractionState": "manual",
       "localizations": {
@@ -34733,6 +35459,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "選擇語言"
+          }
+        }
+      }
+    },
+    "Choose a Profile": {
+      "comment": "Heading above the profiles still signed in on this Mac.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profil auswählen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige un perfil"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valitse profiili"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez un profil"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli un profilo"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha um perfil"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите профиль"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profil Seçin"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择账号"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇帳號"
           }
         }
       }
@@ -37085,6 +37877,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在清除…"
+          }
+        }
+      }
+    },
+    "Click the circled × at the top to cancel sign-in.": {
+      "comment": "After Cancel Sign-In fails. The × in the circular header button at the top reopens the confirmation, distinct from the × marking a failed step. Keep the × symbol.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klicke oben auf das × im Kreis, um die Anmeldung abzubrechen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haz clic en la × dentro del círculo de arriba para cancelar el inicio de sesión."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peruuta kirjautuminen napsauttamalla yläreunassa olevaa ympyröityä ×-merkkiä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour annuler la connexion, cliquez sur le × entouré d’un cercle en haut."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per annullare l’accesso, fai clic sulla × nel cerchio in alto."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para cancelar o início de sessão, clique no × dentro do círculo na parte superior."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы отменить вход, нажмите на × в кружке вверху."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oturum açmayı iptal etmek için üstteki dairenin içindeki × işaretine tıkla."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点按顶部圆圈中的 × 以取消登录。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按一下頂端圓圈中的 × 以取消登入。"
           }
         }
       }
@@ -43972,6 +44830,72 @@
         }
       }
     },
+    "Couldn't repair this chat from another device. Try again later.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Chat konnte nicht von einem anderen Gerät repariert werden. Versuche es später erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo reparar este chat desde otro dispositivo. Inténtalo de nuevo más tarde."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tätä keskustelua ei voitu korjata toiselta laitteelta. Yritä myöhemmin uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de réparer cette discussion depuis un autre appareil. Réessayez plus tard."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile riparare questa chat da un altro dispositivo. Riprova più tardi."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível reparar esta conversa a partir de outro dispositivo. Tente novamente mais tarde."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось восстановить этот чат с другого устройства. Повторите попытку позже."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbet başka bir cihazdan onarılamadı. Daha sonra tekrar deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法从其他设备修复此聊天。请稍后再试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法從其他裝置修復此聊天。請稍後再試。"
+          }
+        }
+      }
+    },
     "Couldn't save the language. Try again.": {
       "comment": "Message translation (#1325): Translate / Show Original and Settings → Preferences → Translation.",
       "extractionState": "manual",
@@ -44230,6 +45154,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法傳送。請檢查網路連線，然後再試一次。"
+          }
+        }
+      }
+    },
+    "Couldn't start repair from another device. Try again.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Reparatur von einem anderen Gerät konnte nicht gestartet werden. Versuche es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo iniciar la reparación desde otro dispositivo. Inténtalo de nuevo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Korjausta toiselta laitteelta ei voitu aloittaa. Yritä uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de démarrer la réparation depuis un autre appareil. Réessayez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile avviare il ripristino da un altro dispositivo. Riprova."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível iniciar a reparação a partir de outro dispositivo. Tente novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось начать восстановление с другого устройства. Попробуйте снова."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir cihazdan onarım başlatılamadı. Tekrar deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法开始从其他设备修复。请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法開始從其他裝置修復。請再試一次。"
           }
         }
       }
@@ -44696,6 +45686,72 @@
         }
       }
     },
+    "Couldn’t Cancel Sign-In": {
+      "comment": "Shown after the user confirms cancelling sign-in and the cancellation fails.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anmeldung konnte nicht abgebrochen werden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo cancelar el inicio de sesión"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kirjautumista ei voitu peruuttaa"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’annuler la connexion"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile annullare l’accesso"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível cancelar o início de sessão"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось отменить вход"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oturum Açma İptal Edilemedi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法取消登录"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法取消登入"
+          }
+        }
+      }
+    },
     "Couldn’t Check for Other Devices": {
       "extractionState": "manual",
       "localizations": {
@@ -44826,6 +45882,72 @@
         }
       }
     },
+    "Couldn’t Continue Setup": {
+      "comment": "Heading when setup checks stopped and can be retried.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einrichtung konnte nicht fortgesetzt werden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo continuar con la configuración"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Määritystä ei voitu jatkaa"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de poursuivre la configuration"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile proseguire con la configurazione"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível continuar a configuração"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось продолжить настройку"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuruluma Devam Edilemedi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法继续设置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法繼續設定"
+          }
+        }
+      }
+    },
     "Couldn’t Find Your Relay Settings": {
       "extractionState": "manual",
       "localizations": {
@@ -44887,6 +46009,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "找不到你的中繼設定"
+          }
+        }
+      }
+    },
+    "Couldn’t Load Setup": {
+      "comment": "Heading when no setup checklist could be loaded.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einrichtung konnte nicht geladen werden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo cargar la configuración"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Määritystä ei voitu ladata"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de charger la configuration"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile caricare la configurazione"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível carregar a configuração"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось загрузить данные для настройки"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurulum Yüklenemedi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法加载设置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法載入設定"
           }
         }
       }
@@ -46801,6 +47989,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法聯繫你的簽章器。請檢查其是否在線，然後再試一次。"
+          }
+        }
+      }
+    },
+    "Couldn’t reach your signer. Check that it’s online, then enter a bunker link.": {
+      "comment": "Remote signer pairing failure and recovery after the bunker link has been used.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Signer konnte nicht erreicht werden. Prüfe, ob er online ist, und gib dann einen Bunker-Link ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo contactar con tu firmante. Comprueba que esté en línea y luego introduce un enlace bunker."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allekirjoittajaan ei saatu yhteyttä. Tarkista, että se on verkossa, ja syötä sitten bunker-linkki."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de joindre votre signataire. Vérifiez qu’il est en ligne, puis saisissez un lien bunker."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile raggiungere il tuo firmatario. Verifica che sia online, quindi inserisci un link bunker."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível alcançar seu assinador. Verifique se ele está online e insira um link bunker."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось связаться с подписантом. Убедитесь, что он в сети, затем введите ссылку bunker."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İmzalayıcınıza ulaşılamadı. Çevrimiçi olduğundan emin olun, ardından bir bunker bağlantısı girin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法联系你的签名器。请确认签名器在线，然后输入 bunker 链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法聯繫你的簽章器。請確認簽章器在線上，然後輸入 bunker 連結。"
           }
         }
       }
@@ -49021,6 +50275,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在拒絕…"
+          }
+        }
+      }
+    },
+    "Decrypt data at White Noise’s request.": {
+      "comment": "Only the operations present in the permission request are named.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daten auf Anfrage von White Noise entschlüsseln."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descifrar datos a petición de White Noise."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pura tietojen salaus White Noisen pyynnöstä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déchiffrer des données à la demande de White Noise."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decifra i dati su richiesta di White Noise."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descriptografar dados a pedido do White Noise."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Расшифровывать данные по запросу White Noise."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise’un isteği üzerine verilerin şifresini çöz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应 White Noise 的请求解密数据。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應 White Noise 的要求解密資料。"
           }
         }
       }
@@ -59770,6 +61090,138 @@
         }
       }
     },
+    "Encrypt and decrypt data at White Noise’s request.": {
+      "comment": "Only the operations present in the permission request are named.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daten auf Anfrage von White Noise ver- und entschlüsseln."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cifrar y descifrar datos a petición de White Noise."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salaa tietoja ja pura niiden salaus White Noisen pyynnöstä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiffrer et déchiffrer des données à la demande de White Noise."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cifra e decifra i dati su richiesta di White Noise."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criptografar e descriptografar dados a pedido do White Noise."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шифровать и расшифровывать данные по запросу White Noise."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise’un isteği üzerine verileri şifrele ve şifrelerini çöz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应 White Noise 的请求加密和解密数据。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應 White Noise 的要求加密和解密資料。"
+          }
+        }
+      }
+    },
+    "Encrypt data at White Noise’s request.": {
+      "comment": "Only the operations present in the permission request are named.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daten auf Anfrage von White Noise verschlüsseln."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cifrar datos a petición de White Noise."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salaa tietoja White Noisen pyynnöstä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiffrer des données à la demande de White Noise."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cifra i dati su richiesta di White Noise."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criptografar dados a pedido do White Noise."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шифровать данные по запросу White Noise."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise’un isteği üzerine verileri şifrele."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应 White Noise 的请求加密数据。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應 White Noise 的要求加密資料。"
+          }
+        }
+      }
+    },
     "End Group": {
       "extractionState": "manual",
       "localizations": {
@@ -60487,6 +61939,72 @@
         }
       }
     },
+    "Enter Bunker Link": {
+      "comment": "Button to return to an empty bunker link field after pairing fails.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bunker-Link eingeben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introducir enlace bunker"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Syötä bunker-linkki"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisir un lien bunker"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserisci link bunker"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserir link bunker"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ввести ссылку bunker"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bunker Bağlantısını Gir"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入 bunker 链接"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入 bunker 連結"
+          }
+        }
+      }
+    },
     "Enter a NIP-05, npub, profile link, or public key.": {
       "extractionState": "manual",
       "localizations": {
@@ -60879,68 +62397,68 @@
         }
       }
     },
-    "Enter a search to find an image.": {
-      "comment": "The description of the web image picker's empty state, before any search has been run.",
+    "Enter a search term and press Return.": {
+      "comment": "Instruction below the empty web image search heading. Return is the key on a Mac.",
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gib einen Suchbegriff ein, um ein Bild zu finden."
+            "value": "Gib einen Suchbegriff ein und drücke die Eingabetaste."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escribe una búsqueda para encontrar una imagen."
+            "value": "Escribe un término de búsqueda y pulsa Retorno."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Etsi kuvaa kirjoittamalla hakusana."
+            "value": "Kirjoita hakusana ja paina rivinvaihtonäppäintä."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Saisissez une recherche pour trouver une image."
+            "value": "Saisissez un terme de recherche et appuyez sur Retour."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Inserisci una ricerca per trovare un'immagine."
+            "value": "Inserisci un termine di ricerca e premi Invio."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Digite uma busca para encontrar uma imagem."
+            "value": "Digite um termo de pesquisa e pressione Return."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Введите запрос, чтобы найти изображение."
+            "value": "Введите поисковый запрос и нажмите Return."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Görsel bulmak için bir arama girin."
+            "value": "Bir arama terimi girin ve Return tuşuna basın."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "输入搜索词以查找图片。"
+            "value": "输入搜索词，然后按下回车键。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "輸入搜尋字詞以尋找圖片。"
+            "value": "輸入搜尋字詞，然後按下 Return 鍵。"
           }
         }
       }
@@ -65605,6 +67123,72 @@
         }
       }
     },
+    "Finish setup to open this link.": {
+      "comment": "Chat link notice while the person is still setting up their profile.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließe die Einrichtung ab, um diesen Link zu öffnen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Termina la configuración para abrir este enlace."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viimeistele määritys avataksesi tämän linkin."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminez la configuration pour ouvrir ce lien."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completa la configurazione per aprire questo link."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conclua a configuração para abrir este link."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завершите настройку, чтобы открыть эту ссылку."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu bağlantıyı açmak için kurulumu tamamlayın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成设置后即可打开此链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成設定後即可開啟此連結。"
+          }
+        }
+      }
+    },
     "Finish the current voice recording before opening this link.": {
       "extractionState": "manual",
       "localizations": {
@@ -67036,6 +68620,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "請釋放此裝置上的空間，或移除下方的附件以繼續。不會自動刪除任何內容。"
+          }
+        }
+      }
+    },
+    "Free up space on this Mac, then quit and reopen White Noise.": {
+      "comment": "How to recover from a full disk at launch.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib auf diesem Mac Speicherplatz frei, beende dann White Noise und öffne die App erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libera espacio en este Mac y, a continuación, cierra White Noise y vuelve a abrirla."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vapauta tilaa tällä Macilla, lopeta sitten White Noise ja avaa se uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libérez de l’espace sur ce Mac, puis quittez White Noise et rouvrez l’app."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libera spazio su questo Mac, poi esci da White Noise e riapri l’app."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libere espaço neste Mac, encerre o White Noise e abra-o novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Освободите место на этом Mac, затем закройте White Noise и откройте приложение снова."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Mac’te yer açın, ardından White Noise’tan çıkıp uygulamayı yeniden açın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这台 Mac 上腾出空间，然后退出并重新打开 White Noise。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在這部 Mac 上騰出空間，然後結束並重新開啟 White Noise。"
           }
         }
       }
@@ -72669,6 +74319,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "違法內容"
+          }
+        }
+      }
+    },
+    "Image Search Failed": {
+      "comment": "Web image search error title.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bildsuche fehlgeschlagen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La búsqueda de imágenes falló"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuvahaku epäonnistui"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec de la recherche d’images"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricerca delle immagini non riuscita"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A pesquisa de imagens falhou"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось выполнить поиск изображений"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görsel arama başarısız oldu"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图片搜索失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "圖片搜尋失敗"
           }
         }
       }
@@ -81351,6 +83067,72 @@
         }
       }
     },
+    "Link another device first before repairing a chat from another device.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verknüpfe zuerst ein anderes Gerät, bevor du einen Chat von einem anderen Gerät reparierst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vincula primero otro dispositivo antes de reparar un chat desde otro dispositivo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linkitä ensin toinen laite ennen kuin korjaat keskustelun toiselta laitteelta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Associez d'abord un autre appareil avant de réparer une discussion depuis un autre appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collega prima un altro dispositivo prima di riparare una chat da un altro dispositivo."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vincule primeiro outro dispositivo antes de reparar uma conversa a partir de outro dispositivo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сначала свяжите другое устройство, прежде чем восстанавливать чат с другого устройства."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir sohbeti başka bir cihazdan onarmadan önce başka bir cihaz bağlayın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从其他设备修复聊天前，请先关联另一台设备。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "從其他裝置修復聊天前，請先連結另一台裝置。"
+          }
+        }
+      }
+    },
     "Linked": {
       "comment": "Device linking: Settings → Devices and the link sheets.",
       "extractionState": "manual",
@@ -82822,6 +84604,72 @@
         }
       }
     },
+    "Loading Setup…": {
+      "comment": "Status while loading the saved sign-in setup.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einrichtung wird geladen…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cargando la configuración…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ladataan määritystä…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chargement de la configuration…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caricamento della configurazione…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carregando a configuração…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загрузка данных для настройки…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurulum yükleniyor…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在加载设置…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在載入設定…"
+          }
+        }
+      }
+    },
     "Loading key packages": {
       "extractionState": "manual",
       "localizations": {
@@ -84265,6 +86113,71 @@
         }
       }
     },
+    "Look up %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ nachschlagen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar %@"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hae %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca %@"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consultar %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Найти %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ adresini ara"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查找 %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查詢 %@"
+          }
+        }
+      }
+    },
     "Looking up profile...": {
       "extractionState": "manual",
       "localizations": {
@@ -84912,6 +86825,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "在卸任前，請先將另一位成員設為管理員。"
+          }
+        }
+      }
+    },
+    "Make sure your keychain is unlocked, then quit and reopen White Noise.": {
+      "comment": "How to recover from a keychain error at launch.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vergewissere dich, dass dein Schlüsselbund entsperrt ist, beende dann White Noise und öffne die App erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprueba que el llavero esté desbloqueado y, a continuación, cierra White Noise y vuelve a abrirla."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Varmista, että avainnipun lukitus on avattu, lopeta sitten White Noise ja avaa se uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez que votre trousseau est déverrouillé, puis quittez White Noise et rouvrez l’app."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assicurati che il portachiavi sia sbloccato, poi esci da White Noise e riapri l’app."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifique se as Chaves estão desbloqueadas, encerre o White Noise e abra-o novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Убедитесь, что связка ключей разблокирована, затем закройте White Noise и откройте приложение снова."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anahtar zincirinizin kilidinin açık olduğundan emin olun, ardından White Noise’tan çıkıp uygulamayı yeniden açın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确保钥匙串已解锁，然后退出并重新打开 White Noise。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認鑰匙圈已解鎖，然後結束並重新開啟 White Noise。"
           }
         }
       }
@@ -93102,6 +95081,72 @@
         }
       }
     },
+    "No Images": {
+      "comment": "Title when web image search returns no pictures.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Bilder"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin imágenes"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ei kuvia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune image"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna immagine"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma imagem"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет изображений"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görsel yok"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无图片"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有圖片"
+          }
+        }
+      }
+    },
     "No Left Chats": {
       "comment": "Chat list title when the Left filter has no chats.",
       "extractionState": "manual",
@@ -93230,6 +95275,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "沒有訊息"
+          }
+        }
+      }
+    },
+    "No Nostr address found for %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Nostr-Adresse für %@ gefunden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontró ninguna dirección Nostr para %@."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nostr-osoitetta ei löytynyt kohteelle %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune adresse Nostr trouvée pour %@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun indirizzo Nostr trovato per %@."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum endereço Nostr encontrado para %@."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nostr-адрес для %@ не найден."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ için Nostr adresi bulunamadı."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到 %@ 对应的 Nostr 地址。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到 %@ 對應的 Nostr 地址。"
           }
         }
       }
@@ -94735,73 +96845,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "沒有可新增的群組"
-          }
-        }
-      }
-    },
-    "No images": {
-      "comment": "A message displayed when there are no group image results.",
-      "extractionState": "manual",
-      "isCommentAutoGenerated": true,
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keine Bilder"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sin imágenes"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ei kuvia"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aucune image"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nessuna immagine"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nenhuma imagem"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Нет изображений"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Görsel yok"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无图片"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "沒有圖片"
           }
         }
       }
@@ -96591,6 +98634,72 @@
         }
       }
     },
+    "No working copy was found on your other devices. Open this chat on another device where it works and try again.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf deinen anderen Geräten wurde keine funktionierende Kopie gefunden. Öffne diesen Chat auf einem anderen Gerät, auf dem er funktioniert, und versuche es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontró ninguna copia funcional en tus otros dispositivos. Abre este chat en otro dispositivo donde funcione e inténtalo de nuevo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muilta laitteiltasi ei löytynyt toimivaa kopiota. Avaa tämä keskustelu toisella laitteella, jossa se toimii, ja yritä uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune copie fonctionnelle n'a été trouvée sur vos autres appareils. Ouvrez cette discussion sur un autre appareil où elle fonctionne et réessayez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna copia funzionante trovata sugli altri tuoi dispositivi. Apri questa chat su un altro dispositivo in cui funziona e riprova."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi encontrada nenhuma cópia funcional nos seus outros dispositivos. Abra esta conversa noutro dispositivo onde funcione e tente novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На других ваших устройствах не найдено рабочей копии. Откройте этот чат на другом устройстве, где он работает, и попробуйте снова."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diğer cihazlarınızda çalışan bir kopya bulunamadı. Bu sohbeti çalıştığı başka bir cihazda açın ve tekrar deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未在您的其他设备上找到正常副本。请在能正常打开此聊天的其他设备上打开它，然后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未在您的其他裝置上找到正常副本。請在能正常開啟此聊天的其他裝置上開啟它，然後再試一次。"
+          }
+        }
+      }
+    },
     "Nobody received it, so it’s removed from this device only.": {
       "extractionState": "manual",
       "localizations": {
@@ -96782,6 +98891,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "無"
+          }
+        }
+      }
+    },
+    "None of your other devices can repair this chat. Ask a group admin to add this device again.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keines deiner anderen Geräte kann diesen Chat reparieren. Bitte einen Gruppenadministrator, dieses Gerät erneut hinzuzufügen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ninguno de tus otros dispositivos puede reparar este chat. Pide a un administrador del grupo que vuelva a añadir este dispositivo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mikään muista laitteistasi ei voi korjata tätä keskustelua. Pyydä ryhmän ylläpitäjää lisäämään tämä laite uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun de vos autres appareils ne peut réparer cette discussion. Demandez à un administrateur du groupe d'ajouter à nouveau cet appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuno degli altri tuoi dispositivi può riparare questa chat. Chiedi a un amministratore del gruppo di aggiungere di nuovo questo dispositivo."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum dos seus outros dispositivos pode reparar esta conversa. Peça a um administrador do grupo para voltar a adicionar este dispositivo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ни одно из ваших других устройств не может восстановить этот чат. Попросите администратора группы добавить это устройство заново."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diğer cihazlarınızdan hiçbiri bu sohbeti onaramıyor. Bir grup yöneticisinden bu cihazı yeniden eklemesini isteyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "您的其他设备都无法修复此聊天。请让群组管理员重新添加此设备。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "您的其他裝置都無法修復此聊天。請讓群組管理員重新加入此裝置。"
           }
         }
       }
@@ -97115,6 +99290,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "未下載"
+          }
+        }
+      }
+    },
+    "Not Enough Storage": {
+      "comment": "Title when the Mac has no free storage at launch.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht genügend Speicherplatz"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espacio de almacenamiento insuficiente"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tallennustila ei riitä"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espace de stockage insuffisant"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spazio di archiviazione insufficiente"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espaço de armazenamento insuficiente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Недостаточно места на диске"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeterli Saklama Alanı Yok"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "储存空间不足"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存空間不足"
           }
         }
       }
@@ -105688,6 +107929,72 @@
         }
       }
     },
+    "Paste a new bunker link from your signer app.": {
+      "comment": "Reconnecting an existing profile to its remote signer.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Füge einen neuen Bunker-Link aus deiner Signer-App ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pega un nuevo enlace bunker de tu app firmante."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liitä uusi bunker-linkki allekirjoitussovelluksestasi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collez un nouveau lien bunker depuis votre application de signature."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incolla un nuovo link bunker dalla tua app di firma."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cole um novo link bunker do seu app assinador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вставьте новую ссылку bunker из приложения для подписи."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İmzalayıcı uygulamanızdan yeni bir bunker bağlantısı yapıştırın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请粘贴来自签名器应用的新 bunker 链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請貼上來自簽章器 App 的新 bunker 連結。"
+          }
+        }
+      }
+    },
     "Paste a new bunker link from your signer to continue setup.": {
       "extractionState": "manual",
       "localizations": {
@@ -109109,6 +111416,138 @@
         }
       }
     },
+    "Profile Created, Setup Incomplete": {
+      "comment": "Onboarding issue after creating a profile. Retrying finishes the same profile.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profil erstellt, Einrichtung unvollständig"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perfil creado, configuración incompleta"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profiili luotu, määritys kesken"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profil créé, configuration incomplète"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profilo creato, configurazione incompleta"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perfil criado, configuração incompleta"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Профиль создан, настройка не завершена"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profil Oluşturuldu, Kurulum Tamamlanmadı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个人资料已创建，设置未完成"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "個人資料已建立，設定未完成"
+          }
+        }
+      }
+    },
+    "Profile Creation Incomplete": {
+      "comment": "Onboarding issue before a profile is known to exist.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profilerstellung unvollständig"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creación del perfil incompleta"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profiilin luonti kesken"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Création du profil incomplète"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creazione del profilo incompleta"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criação do perfil incompleta"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Создание профиля не завершено"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profil Oluşturma Tamamlanmadı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个人资料创建未完成"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "個人資料建立未完成"
+          }
+        }
+      }
+    },
     "Profile Keys": {
       "extractionState": "manual",
       "localizations": {
@@ -111919,6 +114358,72 @@
         }
       }
     },
+    "Quit and reopen White Noise.": {
+      "comment": "How to try starting White Noise again after a launch failure.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beende White Noise und öffne die App erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cierra White Noise y vuelve a abrirla."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lopeta White Noise ja avaa se uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quittez White Noise et rouvrez l’app."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esci da White Noise e riapri l’app."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encerre o White Noise e abra-o novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закройте White Noise и откройте приложение снова."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise’tan çıkıp uygulamayı yeniden açın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出并重新打开 White Noise。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "結束並重新開啟 White Noise。"
+          }
+        }
+      }
+    },
     "Quit with Unsent Messages?": {
       "comment": "Title of the question asked when quitting the app (⌘Q) while a message has not been sent yet.",
       "extractionState": "manual",
@@ -113240,6 +115745,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "接收新聊天和群組的邀請。"
+          }
+        }
+      }
+    },
+    "Receiving a working copy of this chat from another device…": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Funktionierende Kopie dieses Chats wird von einem anderen Gerät empfangen…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recibiendo una copia funcional de este chat desde otro dispositivo…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vastaanotetaan toimivaa kopiota tästä keskustelusta toiselta laitteelta…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réception d'une copie fonctionnelle de cette discussion depuis un autre appareil…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricezione di una copia funzionante di questa chat da un altro dispositivo…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A receber uma cópia funcional desta conversa de outro dispositivo…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получение рабочей копии этого чата с другого устройства…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir cihazdan bu sohbetin çalışan bir kopyası alınıyor…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在从其他设备接收此聊天的正常副本…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在從其他裝置接收此聊天的正常副本…"
           }
         }
       }
@@ -119045,6 +121616,204 @@
         }
       }
     },
+    "Repair from Another Device": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von anderem Gerät reparieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reparar desde otro dispositivo"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Korjaa toiselta laitteelta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réparer depuis un autre appareil"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ripara da un altro dispositivo"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reparar a partir de outro dispositivo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановить с другого устройства"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka Bir Cihazdan Onar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从其他设备修复"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "從其他裝置修復"
+          }
+        }
+      }
+    },
+    "Repair from Another Device?": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von anderem Gerät reparieren?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Reparar desde otro dispositivo?"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Korjataanko toiselta laitteelta?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réparer depuis un autre appareil ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riparare da un altro dispositivo?"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reparar a partir de outro dispositivo?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановить с другого устройства?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir cihazdan onarılsın mı?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要从其他设备修复吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要從其他裝置修復嗎？"
+          }
+        }
+      }
+    },
+    "Repairing from another device isn't available for this account.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Reparatur von einem anderen Gerät ist für dieses Konto nicht verfügbar."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La reparación desde otro dispositivo no está disponible para esta cuenta."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Korjaus toiselta laitteelta ei ole käytettävissä tälle tilille."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La réparation depuis un autre appareil n'est pas disponible pour ce compte."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il ripristino da un altro dispositivo non è disponibile per questo account."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A reparação a partir de outro dispositivo não está disponível para esta conta."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановление с другого устройства недоступно для этой учётной записи."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir cihazdan onarım bu hesap için kullanılamıyor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此账号不支持从其他设备修复。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此帳號不支援從其他裝置修復。"
+          }
+        }
+      }
+    },
     "Repeated link requests: someone may have your key": {
       "extractionState": "manual",
       "localizations": {
@@ -121899,6 +124668,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "重試復原"
+          }
+        }
+      }
+    },
+    "Retry Setup": {
+      "comment": "Restart the setup checks after cancelling sign-in failed. This button does not attempt to cancel again.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einrichtung erneut versuchen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reintentar la configuración"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yritä määritystä uudelleen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réessayer la configuration"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riprova la configurazione"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tentar configurar novamente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Повторить настройку"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurulumu Yeniden Dene"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试设置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重試設定"
           }
         }
       }
@@ -125396,6 +128231,138 @@
         }
       }
     },
+    "Search Images": {
+      "comment": "Empty web image search heading.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilder suchen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar imágenes"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hae kuvia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher des images"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca immagini"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar imagens"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поиск изображений"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görsel ara"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索图片"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜尋圖片"
+          }
+        }
+      }
+    },
+    "Search Privacy": {
+      "comment": "Heading above the Openverse and Blossom explanation.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datenschutz bei der Suche"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacidad de la búsqueda"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haun yksityisyys"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confidentialité de la recherche"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy della ricerca"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacidade da pesquisa"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приватность поиска"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arama gizliliği"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索隐私"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜尋隱私"
+          }
+        }
+      }
+    },
     "Search Relay": {
       "extractionState": "manual",
       "localizations": {
@@ -126047,72 +129014,6 @@
         }
       }
     },
-    "Search for a picture, then pick one.": {
-      "comment": "The subtitle under the web image picker's title, explaining the two steps of the sheet.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Suche nach einem Bild und wähle eines aus."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Busca una imagen y elige una."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hae kuvaa ja valitse sitten yksi."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recherchez une image, puis choisissez-en une."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cerca un'immagine, poi scegline una."
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pesquise uma imagem e escolha uma."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Найдите изображение и выберите одно."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir görsel arayın, sonra birini seçin."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "搜索图片，然后选择一张。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "搜尋圖片，然後選擇一張。"
-          }
-        }
-      }
-    },
     "Search images": {
       "extractionState": "manual",
       "localizations": {
@@ -126370,72 +129271,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "搜尋訊息"
-          }
-        }
-      }
-    },
-    "Search privacy": {
-      "comment": "The heading of the quiet disclosure above the web image results, which says where a search is sent.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Datenschutz bei der Suche"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Privacidad de la búsqueda"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Haun yksityisyys"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Confidentialité de la recherche"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Privacy della ricerca"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Privacidade da pesquisa"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Приватность поиска"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Arama gizliliği"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "搜索隐私"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "搜尋隱私"
           }
         }
       }
@@ -133081,6 +135916,72 @@
         }
       }
     },
+    "Sign in or sign up to start this chat.": {
+      "comment": "Welcome instructions below the Chat Link heading.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Melde dich an oder registriere dich, um diesen Chat zu starten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicia sesión o regístrate para empezar este chat."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kirjaudu sisään tai rekisteröidy aloittaaksesi tämän keskustelun."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connectez-vous ou inscrivez-vous pour démarrer cette discussion."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accedi o registrati per avviare questa chat."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entre ou cadastre-se para iniciar esta conversa."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войдите или зарегистрируйтесь, чтобы начать этот чат."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbeti başlatmak için oturum açın veya kayıt olun."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录或注册后即可开始此聊天。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登入或註冊後即可開始此聊天。"
+          }
+        }
+      }
+    },
     "Sign in to download attachments.": {
       "extractionState": "manual",
       "localizations": {
@@ -133991,6 +136892,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "需要簽章器核准"
+          }
+        }
+      }
+    },
+    "Signer Connected": {
+      "comment": "Heading after the signer connects, while the profile is being set up.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signer verbunden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Firmante conectado"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allekirjoittaja yhdistetty"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signataire connecté"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Firmatario connesso"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assinador conectado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подписант подключён"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İmzalayıcı Bağlandı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名器已连接"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "簽章器已連線"
           }
         }
       }
@@ -135842,6 +138809,72 @@
         }
       }
     },
+    "Some of your recent messages may not have reached others.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einige deiner letzten Nachrichten haben möglicherweise andere nicht erreicht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es posible que algunos de tus mensajes recientes no hayan llegado a los demás."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Osa viimeaikaisista viesteistäsi ei ehkä ole tavoittanut muita."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certains de vos messages récents n'ont peut-être pas atteint les autres."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alcuni dei tuoi messaggi recenti potrebbero non aver raggiunto gli altri."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algumas das suas mensagens recentes podem não ter chegado aos outros."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Некоторые из ваших недавних сообщений могли не дойти до остальных."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son mesajlarınızdan bazıları diğerlerine ulaşmamış olabilir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "您最近发送的部分消息可能未送达其他人。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "您最近傳送的部分訊息可能未送達其他人。"
+          }
+        }
+      }
+    },
     "Some relays didn’t answer, so White Noise couldn’t check them for newer relay settings. Saving now may replace settings you made elsewhere.": {
       "extractionState": "manual",
       "localizations": {
@@ -137584,6 +140617,72 @@
         }
       }
     },
+    "Starting White Noise…": {
+      "comment": "Launch progress under the White Noise logo.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise wird gestartet…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciando White Noise…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Käynnistetään White Noise…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Démarrage de White Noise…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avvio di White Noise…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciando o White Noise…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запуск White Noise…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise başlatılıyor…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在启动 White Noise…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在啟動 White Noise…"
+          }
+        }
+      }
+    },
     "Startup": {
       "extractionState": "manual",
       "localizations": {
@@ -137645,6 +140744,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "啟動"
+          }
+        }
+      }
+    },
+    "Startup Failed": {
+      "comment": "Title of the launch failure screen.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start fehlgeschlagen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Error al iniciar"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Käynnistys epäonnistui"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec du démarrage"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avvio non riuscito"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falha na inicialização"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось запустить приложение"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başlatma başarısız oldu"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟動失敗"
           }
         }
       }
@@ -141980,6 +145145,72 @@
         }
       }
     },
+    "That bunker link isn’t valid. Copy it again from your signer.": {
+      "comment": "Sign In field error for an invalid bunker link.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Bunker-Link ist nicht gültig. Kopiere ihn erneut aus deinem Signer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ese enlace bunker no es válido. Vuelve a copiarlo desde tu app firmante."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuo bunker-linkki ei ole kelvollinen. Kopioi se uudelleen allekirjoitussovelluksestasi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce lien bunker n’est pas valide. Copiez-le à nouveau depuis votre application de signature."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo link bunker non è valido. Copialo di nuovo dalla tua app di firma."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esse link bunker não é válido. Copie-o novamente do seu assinador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эта ссылка bunker недействительна. Скопируйте её ещё раз из приложения для подписи."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu bunker bağlantısı geçerli değil. İmzalayıcınızdan tekrar kopyalayın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 bunker 链接无效。请从你的签名器中重新复制。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 bunker 連結無效。請從你的簽章器中重新複製。"
+          }
+        }
+      }
+    },
     "That device is already linked.": {
       "comment": "Device linking: Settings → Devices and the link sheets.",
       "extractionState": "manual",
@@ -143029,6 +146260,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "這是私鑰，而不是 bunker 連結。請返回「登入」以使用私鑰。"
+          }
+        }
+      }
+    },
+    "That’s a private key. Paste a bunker link from your signer app.": {
+      "comment": "Reconnecting an existing profile to its remote signer.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist ein privater Schlüssel. Füge einen Bunker-Link aus deiner Signer-App ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es una clave privada. Pega un enlace bunker de tu app firmante."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä on yksityinen avain. Liitä bunker-linkki allekirjoitussovelluksestasi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "C’est une clé privée. Collez un lien bunker depuis votre application de signature."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa è una chiave privata. Incolla un link bunker dalla tua app di firma."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta é uma chave privada. Cole um link bunker do seu app assinador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это закрытый ключ. Вставьте ссылку bunker из приложения для подписи."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu bir özel anahtar. İmzalayıcı uygulamanızdan bir bunker bağlantısı yapıştırın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是私钥。请粘贴来自签名器应用的 bunker 链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這是私密金鑰。請貼上來自簽章器 App 的 bunker 連結。"
           }
         }
       }
@@ -147303,6 +150600,72 @@
         }
       }
     },
+    "These profiles are still signed in on this Mac.": {
+      "comment": "Why the profile chooser appeared after signing out or removing a profile.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Profile sind auf diesem Mac noch angemeldet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estos perfiles aún tienen la sesión iniciada en este Mac."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Näillä profiileilla on yhä kirjauduttu sisään tällä Macilla."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ces profils sont toujours connectés sur ce Mac."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questi profili sono ancora connessi su questo Mac."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estes perfis ainda estão conectados neste Mac."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эти профили по-прежнему активны на этом Mac."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu profillerin oturumları bu Mac’te hâlâ açık."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些账号仍在这台 Mac 上登录。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這些帳號仍在這部 Mac 上登入。"
+          }
+        }
+      }
+    },
     "They Don’t Match": {
       "comment": "Device linking: Settings → Devices and the link sheets.",
       "extractionState": "manual",
@@ -148226,6 +151589,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "這台 Mac 已連結。將它連結到其他列表中的裝置會把它移到那個列表。"
+          }
+        }
+      }
+    },
+    "This Mac is out of storage. Free up some space.": {
+      "comment": "Launch failure when the disk is full.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf diesem Mac ist kein Speicherplatz mehr frei. Gib etwas Speicherplatz frei."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este Mac se ha quedado sin espacio de almacenamiento. Libera algo de espacio."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämän Macin tallennustila on täynnä. Vapauta tilaa."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le stockage de ce Mac est saturé. Libérez de l’espace."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo spazio di archiviazione su questo Mac è esaurito. Libera un po’ di spazio."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este Mac está sem espaço de armazenamento. Libere um pouco de espaço."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На этом Mac закончилось место. Освободите место на диске."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Mac’te saklama alanı kalmadı. Biraz yer açın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 Mac 的储存空间已满。请腾出一些空间。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這部 Mac 的儲存空間已滿。請騰出一些空間。"
           }
         }
       }
@@ -149343,6 +152772,72 @@
         }
       }
     },
+    "This asks your other linked devices for a working copy of this chat. Keep White Noise open on a device where this chat works. Your message history stays on this device.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dadurch werden deine anderen verknüpften Geräte um eine funktionierende Kopie dieses Chats gebeten. Lass White Noise auf einem Gerät geöffnet, auf dem dieser Chat funktioniert. Dein Nachrichtenverlauf bleibt auf diesem Gerät."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto pide a tus otros dispositivos vinculados una copia funcional de este chat. Mantén White Noise abierto en un dispositivo donde este chat funcione. Tu historial de mensajes permanece en este dispositivo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä pyytää muilta linkitetyiltä laitteiltasi toimivan kopion tästä keskustelusta. Pidä White Noise auki laitteessa, jossa tämä keskustelu toimii. Viestihistoriasi säilyy tällä laitteella."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cela demande à vos autres appareils associés une copie fonctionnelle de cette discussion. Gardez White Noise ouvert sur un appareil où cette discussion fonctionne. Votre historique des messages reste sur cet appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo chiede agli altri tuoi dispositivi collegati una copia funzionante di questa chat. Tieni aperto White Noise su un dispositivo in cui questa chat funziona. La cronologia dei messaggi resta su questo dispositivo."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isto pede aos seus outros dispositivos vinculados uma cópia funcional desta conversa. Mantenha o White Noise aberto num dispositivo onde esta conversa funciona. O seu histórico de mensagens permanece neste dispositivo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это запросит рабочую копию чата у ваших других связанных устройств. Держите White Noise открытым на устройстве, где этот чат работает. История сообщений останется на этом устройстве."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu işlem diğer bağlı cihazlarınızdan bu sohbetin çalışan bir kopyasını ister. Bu sohbetin çalıştığı bir cihazda White Noise'ı açık tutun. Mesaj geçmişiniz bu cihazda kalır."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这将向您的其他已关联设备请求此聊天的正常副本。请在能正常打开此聊天的设备上保持 White Noise 运行。您的聊天记录会保留在此设备上。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這會向您的其他已連結裝置請求此聊天的正常副本。請在能正常開啟此聊天的裝置上保持 White Noise 執行。您的訊息紀錄會保留在此裝置上。"
+          }
+        }
+      }
+    },
     "This attachment can’t be sent in this chat.": {
       "extractionState": "manual",
       "localizations": {
@@ -149540,6 +153035,72 @@
         }
       }
     },
+    "This bunker link is invalid or expired. Try again or paste a new link from your signer app.": {
+      "comment": "Field error when the signer link can be submitted again or replaced.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Bunker-Link ist ungültig oder abgelaufen. Versuche es erneut oder füge einen neuen Link aus deiner Signer-App ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este enlace bunker no es válido o ha caducado. Reinténtalo o pega un enlace nuevo de tu app firmante."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä bunker-linkki on virheellinen tai vanhentunut. Yritä uudelleen tai liitä uusi linkki allekirjoitussovelluksestasi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce lien bunker est invalide ou a expiré. Réessayez ou collez un nouveau lien depuis votre application de signature."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo link bunker non è valido o è scaduto. Riprova o incolla un nuovo link dalla tua app di firma."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este link bunker é inválido ou expirou. Tente novamente ou cole um novo link do seu app assinador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эта ссылка bunker недействительна или срок её действия истёк. Повторите попытку или вставьте новую ссылку из приложения для подписи."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu bunker bağlantısı geçersiz veya süresi dolmuş. Tekrar deneyin veya imzalayıcı uygulamanızdan yeni bir bağlantı yapıştırın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 bunker 链接无效或已过期。请重试，或从签名器应用中粘贴新链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 bunker 連結無效或已過期。請再試一次，或從簽章器 App 貼上新連結。"
+          }
+        }
+      }
+    },
     "This bunker link is invalid or has expired. Create a new link in your signer and try again.": {
       "extractionState": "manual",
       "localizations": {
@@ -149672,6 +153233,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "此變更未送達群組的任何中繼伺服器，因此未生效。"
+          }
+        }
+      }
+    },
+    "This chat can't be repaired from another device.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Chat kann nicht von einem anderen Gerät repariert werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este chat no se puede reparar desde otro dispositivo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tätä keskustelua ei voi korjata toiselta laitteelta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette discussion ne peut pas être réparée depuis un autre appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa chat non può essere riparata da un altro dispositivo."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta conversa não pode ser reparada a partir de outro dispositivo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот чат нельзя восстановить с другого устройства."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbet başka bir cihazdan onarılamaz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法从其他设备修复此聊天。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法從其他裝置修復此聊天。"
           }
         }
       }
@@ -150269,6 +153896,72 @@
         }
       }
     },
+    "This chat was repaired from another device.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Chat wurde von einem anderen Gerät repariert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este chat se reparó desde otro dispositivo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä keskustelu korjattiin toiselta laitteelta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette discussion a été réparée depuis un autre appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa chat è stata riparata da un altro dispositivo."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta conversa foi reparada a partir de outro dispositivo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот чат восстановлен с другого устройства."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbet başka bir cihazdan onarıldı."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此聊天已从其他设备修复。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此聊天已從其他裝置修復。"
+          }
+        }
+      }
+    },
     "This chat was upgraded to quantum-safe encryption": {
       "extractionState": "manual",
       "localizations": {
@@ -150666,6 +154359,72 @@
         }
       }
     },
+    "This connection key is already in use. Create a new bunker link in your signer app.": {
+      "comment": "Remote signer pairing failure and recovery after the bunker link has been used.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Verbindungsschlüssel wird bereits verwendet. Erstelle einen neuen Bunker-Link in deiner Signer-App."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta clave de conexión ya está en uso. Crea un nuevo enlace bunker en tu app firmante."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä yhteysavain on jo käytössä. Luo uusi bunker-linkki allekirjoitussovelluksessasi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette clé de connexion est déjà utilisée. Créez un nouveau lien bunker dans votre application de signature."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa chiave di connessione è già in uso. Crea un nuovo link bunker nella tua app di firma."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta chave de conexão já está em uso. Crie um novo link bunker no seu app assinador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот ключ подключения уже используется. Создайте новую ссылку bunker в приложении для подписи."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu bağlantı anahtarı zaten kullanımda. İmzalayıcı uygulamanızda yeni bir bunker bağlantısı oluşturun."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此连接密钥已在使用中。请在签名器应用中创建新的 bunker 链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此連線金鑰已在使用中。請在簽章器 App 中建立新的 bunker 連結。"
+          }
+        }
+      }
+    },
     "This conversation needs to be rejoined before you can send messages.": {
       "comment": "Text displayed in a composer when the group is unrecoverable.",
       "extractionState": "manual",
@@ -150859,6 +154618,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "此操作僅刪除本機副本。不會通知其他成員，你之後可以被重新新增。"
+          }
+        }
+      }
+    },
+    "This device already matches your other devices.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Gerät stimmt bereits mit deinen anderen Geräten überein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo ya coincide con tus otros dispositivos."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä laite vastaa jo muita laitteitasi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet appareil correspond déjà à vos autres appareils."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo dispositivo corrisponde già agli altri tuoi dispositivi."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo já corresponde aos seus outros dispositivos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это устройство уже синхронизировано с другими вашими устройствами."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu cihaz zaten diğer cihazlarınızla eşleşiyor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备已与您的其他设备保持一致。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此裝置已與您的其他裝置保持一致。"
           }
         }
       }
@@ -151126,6 +154951,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "此裝置已準備好進行量子安全加密聊天。"
+          }
+        }
+      }
+    },
+    "This device is still finishing device sync. Try again in a moment.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Gerät schließt die Gerätesynchronisierung noch ab. Versuche es gleich noch einmal."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo aún está terminando la sincronización de dispositivos. Inténtalo de nuevo en un momento."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä laite viimeistelee vielä laitesynkronointia. Yritä hetken kuluttua uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet appareil termine encore la synchronisation des appareils. Réessayez dans un instant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo dispositivo sta ancora completando la sincronizzazione dei dispositivi. Riprova tra poco."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo ainda está a concluir a sincronização de dispositivos. Tente novamente dentro de momentos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это устройство ещё завершает синхронизацию устройств. Повторите попытку через мгновение."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu cihaz hâlâ cihaz senkronizasyonunu tamamlıyor. Biraz sonra tekrar deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备仍在完成设备同步。请稍后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此裝置仍在完成裝置同步。請稍後再試。"
           }
         }
       }
@@ -153837,6 +157728,71 @@
         }
       }
     },
+    "This person is blocked.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Person ist blockiert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta persona está bloqueada."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä henkilö on estetty."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette personne est bloquée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa persona è bloccata."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta pessoa está bloqueada."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот пользователь заблокирован."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu kişi engellendi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此联系人已被屏蔽。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此聯絡人已被封鎖。"
+          }
+        }
+      }
+    },
     "This person isn’t a member of this group.": {
       "extractionState": "manual",
       "localizations": {
@@ -154103,6 +158059,72 @@
         }
       }
     },
+    "This photo couldn’t be opened. Choose another photo.": {
+      "comment": "Under the photo picker on the two onboarding profile forms when a selected file is unreadable.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Foto konnte nicht geöffnet werden. Wähle ein anderes Foto."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo abrir esta foto. Elige otra foto."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tätä kuvaa ei voitu avata. Valitse toinen kuva."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’ouvrir cette photo. Choisissez une autre photo."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile aprire questa foto. Scegli un’altra foto."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível abrir esta foto. Escolha outra foto."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось открыть это фото. Выберите другое фото."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu fotoğraf açılamadı. Başka bir fotoğraf seçin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法打开这张照片。请选择另一张照片。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法開啟這張照片。請選擇另一張照片。"
+          }
+        }
+      }
+    },
     "This poll can’t be displayed.": {
       "extractionState": "manual",
       "localizations": {
@@ -154164,6 +158186,138 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法顯示此投票。"
+          }
+        }
+      }
+    },
+    "This profile is already connected to a remote signer.": {
+      "comment": "Remote signer pairing failure and recovery after the bunker link has been used.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Profil ist bereits mit einem Remote-Signer verbunden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este perfil ya está conectado a un firmante remoto."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä profiili on jo yhdistetty etäallekirjoittajaan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce profil est déjà connecté à un signataire distant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo profilo è già connesso a un firmatario remoto."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este perfil já está conectado a um assinador remoto."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот профиль уже подключён к удалённому подписанту."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu profil zaten bir uzak imzalayıcıya bağlı."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此个人资料已连接到远程签名器。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此個人資料已連線到遠端簽章器。"
+          }
+        }
+      }
+    },
+    "This profile is already connected to a remote signer. If you meant a different profile, enter its bunker link.": {
+      "comment": "Remote signer pairing failure and recovery after the bunker link has been used.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Profil ist bereits mit einem Remote-Signer verbunden. Falls du ein anderes Profil meintest, gib dessen Bunker-Link ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este perfil ya está conectado a un firmante remoto. Si querías usar otro perfil, introduce su enlace bunker."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä profiili on jo yhdistetty etäallekirjoittajaan. Jos tarkoitit toista profiilia, syötä sen bunker-linkki."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce profil est déjà connecté à un signataire distant. Si vous vouliez utiliser un autre profil, saisissez son lien bunker."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo profilo è già connesso a un firmatario remoto. Se volevi usare un altro profilo, inserisci il suo link bunker."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este perfil já está conectado a um assinador remoto. Se queria usar outro perfil, insira o link bunker dele."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот профиль уже подключён к удалённому подписанту. Если вы имели в виду другой профиль, введите его ссылку bunker."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu profil zaten bir uzak imzalayıcıya bağlı. Başka bir profil kullanmak istediyseniz o profilin bunker bağlantısını girin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此个人资料已连接到远程签名器。如果想使用其他个人资料，请输入相应的 bunker 链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此個人資料已連線到遠端簽章器。如果想使用其他個人資料，請輸入對應的 bunker 連結。"
           }
         }
       }
@@ -157584,6 +161738,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "請重試。"
+          }
+        }
+      }
+    },
+    "Trying backup recovery from your other devices…": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ersatz-Wiederherstellung von deinen anderen Geräten wird versucht…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Probando recuperación alternativa desde tus otros dispositivos…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yritetään varapalautusta muilta laitteiltasi…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tentative de récupération de secours depuis vos autres appareils…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tentativo di ripristino di riserva dagli altri tuoi dispositivi…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A tentar recuperação alternativa a partir dos seus outros dispositivos…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Попытка резервного восстановления с других ваших устройств…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diğer cihazlarınızdan yedek kurtarma deneniyor…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在尝试从您的其他设备进行备用恢复…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在嘗試從您的其他裝置進行備用恢復…"
           }
         }
       }
@@ -162046,6 +166266,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在更新群組名稱..."
+          }
+        }
+      }
+    },
+    "Updating profiles…": {
+      "comment": "The profile chooser is temporarily unavailable during an account change.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profile werden aktualisiert…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualizando perfiles…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Päivitetään profiileja…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mise à jour des profils…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiornamento dei profili…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizando perfis…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновление профилей…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profiller güncelleniyor…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在更新账号…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在更新帳號…"
           }
         }
       }
@@ -168107,6 +172393,138 @@
         }
       }
     },
+    "White Noise can’t access your keychain. Check that it’s unlocked.": {
+      "comment": "Launch failure when Keychain is unavailable.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise kann nicht auf deinen Schlüsselbund zugreifen. Prüfe, ob er entsperrt ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise no puede acceder a tu llavero. Comprueba que esté desbloqueado."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise ei pääse käsiksi avainnippuusi. Tarkista, että sen lukitus on avattu."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise ne peut pas accéder à votre trousseau. Vérifiez qu’il est déverrouillé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise non può accedere al tuo portachiavi. Verifica che sia sbloccato."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O White Noise não consegue acessar suas Chaves. Verifique se estão desbloqueadas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У White Noise нет доступа к связке ключей. Убедитесь, что она разблокирована."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise anahtar zincirinize erişemiyor. Kilidinin açık olduğundan emin olun."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 无法访问你的钥匙串。请确认钥匙串已解锁。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 無法取用你的鑰匙圈。請確認鑰匙圈已解鎖。"
+          }
+        }
+      }
+    },
+    "White Noise couldn’t read or write a file on this Mac.": {
+      "comment": "Launch failure when a file on the Mac cannot be read or written.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise konnte eine Datei auf diesem Mac nicht lesen oder schreiben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise no pudo leer o escribir un archivo en este Mac."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise ei voinut lukea tai kirjoittaa tiedostoa tällä Macilla."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise n’a pas pu lire ou écrire un fichier sur ce Mac."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise non ha potuto leggere o scrivere un file su questo Mac."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O White Noise não conseguiu ler ou gravar um arquivo neste Mac."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise не удалось прочитать или записать файл на этом Mac."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise bu Mac’te bir dosyayı okuyamadı veya yazamadı."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 无法在这台 Mac 上读取或写入文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 無法在這部 Mac 上讀取或寫入檔案。"
+          }
+        }
+      }
+    },
     "White Noise encrypts cached attachment data on this Mac. Clearing it does not remove accounts, messages, drafts, or settings.": {
       "extractionState": "manual",
       "localizations": {
@@ -168168,6 +172586,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "White Noise 會加密此 Mac 上快取的附件資料。清除快取不會移除帳號、訊息、草稿或設定。"
+          }
+        }
+      }
+    },
+    "White Noise couldn’t finish connecting. Enter a bunker link to try again.": {
+      "comment": "After a failed connection the link is cleared and must be entered again.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise konnte die Verbindung nicht herstellen. Gib einen Bunker-Link ein, um es erneut zu versuchen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise no pudo completar la conexión. Introduce un enlace bunker para volver a intentarlo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise ei voinut muodostaa yhteyttä. Yritä uudelleen syöttämällä bunker-linkki."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise n’a pas pu établir la connexion. Saisissez un lien bunker pour réessayer."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise non ha potuto completare la connessione. Inserisci un link bunker per riprovare."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O White Noise não conseguiu concluir a conexão. Insira um link bunker para tentar novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise не удалось завершить подключение. Введите ссылку bunker, чтобы повторить попытку."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise bağlantıyı tamamlayamadı. Tekrar denemek için bir bunker bağlantısı girin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 无法完成连接。请输入 bunker 链接以重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 無法完成連線。請輸入 bunker 連結再試一次。"
           }
         }
       }
@@ -168303,6 +172787,72 @@
         }
       }
     },
+    "White Noise is busy saving. Wait a moment.": {
+      "comment": "Launch failure when the app’s storage is busy. Followed by instructions to quit and reopen.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise speichert gerade Daten. Warte einen Moment."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise está guardando datos. Espera un momento."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise tallentaa tietoja. Odota hetki."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise enregistre des données. Patientez un instant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise sta salvando i dati. Attendi un momento."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O White Noise está salvando dados. Aguarde um momento."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise сохраняет данные. Немного подождите."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise verileri kaydediyor. Biraz bekleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 正在保存数据。请稍候。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 正在儲存資料。請稍候。"
+          }
+        }
+      }
+    },
     "White Noise is fetching messages from while this device was offline.": {
       "extractionState": "manual",
       "localizations": {
@@ -168430,6 +172980,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "White Noise 已鎖定"
+          }
+        }
+      }
+    },
+    "White Noise is shutting down.": {
+      "comment": "Launch failure when storage has closed or the app is shutting down.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise wird beendet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise se está cerrando."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise sulkeutuu."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise est en cours de fermeture."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise si sta chiudendo."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O White Noise está sendo encerrado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise завершает работу."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise kapatılıyor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 正在退出。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 正在結束執行。"
           }
         }
       }
@@ -169871,72 +174487,6 @@
         }
       }
     },
-    "You can now translate into or from %@": {
-      "comment": "Translation: a language download that goes on after its sheet is closed. %@ is a language name, or two in a list.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Du kannst jetzt in diese und aus dieser Sprache übersetzen: %@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ya puedes traducir a este idioma o desde él: %@"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Voit nyt kääntää tälle kielelle tai tästä kielestä: %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vous pouvez maintenant traduire vers ou depuis cette langue : %@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ora puoi tradurre in questa lingua o da questa lingua: %@"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agora você pode traduzir para este idioma ou a partir dele: %@"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Теперь можно переводить на этот язык и с него: %@"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Artık bu dile veya bu dilden çeviri yapabilirsiniz: %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "现在可以翻译为%@或从该语言翻译"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "現在可以翻譯為%@或從該語言翻譯"
-          }
-        }
-      }
-    },
     "You can now translate from %1$@ into %2$@": {
       "comment": "Translation: a language download that goes on after its sheet is closed. %@ is a language name, or two in a list.",
       "extractionState": "manual",
@@ -169999,6 +174549,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "現在可以將%1$@翻譯為%2$@"
+          }
+        }
+      }
+    },
+    "You can now translate into or from %@": {
+      "comment": "Translation: a language download that goes on after its sheet is closed. %@ is a language name, or two in a list.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du kannst jetzt in diese und aus dieser Sprache übersetzen: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya puedes traducir a este idioma o desde él: %@"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voit nyt kääntää tälle kielelle tai tästä kielestä: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous pouvez maintenant traduire vers ou depuis cette langue : %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ora puoi tradurre in questa lingua o da questa lingua: %@"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agora você pode traduzir para este idioma ou a partir dele: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Теперь можно переводить на этот язык и с него: %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artık bu dile veya bu dilden çeviri yapabilirsiniz: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在可以翻译为%@或从该语言翻译"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在可以翻譯為%@或從該語言翻譯"
           }
         }
       }
@@ -175268,6 +179884,72 @@
         }
       }
     },
+    "Your name, photo, and About are public, even in other apps on this network. You can use a nickname. Uploaded photos may stay online after removal.": {
+      "comment": "Public profile notice below About during onboarding.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name, Foto und Profilbeschreibung sind öffentlich, auch in anderen Apps dieses Netzwerks. Du kannst einen Spitznamen verwenden. Hochgeladene Fotos können auch nach dem Entfernen online bleiben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu nombre, foto y biografía son públicos, incluso en otras apps de esta red. Puedes usar un apodo. Las fotos que subas pueden seguir en internet aunque las quites."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nimesi, kuvasi ja esittelysi ovat julkisia myös tämän verkon muissa sovelluksissa. Voit käyttää lempinimeä. Verkkoon lataamasi kuvat voivat jäädä sinne, vaikka poistaisit ne."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre nom, votre photo et votre biographie sont publics, même dans les autres apps de ce réseau. Vous pouvez utiliser un pseudo. Les photos mises en ligne peuvent y rester même si vous les retirez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo nome, la foto e la biografia sono pubblici anche nelle altre app di questa rete. Puoi usare un soprannome. Le foto caricate possono restare online anche se le rimuovi."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu nome, foto e biografia são públicos, inclusive em outros apps desta rede. Você pode usar um apelido. As fotos enviadas podem continuar online mesmo após a remoção."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваше имя, фото и описание профиля видны всем, даже в других приложениях этой сети. Можно использовать псевдоним. Загруженные фотографии могут остаться в интернете даже после удаления."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adınız, fotoğrafınız ve biyografiniz bu ağdaki diğer uygulamalarda da herkese açıktır. Takma ad kullanabilirsiniz. Yüklediğiniz fotoğraflar, siz kaldırsanız bile internette kalabilir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的名字、照片和个人简介是公开的，在此网络的其他应用中也能看到。你可以使用昵称。已上传的照片即使移除后也可能留在网上。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的名字、照片和個人簡介是公開的，在此網路的其他 App 中也能看到。你可以使用暱稱。已上傳的照片即使移除後也可能留在網路上。"
+          }
+        }
+      }
+    },
     "Your name, photo, and About are public.\nShare only what you’re comfortable with.": {
       "comment": "Public-profile privacy note and details link below the About field.",
       "extractionState": "manual",
@@ -175664,68 +180346,68 @@
         }
       }
     },
-    "Your other devices removed this device from the account. Remove this profile here, then link this device again.": {
-      "comment": "Error when the account's other devices unlinked this device.",
+    "Your other devices removed this Mac from the account. Remove this profile here, then link this Mac again.": {
+      "comment": "Error when the account's other devices unlinked this Mac.",
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine anderen Geräte haben dieses Gerät aus dem Konto entfernt. Entferne dieses Profil hier und verknüpfe das Gerät dann erneut."
+            "value": "Deine anderen Geräte haben diesen Mac aus dem Konto entfernt. Entferne dieses Profil hier und verknüpfe diesen Mac dann erneut."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tus otros dispositivos quitaron este dispositivo de la cuenta. Elimina este perfil aquí y luego vuelve a vincular este dispositivo."
+            "value": "Tus otros dispositivos quitaron este Mac de la cuenta. Elimina este perfil aquí y luego vuelve a vincular este Mac."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muut laitteesi poistivat tämän laitteen tililtä. Poista tämä profiili täältä ja yhdistä tämä laite sitten uudelleen."
+            "value": "Muut laitteesi poistivat tämän Macin tililtä. Poista tämä profiili täältä ja yhdistä tämä Mac sitten uudelleen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vos autres appareils ont retiré cet appareil du compte. Supprimez ce profil ici, puis associez à nouveau cet appareil."
+            "value": "Vos autres appareils ont retiré ce Mac du compte. Supprimez ce profil ici, puis associez à nouveau ce Mac."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "I tuoi altri dispositivi hanno rimosso questo dispositivo dall’account. Rimuovi qui questo profilo, poi collega di nuovo il dispositivo."
+            "value": "I tuoi altri dispositivi hanno rimosso questo Mac dall’account. Rimuovi qui questo profilo, poi collega di nuovo questo Mac."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seus outros dispositivos removeram este dispositivo da conta. Remova este perfil aqui e vincule este dispositivo novamente."
+            "value": "Seus outros dispositivos removeram este Mac da conta. Remova este perfil aqui e vincule este Mac novamente."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Другие ваши устройства удалили это устройство из аккаунта. Удалите этот профиль здесь, затем снова привяжите устройство."
+            "value": "Другие ваши устройства удалили этот Mac из аккаунта. Удалите этот профиль здесь, затем снова привяжите этот Mac."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diğer cihazlarınız bu cihazı hesaptan kaldırdı. Bu profili burada kaldırın, ardından bu cihazı yeniden bağlayın."
+            "value": "Diğer cihazlarınız bu Mac’i hesaptan kaldırdı. Bu profili buradan kaldırın, ardından bu Mac’i yeniden bağlayın."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你的其他设备已将此设备从账户中移除。请在此移除该个人资料，然后重新关联此设备。"
+            "value": "你的其他设备已将这台 Mac 从账户中移除。请在此移除该个人资料，然后重新关联这台 Mac。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "你的其他裝置已將此裝置從帳號中移除。請在此移除該個人檔案，然後重新連結此裝置。"
+            "value": "你的其他裝置已將這部 Mac 從帳號中移除。請在此移除該個人檔案，然後重新連結這部 Mac。"
           }
         }
       }
@@ -176799,6 +181481,72 @@
         }
       }
     },
+    "Your saved identity and completed changes will be kept.": {
+      "comment": "What stays on the account while sign-in is closing.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine gespeicherte Identität und abgeschlossene Änderungen bleiben erhalten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se conservarán tu identidad guardada y los cambios completados."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tallennettu identiteettisi ja tehdyt muutokset säilyvät."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre identité enregistrée et les modifications terminées seront conservées."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’identità salvata e le modifiche completate saranno conservate."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua identidade salva e as alterações concluídas serão mantidas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранённая личность и выполненные изменения останутся."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kayıtlı kimliğin ve tamamlanan değişiklikler korunacak."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存的身份和已完成的更改将被保留。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已儲存的身分和已完成的變更將被保留。"
+          }
+        }
+      }
+    },
     "Your search and IP address are sent to GIPHY. Opening a received GIF also contacts GIPHY.": {
       "extractionState": "manual",
       "localizations": {
@@ -177065,6 +181813,72 @@
         }
       }
     },
+    "Your signer declined the request. To try again, enter a bunker link from your signer app.": {
+      "comment": "Remote signer pairing failure and recovery after the bunker link has been used.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Signer hat die Anfrage abgelehnt. Gib einen Bunker-Link aus deiner Signer-App ein, um es erneut zu versuchen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu firmante rechazó la solicitud. Para volver a intentarlo, introduce un enlace bunker de tu app firmante."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allekirjoittajasi hylkäsi pyynnön. Yritä uudelleen syöttämällä bunker-linkki allekirjoitussovelluksestasi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre signataire a refusé la demande. Pour réessayer, saisissez un lien bunker provenant de votre application de signature."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il firmatario ha rifiutato la richiesta. Per riprovare, inserisci un link bunker dalla tua app di firma."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu assinador recusou a solicitação. Para tentar de novo, insira um link bunker do seu app assinador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подписант отклонил запрос. Чтобы повторить попытку, введите ссылку bunker из приложения для подписи."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İmzalayıcınız isteği reddetti. Yeniden denemek için imzalayıcı uygulamanızdan bir bunker bağlantısı girin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的签名器拒绝了请求。若要重试，请输入来自签名器应用的 bunker 链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的簽章器拒絕了要求。若要再試一次，請輸入來自簽章器 App 的 bunker 連結。"
+          }
+        }
+      }
+    },
     "Your signer didn’t answer in time. Check it and try again.": {
       "extractionState": "manual",
       "localizations": {
@@ -177126,6 +181940,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "您的簽署器未及時回應。請檢查後重試。"
+          }
+        }
+      }
+    },
+    "Your signer didn’t answer in time. Check that it’s open and online, then enter a bunker link.": {
+      "comment": "Remote signer pairing failure and recovery after the bunker link has been used.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Signer hat nicht rechtzeitig geantwortet. Prüfe, ob er geöffnet und online ist, und gib dann einen Bunker-Link ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu firmante no respondió a tiempo. Comprueba que esté abierto y en línea y luego introduce un enlace bunker."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allekirjoittajasi ei vastannut ajoissa. Tarkista, että se on auki ja verkossa, ja syötä sitten bunker-linkki."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre signataire n’a pas répondu à temps. Vérifiez qu’il est ouvert et en ligne, puis saisissez un lien bunker."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo firmatario non ha risposto in tempo. Verifica che sia aperto e online, quindi inserisci un link bunker."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu assinador não respondeu a tempo. Verifique se ele está aberto e online e insira um link bunker."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подписант не ответил вовремя. Убедитесь, что он открыт и подключён к сети, затем введите ссылку bunker."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İmzalayıcınız zamanında yanıt vermedi. Açık ve çevrimiçi olduğundan emin olun, ardından bir bunker bağlantısı girin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的签名器未能及时响应。请确认签名器已打开且在线，然后输入 bunker 链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的簽章器未及時回應。請確認簽章器已開啟且在線上，然後輸入 bunker 連結。"
           }
         }
       }
@@ -177461,6 +182341,72 @@
         }
       }
     },
+    "Your signer returned a different profile. Check the active profile in your signer app, then enter the correct bunker link.": {
+      "comment": "Wrong profile during pairing. Check the profile and enter the correct bunker link.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Signer hat ein anderes Profil zurückgegeben. Prüfe, welches Profil in deiner Signer-App aktiv ist, und gib dann den richtigen Bunker-Link ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu firmante devolvió un perfil diferente. Comprueba qué perfil está activo en tu app firmante e introduce el enlace bunker correcto."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allekirjoittajasi palautti eri profiilin. Tarkista, mikä profiili on käytössä allekirjoitussovelluksessasi, ja syötä sitten oikea bunker-linkki."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre signataire a renvoyé un autre profil. Vérifiez quel profil est actif dans votre application de signature, puis saisissez le bon lien bunker."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il firmatario ha restituito un profilo diverso. Controlla quale profilo è attivo nell’app di firma, poi inserisci il link bunker corretto."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu assinador retornou outro perfil. Confira qual perfil está ativo no seu app assinador e insira o link bunker correto."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подписант вернул другой профиль. Проверьте, какой профиль активен в приложении для подписи, затем введите правильную ссылку bunker."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İmzalayıcınız farklı bir profil döndürdü. İmzalayıcı uygulamanızda hangi profilin etkin olduğunu kontrol edin ve ardından doğru bunker bağlantısını girin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的签名器返回了另一个个人资料。请检查签名器应用当前使用的是哪个个人资料，然后输入正确的 bunker 链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的簽章器傳回了不同的個人資料。請檢查簽章器 App 目前使用的是哪個個人資料，然後輸入正確的 bunker 連結。"
+          }
+        }
+      }
+    },
     "Your signer signed this account out. Connect it again to continue.": {
       "comment": "NIP-46 error: the remote signer logged this account out.",
       "extractionState": "manual",
@@ -177653,6 +182599,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "你將退出群組，需要新的邀請才能重新加入。"
+          }
+        }
+      }
+    },
+    "You’ll review permissions before connecting.": {
+      "comment": "Sign In hint below a pasted bunker link.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vor dem Verbinden prüfst du die Berechtigungen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisarás los permisos antes de conectarte."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarkistat oikeudet ennen yhteyden muodostamista."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous vérifierez les autorisations avant la connexion."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prima di connetterti, esaminerai le autorizzazioni."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você vai revisar as permissões antes de se conectar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перед подключением вы проверите разрешения."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağlanmadan önce izinleri gözden geçireceksiniz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接前，你将查看所需的权限。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連線前，你將檢視所需的權限。"
           }
         }
       }
@@ -178645,72 +183657,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "自動下載、媒體、附件"
-          }
-        }
-      }
-    },
-    "Auto-Read New Messages": {
-      "comment": "Read Aloud: the message action, its transport above the composer and its notices.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Neue Nachrichten automatisch vorlesen"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Leer mensajes nuevos automáticamente"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lue uudet viestit automaattisesti"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lire automatiquement les nouveaux messages"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Leggi automaticamente i nuovi messaggi"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ler novas mensagens automaticamente"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Автоматически читать новые сообщения вслух"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yeni Mesajları Otomatik Oku"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自动朗读新消息"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自動朗讀新訊息"
           }
         }
       }

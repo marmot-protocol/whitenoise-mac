@@ -28,70 +28,86 @@ struct ProfileChooserView: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        Form {
-            Section {
-                ProfileChooserHeader()
-            }
+        let column = VStack(spacing: OnboardingLayout.groupSpacing) {
+            VStack(spacing: OnboardingLayout.groupSpacing) {
+                ProfileChooserHeader(isBusy: isBusy)
 
-            Section {
-                ForEach(accounts) { account in
-                    Button {
-                        onChoose(account)
-                    } label: {
-                        ProfileChooserRow(account: account)
+                LazyVStack(spacing: 0) {
+                    ForEach(accounts) { account in
+                        if account.id != accounts.first?.id {
+                            Divider()
+                                .padding(.leading, ProfileChooserRow.textInset)
+                                .padding(.trailing, ProfileChooserRow.inset)
+                        }
+                        Button {
+                            onChoose(account)
+                        } label: {
+                            ProfileChooserRow(account: account)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isBusy)
                 }
-            }
-
-            Section {
-                WNPrimaryButton(
-                    L10n.string("Add Profile", locale: locale),
-                    systemImage: "person.crop.circle.badge.plus",
-                    action: onAddProfile
-                )
-                .frame(maxWidth: .infinity)
+                .background(WNColor.fillSecondary)
+                .clipShape(.rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous))
                 .disabled(isBusy)
             }
+            .frame(maxHeight: .infinity)
+
+            OnboardingActionButton(
+                title: L10n.string("Add Profile…", locale: locale),
+                tier: .secondary,
+                action: onAddProfile
+            )
+            .onboardingPaneControls()
+            .disabled(isBusy)
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-        .frame(maxWidth: 520)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: OnboardingLayout.contentWidth)
+        .padding(.vertical, OnboardingLayout.cardBottomInset)
+
+        // A short roster centres above Add Profile. Once it no longer fits,
+        // scroll the whole column so every profile and the action remain reachable.
+        ViewThatFits(in: .vertical) {
+            column
+            OnboardingCardScroll { _ in column }
+        }
+        .frame(maxWidth: .infinity, maxHeight: OnboardingLayout.cardHeight)
     }
 }
 
-/// The chooser's opening: what happened and what to do next, in iOS's words.
+/// Keep the heading in place while the roster updates.
 private struct ProfileChooserHeader: View {
     @Environment(\.locale) private var locale
+    let isBusy: Bool
 
     var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "person.crop.circle.badge.checkmark")
-                .wnFont(.medium28)
-                .foregroundStyle(WNColor.backgroundContentPrimary)
-                .accessibilityHidden(true)
-            Text(L10n.string("Choose a profile", locale: locale))
-                .wnFont(.semiBold18)
-                .foregroundStyle(WNColor.backgroundContentPrimary)
-            Text(L10n.string("Choose a signed-in profile, or add a new one.", locale: locale))
-                .wnFont(.medium12)
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(spacing: OnboardingLayout.actionSpacing) {
+            Text(L10n.string("Choose a Profile", locale: locale))
+                .font(.title3.weight(.semibold))
+            HStack(spacing: 8) {
+                if isBusy {
+                    ProgressView().controlSize(.small)
+                    Text(L10n.string("Updating profiles…", locale: locale))
+                } else {
+                    Text(L10n.string("These profiles are still signed in on this Mac.", locale: locale))
+                }
+            }
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
+        .multilineTextAlignment(.center)
     }
 }
 
 /// One signed-in profile: avatar, name and the start and end of its key.
 private struct ProfileChooserRow: View {
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovered = false
     let account: AccountItem
+    static let inset: CGFloat = 12
+    static let textInset = inset + MessagesLayout.settingsProfileAvatarSize + inset
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Self.inset) {
             ProfileImageAvatarView(
                 seed: account.accountIdHex,
                 initials: account.initials,
@@ -101,22 +117,25 @@ private struct ProfileChooserRow: View {
                 accountRef: account.accountRef
             )
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(account.displayName)
-                    .wnFont(.medium14)
-                    .foregroundStyle(WNColor.backgroundContentPrimary)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                 CopyableKeyLabel(accountIdHex: account.accountIdHex, showsCopyButton: false)
             }
 
             Spacer(minLength: 0)
 
-            Image(systemName: "chevron.right")
-                .wnFont(.medium12)
-                .foregroundStyle(WNColor.backgroundContentTertiary)
+            Image(systemName: "chevron.forward")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
         }
-        .padding(.vertical, 4)
+        .padding(Self.inset)
+        .background(isEnabled && isHovered ? WNColor.fillSecondaryHover : .clear)
         .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
     }
 }
 

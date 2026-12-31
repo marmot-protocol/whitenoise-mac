@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 /// The profile step's screen: `whitenoise-ios`'s `IdentityProfileSetupView` in its account-setup
 /// mode, laid out as the Sign Up pane is. While MarmotKit lets the profile be edited it *is* that
-/// pane — the photo over its pill where the mark would be, the privacy card, Name and
+/// pane — the photo over its pill, the privacy note below Name and
 /// About, and the button that publishes them — under the step's progress and heading, with Not
 /// Now above Save when the step is optional. Otherwise it explains why the
 /// profile could not be loaded and offers a retry.
@@ -55,12 +55,8 @@ struct AccountSetupProfileStep: View {
 
     private func profileLayout(_ model: ProfilePresentation) -> some View {
         let plan = model.plan
-        let hasEdits = hasUnsavedEdits
-        // Discard and Skip on a new draft adds a warning above the form. Let it use the
-        // space freed by the old error. A proposal already has an introduction there.
         let holdFormHeight =
-            active == Self.savingKey || active == Self.discardingKey
-            || (active == Self.skippingKey && (!hasEdits || plan.profile != nil))
+            active == Self.savingKey || active == Self.discardingKey || active == Self.skippingKey
         return AccountSetupStepLayout {
             if plan.canEdit {
                 VStack(spacing: AccountSetupProfileAvatar.headingSpacing) {
@@ -87,7 +83,7 @@ struct AccountSetupProfileStep: View {
                 AccountSetupStepTitle(step: .profile)
             }
         } content: {
-            let introKeys = model.introKeys(hasEdits: hasEdits, locale: locale)
+            let introKeys = model.introKeys(locale: locale)
             let intro = AccountSetupProfileIntro(messageKeys: introKeys, isLoading: model.showsProgress)
             if plan.canEdit {
                 editableProfile(model, intro: intro, holding: holdFormHeight)
@@ -170,18 +166,19 @@ struct AccountSetupProfileStep: View {
         if plan.canSkip {
             // Asking to discard edits is not yet a skip. Keep the form still until consent.
             let isSkipping = active == Self.skippingKey
+            let canSkip = isEnabled && cropModel == nil
             OnboardingActionButton(
                 title: L10n.string(isSkipping ? Self.skippingKey : "Not Now", locale: locale),
                 tier: .plain, isLoading: isSkipping
             ) {
-                guard isEnabled else { return }
+                guard canSkip else { return }
                 if hasUnsavedEdits {
                     pendingConfirmation = .skip
                 } else {
                     skipProfile()
                 }
             }
-            .disabled(!isEnabled)
+            .disabled(!canSkip)
         }
         if plan.canCancelRepair {
             profileButton("Discard Changes", working: Self.discardingKey, tier: .secondary) {
@@ -244,10 +241,9 @@ struct AccountSetupProfileStep: View {
                     }
                 )
             case .failure(let error):
-                photoError = UserFacingError.message(for: error)
+                photoError = OnboardingPhotoImport.message(for: error)
             }
         }
-        .avatarCropSheet($cropModel)
         .onAppear(perform: prefill)
         .accountSetupStepBack(.backToSetup(back), isEnabled: isEnabled)
         // Toolbar Back, ⌘[ and Escape all ask through `.discard`; Not Now on an edited form skips
@@ -261,6 +257,7 @@ struct AccountSetupProfileStep: View {
                 cancelTitle: L10n.string(pending == .skip ? "Keep Editing" : "Cancel", locale: locale)
             )
         }
+        .modifier(OnboardingPhotoCrop(pending: $cropModel, error: $photoError))
         // A question whose answer can no longer be carried out, or that has nothing left to
         // discard, goes away: MarmotKit started work (Back and Not Now are off meanwhile), or the
         // step stopped being skippable.
@@ -347,7 +344,7 @@ struct AccountSetupProfileStep: View {
             return keys
         }
 
-        func introKeys(hasEdits: Bool, locale: Locale) -> [String] {
+        func introKeys(locale: Locale) -> [String] {
             if showsProgress { return [plan.retryProgressKey] }
             if isRetrying {
                 // An interrupted publication may already have reached some relays.
@@ -359,9 +356,6 @@ struct AccountSetupProfileStep: View {
             if plan.offersNoAction { return [contextKey(locale: locale)].compactMap { $0 } }
             let isSkipping = active == AccountSetupProfileStep.skippingKey
             if !plan.canEdit && isSkipping { return [plan.resultKey] }
-            if isSkipping && hasEdits {
-                return ["Your name, photo, and About won’t be saved."]
-            }
             guard plan.profile != nil, plan.canEdit else { return [] }
             return isWorking ? ["These changes haven’t been shared yet."] : plan.messageKeys
         }
@@ -397,7 +391,7 @@ struct AccountSetupProfileStep: View {
 
     /// Skip directly on an untouched form, or after the user agrees to discard edits.
     private func skipProfile() {
-        guard isEnabled, plan.canSkip else { return }
+        guard isEnabled, cropModel == nil, plan.canSkip else { return }
         photoError = nil
         active = Self.skippingKey
         Task {
@@ -408,6 +402,10 @@ struct AccountSetupProfileStep: View {
 
     /// Back to the checklist: straight away from an untouched form, after asking otherwise.
     private func back() {
+        if cropModel != nil {
+            cropModel = nil
+            return
+        }
         if hasUnsavedEdits {
             pendingConfirmation = .discard
         } else {
@@ -428,9 +426,8 @@ struct AccountSetupProfileStep: View {
     }
 }
 
-/// The profile screen's hero under its heading, where Sign Up has its own: the draft avatar over
-/// the pill that changes it, with Remove beside it once there is a photo. See
-/// `OnboardingSignUpAvatar`.
+/// The draft avatar and its photo control. Setup keeps the crop locally until Save, so its only
+/// source is a file. Once a photo is staged, Change Photo offers replacement and removal.
 struct AccountSetupProfileAvatar: View {
     /// Between the screen's heading and this avatar.
     static let headingSpacing: CGFloat = 16
@@ -448,26 +445,21 @@ struct AccountSetupProfileAvatar: View {
             ProfileDraftAvatarView(image: avatar, displayName: displayName, size: OnboardingLayout.signUpAvatarSize)
                 .accessibilityHidden(true)
 
-            // Straight to the file panel rather than Sign Up's source menu: this step holds the
-            // cropped photo itself until Save, and the web picker can only hand its pick to the
-            // sign-up draft or to the signed-in account. The ellipsis says a panel opens first.
-            HStack(spacing: 8) {
-                Button(action: choosePhoto) {
-                    OnboardingActionLabel(
-                        title: L10n.string(avatar == nil ? "Add Photo…" : "Change Photo…", locale: locale),
-                        isLoading: false, fillsWidth: false)
-                }
-                .accessibilityIdentifier("onboarding.account-setup.photo")
-                if avatar != nil {
-                    Button(action: removePhoto) {
+            Group {
+                if avatar == nil {
+                    Button(action: choosePhoto) {
                         OnboardingActionLabel(
-                            title: L10n.string("Remove Photo", locale: locale), isLoading: false, fillsWidth: false)
+                            title: L10n.string("Add Photo…", locale: locale), isLoading: false, fillsWidth: false)
+                    }
+                } else {
+                    ProfileImageSourcePullDown(chooseFile: choosePhoto, removePhoto: removePhoto) {
+                        Text(L10n.string("Change Photo", locale: locale))
                     }
                 }
             }
-            .onboardingActionTier(.secondary)
-            .controlSize(OnboardingLayout.signUpPhotoPillControlSize)
+            .accessibilityIdentifier("onboarding.account-setup.photo")
             .disabled(!isEnabled)
+            .modifier(PhotoImportControl())
             .onboardingPhotoControl(error: photoError)
         }
         .frame(maxWidth: .infinity)
@@ -498,7 +490,7 @@ struct AccountSetupProfileIntro: View {
     }
 }
 
-/// The form itself: Name and About with the privacy card under them, as on the sign-up pane (M-108).
+/// Name and About share the inline privacy explanation with Sign Up (M-108).
 struct AccountSetupProfileForm: View {
     @Environment(\.locale) private var locale
     @Binding var displayName: String
@@ -508,9 +500,6 @@ struct AccountSetupProfileForm: View {
     @State private var openedWithName: Bool?
     /// Mirrors whether About has keyboard focus, for the screen's Return default.
     var isAboutFocused: Binding<Bool> = .constant(false)
-    /// Whether the privacy card starts open. Always closed on screen; previews and the layout
-    /// tests open it to check the screen still scrolls to Save.
-    var isPrivacyNoteInitiallyExpanded = false
     @FocusState private var aboutHasFocus: Bool
 
     var body: some View {
@@ -544,7 +533,7 @@ struct AccountSetupProfileForm: View {
             }
             .tint(WNColor.textPrimary)
 
-            ProfilePrivacyNote(isExpanded: isPrivacyNoteInitiallyExpanded)
+            ProfilePrivacyNote()
         }
         .onAppear { openedWithName = startsWithName }
         .onChange(of: aboutHasFocus) { _, focused in isAboutFocused.wrappedValue = focused }

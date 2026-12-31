@@ -111,6 +111,17 @@ private final class Listening {
         tail?.send(.window(window(ids, firstUnread: firstUnread)))
     }
 
+    /// What the passage's own feed shows around it.
+    func surround(_ ids: [String], group: String = "a", hasMoreAfter: Bool = false) {
+        var shown = window(ids, group: group)
+        shown.hasMoreAfter = hasMoreAfter
+        surround(shown)
+    }
+
+    func surround(_ window: ReadAloudWindow) {
+        feeds.last { $0.target != .tail && !$0.isStopped }?.send(.window(window))
+    }
+
     var spoken: [String] { speaker.spoken.map(\.text) }
 }
 
@@ -337,6 +348,7 @@ struct ReadAloudContinuationTests {
         #expect(listening.feed(following: "1") != nil)
 
         listening.tail?.send(.window(window(["1", "2", "3"], group: "b")))
+        listening.surround(["1"], group: "b")
         listening.speaker.finishLast()
         listening.speaker.finishLast()
         #expect(listening.spoken == ["Message 1.", "Message 2.", "Message 3."])
@@ -353,6 +365,7 @@ struct ReadAloudContinuationTests {
         model.conversationWasReplaced(groupIdHex: "a", by: "b")
         model.start(request("1", group: "b"))
         #expect(model.queue.requests.map(\.groupIdHex) == ["b", "b"])
+        listening.surround(["1"], group: "b")
         listening.speaker.finishLast()
         #expect(!model.isReadingAnotherChat)
         listening.speaker.finishLast()
@@ -382,6 +395,7 @@ struct ReadAloudContinuationTests {
         listening.show(["1", "2"])
         listening.show(["1", "2", "3"])
         #expect(listening.spoken == ["Message 1."])
+        listening.surround(["1"])
         listening.speaker.finishLast()
         listening.speaker.finishLast()
         #expect(listening.spoken == ["Message 1.", "Message 2.", "Message 3."])
@@ -439,12 +453,111 @@ struct ReadAloudContinuationTests {
         #expect(!listening.model.isActive)
     }
 
-    @Test func aChatNotOptedInReadsOneMessage() {
+    // MARK: Reading on from a chosen message
+
+    @Test func aChosenMessageIsFollowedByEveryOneAfterItWithoutAutoRead() {
+        let listening = Listening()
+        listening.open("a")
+        listening.model.start(request("2"))
+        #expect(listening.tail == nil)
+        #expect(!listening.model.canGoToNextSentence)
+        listening.surround(["1", "2", "3", "4"])
+        #expect(listening.model.canGoToNextSentence)
+        listening.speaker.finishLast()
+        listening.surround(["1", "2", "3", "4"])
+        listening.open("b")
+        listening.speaker.finishLast()
+        // One that arrives meanwhile is after them too.
+        listening.surround(["1", "2", "3", "4", "5"])
+        listening.speaker.finishLast()
+        listening.surround(["1", "2", "3", "4", "5"])
+        #expect(!listening.model.canGoToNextSentence)
+        listening.speaker.finishLast()
+        #expect(listening.spoken == ["Message 2.", "Message 3.", "Message 4.", "Message 5."])
+        #expect(!listening.model.isActive)
+        #expect(listening.feeds.allSatisfy { $0.isStopped })
+    }
+
+    @Test func readingOnWaitsForTheChatToBeRead() {
         let listening = Listening()
         listening.open("a")
         listening.model.start(request("1"))
-        #expect(listening.tail == nil)
         listening.speaker.finishLast()
+        #expect(listening.model.isReading(messageId: "1"))
+        listening.model.pause()
+        listening.model.resume()
+        #expect(listening.spoken == ["Message 1."])
+        listening.surround(["1", "2"])
+        #expect(listening.spoken == ["Message 1.", "Message 2."])
+
+        listening.surround(["1", "2", "3"])
+        listening.model.stop()
+        #expect(!listening.model.isActive)
+        #expect(listening.spoken.count == 2)
+    }
+
+    @Test func readingOnPassesOverWhatIsNotToBeRead() {
+        let listening = Listening()
+        listening.open("a")
+        listening.hidden = ["4"]
+        var blocked = row("5")
+        blocked = ReadAloudWindow.Row(
+            messageId: "5", senderAccountIdHex: "mallory", source: blocked.source, receivedAt: testNow,
+            request: blocked.request)
+        listening.blocked = ["mallory"]
+        listening.model.start(request("1"))
+        listening.surround(
+            ReadAloudWindow(rows: [
+                row("1"), row("2", isReadable: false), row("3", isDeleted: true), row("4"), blocked, row("6"),
+            ]))
+        listening.speaker.finishLast()
+        #expect(listening.spoken == ["Message 1.", "Message 6."])
+    }
+
+    @Test func readingOnLooksPastALongRunWithNothingToRead() {
+        let listening = Listening()
+        listening.open("a")
+        listening.model.start(request("1"))
+        listening.surround(
+            ReadAloudWindow(
+                rows: [row("1"), row("2", isReadable: false), row("3", isReadable: false)], hasMoreAfter: true))
+        listening.speaker.finishLast()
+        #expect(listening.feed(following: "3") != nil)
+        listening.surround(["2", "3", "4"])
+        #expect(listening.spoken == ["Message 1.", "Message 4."])
+
+        // The same with nothing further on ends the session.
+        listening.surround(ReadAloudWindow(rows: [row("4"), row("5", isReadable: false)], hasMoreAfter: true))
+        listening.speaker.finishLast()
+        listening.surround(ReadAloudWindow(rows: [row("4"), row("5", isReadable: false)]))
+        #expect(!listening.model.isActive)
+    }
+
+    @Test func readingOnWaitsForTheBlockList() {
+        let listening = Listening()
+        listening.blocked = nil
+        listening.open("a")
+        listening.model.start(request("1"))
+        listening.surround(["1", "2"])
+        listening.speaker.finishLast()
+        #expect(listening.spoken == ["Message 1."])
+        listening.blocked = []
+        listening.model.recheckSources()
+        #expect(listening.spoken == ["Message 1.", "Message 2."])
+    }
+
+    @Test func readingOnAndAutoReadSayEachMessageOnce() {
+        let listening = Listening(autoRead: ["a"])
+        listening.open("a")
+        listening.show(["1", "2", "3"])
+        listening.model.start(request("1"))
+        listening.show(["1", "2", "3", "4"])
+        listening.surround(["1", "2", "3", "4"])
+        for _ in 0..<4 {
+            listening.speaker.finishLast()
+            listening.surround(["1", "2", "3", "4"])
+        }
+        #expect(listening.spoken == ["Message 1.", "Message 2.", "Message 3.", "Message 4."])
         #expect(!listening.model.isActive)
     }
 
@@ -456,6 +569,7 @@ struct ReadAloudContinuationTests {
         listening.model.pause()
         listening.show(["1", "2"])
         #expect(listening.spoken == ["Message 1."])
+        listening.surround(["1"])
         listening.model.nextSentence()
         #expect(listening.model.isReading(messageId: "2"))
         #expect(listening.spoken == ["Message 1."])
@@ -473,6 +587,7 @@ struct ReadAloudContinuationTests {
         #expect(listening.saved == [])
         #expect(listening.model.queue.isEmpty)
         #expect(listening.model.isPlaying)
+        listening.surround(["1"])
         listening.speaker.finishLast()
         #expect(!listening.model.isActive)
         #expect(listening.spoken == ["Message 1."])
@@ -634,6 +749,7 @@ struct ReadAloudContinuationTests {
         #expect(listening.tail == nil)
         listening.model.start(request("1"))
         listening.show(["1"])
+        listening.surround(["1"])
         listening.speaker.finishLast()
         listening.show(["1", "2"])
         #expect(listening.spoken == ["Message 1.", "Message 2."])
@@ -645,6 +761,7 @@ struct ReadAloudContinuationTests {
         listening.model.start(request("1"))
         listening.open("b", firstUnread: "9")
         #expect(listening.tail == nil)
+        listening.surround(["1"])
         listening.speaker.finishLast()
         // From here on the open chat is followed, for what arrives and not for what was there.
         #expect(listening.tail?.groupIdHex == "b")
@@ -657,6 +774,7 @@ struct ReadAloudContinuationTests {
         listening.open("a")
         listening.model.start(request("1"))
         listening.open("b", firstUnread: "7")
+        listening.surround(["1"])
         listening.speaker.finishLast()
         let unread = window(["6", "7", "8", "9"], group: "b", firstUnread: "7")
         listening.tail?.send(.window(unread))

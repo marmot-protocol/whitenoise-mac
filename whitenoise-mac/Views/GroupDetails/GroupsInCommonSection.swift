@@ -54,6 +54,7 @@ struct GroupsInCommonSection: View {
                                 initials: commonGroup.title,
                                 sanitizedPictureURL: commonGroup.sanitizedPictureURL,
                                 localImagePayload: commonGroup.groupImagePayload,
+                                asset: commonGroup.avatarAsset,
                                 size: 34,
                                 isSelected: false
                             )

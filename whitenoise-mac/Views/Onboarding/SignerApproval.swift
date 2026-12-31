@@ -3,7 +3,6 @@
 //  whitenoise-mac
 //
 
-import AppKit
 import SwiftUI
 
 /// The host owns navigation and the running command. Approval gets the whole body and footer.
@@ -49,31 +48,19 @@ struct SignerApprovalButtons: View {
     let onAcknowledge: () -> Void
     var onCancel: (() -> Void)?
 
-    private var isRepeatedClick: Bool {
-        guard let event = NSApp.currentEvent,
-            event.type == .leftMouseDown || event.type == .leftMouseUp
-        else { return false }
-        return event.clickCount > 1
-    }
-
     var body: some View {
-        OnboardingActionButton(title: L10n.string("I’ve Finished", locale: locale), tier: .secondary) {
-            guard !isRepeatedClick else { return }
-            onAcknowledge()
-        }
+        OnboardingActionButton(
+            title: L10n.string("I’ve Finished", locale: locale), tier: .secondary, action: onAcknowledge
+        )
         .accessibilityIdentifier("remote-signer.complete-auth")
 
         OnboardingActionButton(title: L10n.string("Open Approval Page", locale: locale)) {
-            guard !isRepeatedClick else { return }
             openURL(challenge.url)
         }
         .accessibilityIdentifier("remote-signer.open-auth-url")
 
         if let onCancel {
-            OnboardingActionButton(title: L10n.string("Cancel", locale: locale), tier: .secondary) {
-                guard !isRepeatedClick else { return }
-                onCancel()
-            }
+            OnboardingActionButton(title: L10n.string("Cancel", locale: locale), tier: .secondary, action: onCancel)
         }
     }
 }

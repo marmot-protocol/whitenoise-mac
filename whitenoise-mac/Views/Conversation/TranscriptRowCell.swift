@@ -111,6 +111,7 @@ struct TranscriptRowCell: View {
         .holdingInviteImages(
             chatID: conversationModel.groupIdHex, isPendingInvitation: mediaAutoDownloadPolicy.isPendingInvitation
         )
+        .environment(\.avatarAssetStore, session.accountScope?.avatarAssets)
         .environment(\.inviteImageReveals, session.accountScope?.inviteImageReveals)
         .environment(\.lockdownAvatarReveals, session.accountScope?.lockdownAvatarReveals)
     }
