@@ -6143,7 +6143,7 @@ struct GroupsTests: WorkspaceTestSupport {
 
         #expect(resolved)
         #expect(state.isNewChatComposerVisible)
-        #expect(state.pendingDeepLinkProfileReference == nil)
+        #expect(state.pendingDeepLink?.reference == nil)
         #expect(state.resolvedNewChatRecipient?.npub == "npub1alyce")
         #expect(activationRecorder.requests == [false])
     }
@@ -6162,11 +6162,50 @@ struct GroupsTests: WorkspaceTestSupport {
         state.handleDeepLinkURL(URL(string: "marmot://profile/npub1alyce?from=qr")!, onQueued: notice.present)
 
         #expect(state.phase == .onboarding)
-        #expect(state.pendingDeepLinkProfileReference == "npub1alyce")
+        #expect(state.pendingDeepLink?.reference == "npub1alyce")
         #expect(notice.presentation == .presented)
         #expect(state.backgroundStatus == nil)
         #expect(!state.isNewChatComposerVisible)
         #expect(activationRecorder.requests.isEmpty)
+    }
+
+    @MainActor
+    @Test(arguments: [true, false])
+    func queuedLinkReminderDuringChatEntry(reopenAddProfile: Bool) async throws {
+        let gate = GatedLocalNotificationCenter()
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        let query = "nostr:npub1alyce"
+        runtime.installNormalizedMemberRef(
+            query: query, accountIdHex: String(repeating: "a", count: 64), npub: "npub1alyce")
+        let state = WorkspaceState(localNotificationCenter: gate, clientFactory: { runtime })
+        let notice = ChatLinkNoticeViewModel()
+        await state.bootstrap()
+        state.showAccountOnboarding()
+        let url = try #require(URL(string: "marmot://profile/npub1alyce"))
+        state.handleDeepLinkURL(url, onQueued: notice.present)
+        state.leaveAccountOnboarding(returningToSettings: false)
+        #expect(notice.showsBanner(in: state))
+
+        // Finishing setup also returns to Chats, but the link is about to open.
+        state.showAccountOnboarding()
+        gate.gateEnabled = true
+        let entry = Task { await state.activateReadyState() }
+        #expect(await waitFor { gate.didReachGate })
+        #expect(state.phase == .ready)
+        #expect(state.pendingDeepLink?.reference == "npub1alyce")
+        #expect(!notice.showsBanner(in: state))
+        if reopenAddProfile { state.showAccountOnboarding() }
+        gate.gateEnabled = false
+        gate.releaseGate()
+        await entry.value
+        if reopenAddProfile {
+            state.leaveAccountOnboarding(returningToSettings: false)
+            #expect(notice.showsBanner(in: state))
+            #expect(state.pendingDeepLink?.reference == "npub1alyce")
+            return
+        }
+        #expect(await waitFor { state.resolvedNewChatRecipient?.sourceQuery == query })
+        #expect(state.pendingDeepLink?.reference == nil)
     }
 
     @MainActor
@@ -6200,14 +6239,14 @@ struct GroupsTests: WorkspaceTestSupport {
         let dismissed = try #require(await host.steadyDrawing())
         #expect(!DrawnText.contains("Chat Link", in: dismissed))
         #expect(DrawnText.contains("White Noise", in: dismissed))
-        #expect(state.pendingDeepLinkProfileReference == "npub1alyce")
+        #expect(state.pendingDeepLink?.reference == "npub1alyce")
 
         state.showLogin()
         state.loginIdentity = "nsec1desktop"
         await state.login()
         #expect(await waitFor { state.resolvedNewChatRecipient?.sourceQuery == query })
         #expect(state.isNewChatComposerVisible)
-        #expect(state.pendingDeepLinkProfileReference == nil)
+        #expect(state.pendingDeepLink?.reference == nil)
     }
 
     @MainActor
@@ -6228,7 +6267,7 @@ struct GroupsTests: WorkspaceTestSupport {
         state.handleDeepLinkURL(URL(string: "marmot://profile/npub1alyce?from=qr")!) {
             Issue.record("Unexpected onboarding notice")
         }
-        #expect(state.pendingDeepLinkProfileReference == "npub1alyce")
+        #expect(state.pendingDeepLink?.reference == "npub1alyce")
         #expect(state.resolvedNewChatRecipient == nil)
         #expect(activationRecorder.requests.isEmpty)
 
@@ -6239,7 +6278,7 @@ struct GroupsTests: WorkspaceTestSupport {
 
         #expect(resolved)
         #expect(state.isNewChatComposerVisible)
-        #expect(state.pendingDeepLinkProfileReference == nil)
+        #expect(state.pendingDeepLink?.reference == nil)
         #expect(activationRecorder.requests.isEmpty)
     }
 
@@ -6257,7 +6296,7 @@ struct GroupsTests: WorkspaceTestSupport {
         }
 
         #expect(state.backgroundStatus == "This link type is not supported.")
-        #expect(state.pendingDeepLinkProfileReference == nil)
+        #expect(state.pendingDeepLink?.reference == nil)
         #expect(!state.isNewChatComposerVisible)
         #expect(state.resolvedNewChatRecipient == nil)
     }

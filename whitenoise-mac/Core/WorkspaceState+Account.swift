@@ -212,6 +212,8 @@ extension WorkspaceState {
 
     func activateReadyState() async {
         await configureObservabilityRuntimeBestEffort()
+        // Chats can draw before the queued link opens after the reloads below.
+        pendingDeepLink?.isOpening = true
         phase = .ready
         await refreshNotificationAuthorizationStatus()
         await loadNotificationSettings()

@@ -156,7 +156,7 @@ final class WorkspaceState {
     /// reached `.ready` (cold start or signed out). Welcome observes whether a link is
     /// pending because a new link can reuse the same status text after the last one opened.
     /// Flushed by `flushPendingDeepLinkIfReady()` from `activateReadyState()`.
-    var pendingDeepLinkProfileReference: String?
+    var pendingDeepLink: PendingProfileLink?
 
     var activeAccountId: String? {
         didSet {

@@ -63,14 +63,12 @@ struct OnboardingWelcomeView: View {
         !workspace.isAuthenticating && !workspace.isOffline
     }
 
-    private static let groupSpacing: CGFloat = 24
-
     var body: some View {
         let error = workspace.isAuthenticating ? nil : workspace.lastError
         OnboardingScaffold(
             exit: exit,
             isExitEnabled: !workspace.isAuthenticating,
-            maximumHeroToContentSpacing: Self.groupSpacing
+            maximumHeroToContentSpacing: OnboardingLayout.titledHeroToContentSpacing
         ) {
             // The mark, the app's name and one line on what it is, centred with the actions as one
             // stack. The same on every entrance, Add Profile included (M-108).
@@ -95,7 +93,6 @@ struct OnboardingWelcomeView: View {
                         )
                     }
                 }
-                .padding(.bottom, Self.groupSpacing - OnboardingLayout.contentToActionsSpacing)
             }
         } actions: {
             OnboardingActionButton(

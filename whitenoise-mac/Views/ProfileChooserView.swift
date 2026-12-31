@@ -27,11 +27,9 @@ struct ProfileChooserView: View {
 
     @Environment(\.locale) private var locale
 
-    private static let groupSpacing: CGFloat = 24
-
     var body: some View {
-        let column = VStack(spacing: Self.groupSpacing) {
-            VStack(spacing: Self.groupSpacing) {
+        let column = VStack(spacing: OnboardingLayout.groupSpacing) {
+            VStack(spacing: OnboardingLayout.groupSpacing) {
                 ProfileChooserHeader(isBusy: isBusy)
 
                 LazyVStack(spacing: 0) {
@@ -70,29 +68,31 @@ struct ProfileChooserView: View {
         // scroll the whole column so every profile and the action remain reachable.
         ViewThatFits(in: .vertical) {
             column
-            OnboardingCardScroll { column }
+            OnboardingCardScroll { _ in column }
         }
         .frame(maxWidth: .infinity, maxHeight: OnboardingLayout.cardHeight)
     }
 }
 
-/// The status takes the title's place until the same profile rows can be chosen.
+/// Keep the heading in place while the roster updates.
 private struct ProfileChooserHeader: View {
     @Environment(\.locale) private var locale
     let isBusy: Bool
 
     var body: some View {
         VStack(spacing: OnboardingLayout.actionSpacing) {
+            Text(L10n.string("Choose a Profile", locale: locale))
+                .font(.title3.weight(.semibold))
             HStack(spacing: 8) {
                 if isBusy {
                     ProgressView().controlSize(.small)
+                    Text(L10n.string("Updating profiles…", locale: locale))
+                } else {
+                    Text(L10n.string("These profiles are still signed in on this Mac.", locale: locale))
                 }
-                Text(L10n.string(isBusy ? "Updating profiles…" : "Choose a Profile", locale: locale))
             }
-            .font(.title3.weight(.semibold))
-            Text(L10n.string("These profiles are still signed in on this Mac.", locale: locale))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .multilineTextAlignment(.center)
     }

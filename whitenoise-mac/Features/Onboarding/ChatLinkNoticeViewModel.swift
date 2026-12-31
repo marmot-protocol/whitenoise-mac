@@ -11,6 +11,11 @@ import Observation
 
     private(set) var presentation = Presentation.onboardingOnly
 
+    func showsBanner(in workspace: WorkspaceState) -> Bool {
+        presentation == .presented && workspace.phase == .ready
+            && workspace.pendingDeepLink?.isOpening == false && workspace.backgroundStatus == nil
+    }
+
     func present() {
         presentation = .presented
     }
