@@ -40,6 +40,44 @@ struct AvatarAssetTests {
     /// MDK seeds a prepared row's avatar with its cache key, which need not be the peer. Reading
     /// the peer back out of the seed listed one person twice in the compose flow — once under
     /// that key with their picture, once from a group roster under their npub without it.
+    @Test func chatListPublicationBeatsALatePolicyHoldInAnOpenProfile() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let scope = AccountScope(account: AccountItem.samples[0], runtime: runtime)
+        var row = chatListRow(groupIdHex: "dm", title: "Alice", preview: "", sender: "alice", timelineAt: 1)
+        row.conversationKind = .direct
+        var presented = Self.presentedRow(row, peerID: "alice")
+        let idle = AvatarAssetFfi(
+            target: "opaque-dm", reference: nil, availability: .missing, acquisition: .idle,
+            contentRevision: 0, byteCount: 0)
+        let ready = Self.asset(target: idle.target, reference: "published", byteCount: 1)
+        presented.avatarAsset = ready
+        runtime.avatarBytes = [Self.bytes(reference: "published", data: Data([1]))]
+        runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
+            rows: [presented],
+            presentationVersion: PresentationVersionFfi(accountStoreEpoch: Data(repeating: 1, count: 16), revision: 1))
+
+        let gate = AsyncFfiGate()
+        gate.isEnabled = true
+        defer { gate.release() }
+        runtime.requestAvatarAssetsHandler = { _ in
+            await gate.passIfArmed()
+            var held = idle
+            held.acquisition = .heldForPolicy
+            return [held]
+        }
+        let request = Task { await scope.avatarAssets.show(idle, allowRequest: true, hasImage: false) }
+        await gate.waitUntilReached()
+        scope.chatListModel.start()
+        defer { scope.chatListModel.stop() }
+        try #require(await waitFor { scope.avatarAssets.profileAsset("alice") == ready })
+        gate.release()
+        await request.value
+
+        let latest = scope.avatarAssets.current(idle)
+        #expect(scope.avatarAssets.payload(for: latest)?.data == Data([1]))
+        #expect(runtime.explicitAvatarRequests.isEmpty)
+    }
+
     @Test func directChatKeepsItsPeerWhenTheAvatarCacheKeyIsNotThePeer() {
         let peerHex = String(repeating: "a", count: 64)
         var row = chatListRow(

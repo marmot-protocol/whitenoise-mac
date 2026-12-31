@@ -862,6 +862,7 @@ private struct GroupDraftMemberRow: View {
                 seed: member.accountIdHex,
                 initials: member.title,
                 sanitizedPictureURL: member.sanitizedPictureURL,
+                profileID: member.accountIdHex,
                 size: 32,
                 isSelected: false
             )
@@ -1428,6 +1429,7 @@ private struct ComposeContactRow: View {
                         seed: avatarSeed,
                         initials: title,
                         sanitizedPictureURL: sanitizedPictureURL,
+                        profileID: avatarSeed,
                         size: MessagesLayout.chatRowAvatarSize,
                         isSelected: false
                     )
@@ -1613,6 +1615,7 @@ private struct MemberChip: View {
                     seed: member.accountIdHex,
                     initials: member.title,
                     sanitizedPictureURL: member.sanitizedPictureURL,
+                    profileID: member.accountIdHex,
                     size: MemberChipMetrics.avatarSize,
                     isSelected: false
                 )

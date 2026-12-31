@@ -1202,11 +1202,15 @@ struct ConversationView: View {
     /// carried no local picture (a chat opened from search, or one outside the list window), so
     /// the toolbar does not fall back to fetching a URL MDK already holds bytes for.
     private var chatWithHeaderAvatar: ChatItem {
-        guard chat.groupImagePayload == nil,
-            let reference = model.snapshot?.header.avatarAsset?.reference,
-            let payload = AvatarAssetReads.drawablePayload(avatarAssets.bytesByReference[reference])
+        guard let header = model.snapshot?.header, let asset = header.avatarAsset,
+            !(header.selected.avatarSource == .peerProfile && !chat.isDirect)
         else { return chat }
-        return chat.replacingGroupImagePayload(payload)
+        var result = chat
+        result.avatarAsset = ChatAvatarAsset(asset, selected: header.selected.avatar, pending: chat.pendingConfirmation)
+        if chat.avatarAsset?.metadata.target != asset.target {
+            return result.replacingGroupImagePayload(nil)
+        }
+        return result
     }
 
     /// Runs one staging batch and keeps what it refused next to the composer it was meant for.
