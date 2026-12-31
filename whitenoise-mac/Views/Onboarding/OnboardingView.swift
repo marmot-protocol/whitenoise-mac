@@ -68,7 +68,6 @@ struct OnboardingView: View {
                 // The new account owns the sheet while its existing checkpoint loads.
                 OnboardingLoadingPane()
                     .environment(\.onboardingHeaderChatLink, chatLink(.received))
-                    .environment(\.onboardingHasStatusMessage, hasCardStatusMessage)
             } else {
                 switch workspace.authenticationMode {
                 case .landing:
@@ -103,12 +102,6 @@ struct OnboardingView: View {
         case welcome = "Sign in or sign up to start this chat."
         case setup = "Finish setup to open this link."
         case received = "Chat link received."
-    }
-
-    // Only the standalone card hosts the window's status banner inside its header.
-    private var hasCardStatusMessage: Bool {
-        guard workspace.backgroundStatus != nil else { return false }
-        return presentation == .window && workspace.signedInAccounts.count <= 1
     }
 
     private func chatLink(_ hint: ChatLinkHint) -> OnboardingChatLinkNotice? {
@@ -170,20 +163,15 @@ private struct OnboardingNoticeCard<Content: View>: View {
     }
 }
 
-private extension EnvironmentValues {
-    @Entry var onboardingHasStatusMessage = false
-}
-
 /// While the new account's checkpoint loads, only a visible notice needs a header.
 struct OnboardingLoadingPane: View {
     @Environment(\.locale) private var locale
     @Environment(\.onboardingCardIsOffline) private var isOffline
     @Environment(\.onboardingHeaderChatLink) private var chatLink
-    @Environment(\.onboardingHasStatusMessage) private var hasStatusMessage
 
     var body: some View {
         VStack(spacing: 0) {
-            if isOffline || chatLink != nil || hasStatusMessage {
+            if isOffline || chatLink != nil {
                 OnboardingCardHeader(exit: nil)
                     .padding([.top, .horizontal], OnboardingLayout.cardEdgeInset)
             }

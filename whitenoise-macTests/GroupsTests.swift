@@ -4616,7 +4616,9 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(firstPageGate.didReach)
 
         let blockedStatus = "Finish exporting the current transcript before opening this link."
-        state.handleDeepLinkURL(URL(string: "marmot://profile/npub1p0p")!)
+        state.handleDeepLinkURL(URL(string: "marmot://profile/npub1p0p")!) {
+            Issue.record("Unexpected onboarding notice")
+        }
         let deepLinkHandled = await waitFor {
             state.backgroundStatus == blockedStatus || state.isNewChatComposerVisible
         }
@@ -6013,7 +6015,9 @@ struct GroupsTests: WorkspaceTestSupport {
         state.appendNewChatRecipient(Self.aliceDraftRecipient())
         state.newChatName = "Project Room"
 
-        state.handleDeepLinkURL(URL(string: "marmot://profile/npub1p0p?from=qr")!)
+        state.handleDeepLinkURL(URL(string: "marmot://profile/npub1p0p?from=qr")!) {
+            Issue.record("Unexpected onboarding notice")
+        }
         let blocked = await waitFor {
             state.backgroundStatus == "Finish or discard the current New Chat draft before opening this link."
         }
@@ -6042,7 +6046,9 @@ struct GroupsTests: WorkspaceTestSupport {
         let recordingURL = try armInProgressVoiceRecording(on: state)
         defer { state.cancelVoiceRecording() }
 
-        state.handleDeepLinkURL(URL(string: "marmot://profile/npub1p0p")!)
+        state.handleDeepLinkURL(URL(string: "marmot://profile/npub1p0p")!) {
+            Issue.record("Unexpected onboarding notice")
+        }
         let blocked = await waitFor {
             state.backgroundStatus == "Finish the current voice recording before opening this link."
         }
@@ -6073,7 +6079,9 @@ struct GroupsTests: WorkspaceTestSupport {
         state.isPreparingVoiceRecording = true
         defer { state.isPreparingVoiceRecording = false }
 
-        state.handleDeepLinkURL(URL(string: "marmot://profile/npub1p0p")!)
+        state.handleDeepLinkURL(URL(string: "marmot://profile/npub1p0p")!) {
+            Issue.record("Unexpected onboarding notice")
+        }
         let blocked = await waitFor {
             state.backgroundStatus == "Finish the current voice recording before opening this link."
         }
@@ -6122,7 +6130,9 @@ struct GroupsTests: WorkspaceTestSupport {
         )
 
         await state.bootstrap()
-        state.handleDeepLinkURL(URL(string: "marmot://profile/npub1alyce?from=qr")!)
+        state.handleDeepLinkURL(URL(string: "marmot://profile/npub1alyce?from=qr")!) {
+            Issue.record("Unexpected onboarding notice")
+        }
         let resolved = await waitFor {
             state.resolvedNewChatRecipient?.sourceQuery == routedQuery
         }
@@ -6144,11 +6154,13 @@ struct GroupsTests: WorkspaceTestSupport {
         )
 
         await state.bootstrap()
-        state.handleDeepLinkURL(URL(string: "marmot://profile/npub1alyce?from=qr")!)
+        let notice = ChatLinkNoticeViewModel()
+        state.handleDeepLinkURL(URL(string: "marmot://profile/npub1alyce?from=qr")!, onQueued: notice.present)
 
         #expect(state.phase == .onboarding)
         #expect(state.pendingDeepLinkProfileReference == "npub1alyce")
-        #expect(state.backgroundStatus == "Sign in to start a chat from this link.")
+        #expect(notice.isPresented)
+        #expect(state.backgroundStatus == nil)
         #expect(!state.isNewChatComposerVisible)
         #expect(activationRecorder.requests.isEmpty)
     }
@@ -6207,7 +6219,9 @@ struct GroupsTests: WorkspaceTestSupport {
             clientFactory: { runtime }
         )
 
-        state.handleDeepLinkURL(URL(string: "marmot://profile/npub1alyce?from=qr")!)
+        state.handleDeepLinkURL(URL(string: "marmot://profile/npub1alyce?from=qr")!) {
+            Issue.record("Unexpected onboarding notice")
+        }
         #expect(state.pendingDeepLinkProfileReference == "npub1alyce")
         #expect(state.resolvedNewChatRecipient == nil)
         #expect(activationRecorder.requests.isEmpty)
@@ -6232,7 +6246,9 @@ struct GroupsTests: WorkspaceTestSupport {
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
-        state.handleDeepLinkURL(URL(string: "marmot://group/abc")!)
+        state.handleDeepLinkURL(URL(string: "marmot://group/abc")!) {
+            Issue.record("Unexpected onboarding notice")
+        }
 
         #expect(state.backgroundStatus == "This link type is not supported.")
         #expect(state.pendingDeepLinkProfileReference == nil)

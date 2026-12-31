@@ -14,7 +14,7 @@ extension WorkspaceState {
     /// open-URL event, so inbound URLs are untrusted input: only the strict
     /// `marmot://profile/<npub|nprofile>` form is accepted, everything else is dropped
     /// with a status hint. FFI-side `normalizeMemberRef` remains the authoritative parse.
-    func handleDeepLinkURL(_ url: URL, onQueued: (() -> Void)? = nil) {
+    func handleDeepLinkURL(_ url: URL, onQueued: () -> Void) {
         guard let reference = MarmotProfileLink.profileReference(from: url) else {
             backgroundStatus = L10n.string("This link type is not supported.")
             return
@@ -26,12 +26,8 @@ extension WorkspaceState {
             // funnels through activateReadyState(), which flushes it without activating.
             pendingDeepLinkProfileReference = reference
             if phase == .onboarding {
-                if let onQueued {
-                    clearBackgroundStatus()
-                    onQueued()
-                } else {
-                    backgroundStatus = L10n.string("Sign in to start a chat from this link.")
-                }
+                clearBackgroundStatus()
+                onQueued()
             }
             return
         }
