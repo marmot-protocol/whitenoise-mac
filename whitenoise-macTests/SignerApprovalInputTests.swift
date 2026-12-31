@@ -54,44 +54,64 @@ import Testing
                     with: .keyDown, location: .zero, modifierFlags: [], timestamp: time,
                     windowNumber: window.windowNumber, context: nil, characters: "\r",
                     charactersIgnoringModifiers: "\r", isARepeat: repeating, keyCode: 36))
-            try dispatch(key, matching: .keyDown)
+            // The borderless host cannot become key. Route its queued Return to its
+            // own shortcuts while AppKit still has that event as the current one.
+            try dispatch(key, matching: .keyDown) { event in
+                _ = window.performKeyEquivalent(with: event)
+            }
         case .click:
+            // Both steps have one bottom action. Glass buttons need not have an NSButton
+            // backing view. Click the same spot in the footer, measured from the bottom.
             let content = try #require(window.contentView)
-            let button = try #require(primaryButton(in: content))
-            let center = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+            let point = CGPoint(x: content.bounds.midX, y: OnboardingLayout.cardBottomInset + 16)
             func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
                 try #require(
                     NSEvent.mouseEvent(
-                        with: type, location: center, modifierFlags: [], timestamp: time,
+                        with: type, location: point, modifierFlags: [], timestamp: time,
                         windowNumber: window.windowNumber, context: nil, eventNumber: repeating ? 2 : 1,
                         clickCount: repeating ? 2 : 1, pressure: 1))
             }
-            let down = try mouse(.leftMouseDown)
-            let up = try mouse(.leftMouseUp)
-            // A native button can consume the release synchronously while tracking the press.
-            NSApp.postEvent(up, atStart: true)
-            try dispatch(down, matching: .leftMouseDown)
-            let next = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: false)
-            if next?.windowNumber == window.windowNumber, next?.eventNumber == up.eventNumber,
-                let release = NSApp.nextEvent(
-                    matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true)
-            {
-                NSApp.sendEvent(release)
+            // AppKit tracks native buttons against the physical pointer, which cannot
+            // be in our offscreen window. As in HostedViewWindow.click, activate the
+            // hit-tested button on release. SwiftUI handles both events itself.
+            let button = try nativeButton(at: point, in: content)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                try dispatch(mouse(type), matching: type == .leftMouseDown ? .leftMouseDown : .leftMouseUp) { event in
+                    if let button {
+                        if event.type == .leftMouseUp && button.isEnabled { button.performClick(nil) }
+                    } else {
+                        window.sendEvent(event)
+                    }
+                }
             }
         }
     }
 
-    private func primaryButton(in view: NSView) -> NSButton? {
-        if let button = view as? NSButton, button.bounds.width > OnboardingLayout.actionWidth / 2 {
-            return button
+    private func nativeButton(at point: CGPoint, in content: NSView) throws -> NSButton? {
+        var hit = content.hitTest(content.superview?.convert(point, from: nil) ?? point)
+        while let view = hit {
+            if let button = view as? NSButton { return button }
+            if NSStringFromClass(type(of: view)).contains("HostingView") { break }
+            // Do not enter synchronous mouse tracking if a field replaces the footer.
+            try #require(!(view is NSControl || view is NSText))
+            hit = view.superview
         }
-        return view.subviews.lazy.compactMap { primaryButton(in: $0) }.first
+        return nil
     }
 
-    private func dispatch(_ event: NSEvent, matching mask: NSEvent.EventTypeMask) throws {
+    private func dispatch(
+        _ event: NSEvent, matching mask: NSEvent.EventTypeMask, route: @escaping @MainActor (NSEvent) -> Void
+    ) throws {
         NSApp.postEvent(event, atStart: true)
         let next = try #require(NSApp.nextEvent(matching: mask, until: .distantPast, inMode: .default, dequeue: true))
         try #require(next.windowNumber == event.windowNumber)
+        let monitor = try #require(
+            NSEvent.addLocalMonitorForEvents(matching: mask) { received in
+                guard received === next else { return received }
+                MainActor.assumeIsolated { route(received) }
+                return nil
+            })
+        defer { NSEvent.removeMonitor(monitor) }
         NSApp.sendEvent(next)
     }
 }
