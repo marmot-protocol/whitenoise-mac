@@ -241,9 +241,12 @@
         var accountDevicesReadiness: [String: AccountDevicesReadinessFfi] = [:]
         var enabledAccountDevicesGroupIds: [String] = []
         var groupRecoveryStatuses: [String: GroupRecoveryStatusFfi] = [:]
+        var groupRecoveryStatusError: Error?
         var requestSiblingChatResyncHandler: (@Sendable (String, String) async throws -> GroupRecoveryStatusFfi)?
         var requestSiblingChatResyncError: Error?
         var requestSiblingChatResyncCalls: [String] = []
+        var contentReportsError: Error?
+        var contentReportsHandler: (@Sendable () throws -> ContentReportPageFfi)?
         /// The account's "history may be incomplete" notices. `dismissHistoryNotice` removes by id and
         /// answers `false` for an id it no longer holds, as the core does for a re-armed occurrence.
         var historyNoticeRecords: [HistoryNoticeFfi] = []
@@ -797,6 +800,7 @@
         /// a group that falls behind again immediately after catch-up.
         var catchUpGroupClearsRefusal = true
         var catchUpGroupCalls: [CatchUpGroupCall] = []
+        var catchUpGroupGate = AsyncFfiGate()
         var updatedGroupProfile: UpdatedGroupProfile?
         var updateGroupProfileCallCount = 0
         /// Thrown by `updateGroupProfile` after the call is counted and any advisory refusal is

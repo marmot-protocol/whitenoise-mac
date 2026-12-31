@@ -27,19 +27,40 @@ struct GroupRecoverySection: View {
             Group {
                 if hasRecoveryStatus {
                     Section(L10n.string("Chat Recovery")) {
-                        recoverySectionContent(
-                            recovery: recovery,
-                            siblingPresentation: siblingPresentation
-                        )
+                        if let recovery {
+                            GroupRecoveryStatusRows(status: recovery)
+                        }
+                        if let siblingPresentation {
+                            SiblingChatRecoveryStatusRows(presentation: siblingPresentation)
+                        }
+                        if let resyncError = model.siblingResyncError {
+                            SettingsErrorView(error: resyncError)
+                        }
+                        if let recovery {
+                            ForEach(recovery.rejoinInvitations, id: \.welcomeIdHex) { invitation in
+                                Button {
+                                    selection = GroupRejoinSelection(invitation: invitation)
+                                } label: {
+                                    Label(L10n.string("Invitation"), systemImage: "arrow.triangle.2.circlepath")
+                                }
+                            }
+                        }
+                        if model.canRepairFromAnotherDevice {
+                            RepairFromAnotherDeviceButton(
+                                isDisabled: model.isSiblingRepairInFlight,
+                                onTap: { isConfirmingSiblingRepair = true }
+                            )
+                        }
                     }
                 } else {
                     Section {
-                        repairFromAnotherDeviceButton
+                        RepairFromAnotherDeviceButton(
+                            isDisabled: model.isSiblingRepairInFlight,
+                            onTap: { isConfirmingSiblingRepair = true }
+                        )
                     }
                 }
             }
-            .onAppear { model.startObservingRecovery() }
-            .onDisappear { model.stopObservingRecovery() }
             .alert(
                 L10n.string("Repair from Another Device?"),
                 isPresented: $isConfirmingSiblingRepair
@@ -63,7 +84,7 @@ struct GroupRecoverySection: View {
                 )
             }
         }
-        if let error = model.error, recovery == nil {
+        if let error = model.error {
             Section {
                 SettingsErrorView(error: error)
                 Button(L10n.string("Retry")) {
@@ -72,42 +93,17 @@ struct GroupRecoverySection: View {
             }
         }
     }
+}
 
-    @ViewBuilder
-    private func recoverySectionContent(
-        recovery: GroupRecoveryStatusFfi?,
-        siblingPresentation: SiblingChatRecoveryPresentation?
-    ) -> some View {
-        if let recovery {
-            GroupRecoveryStatusRows(status: recovery)
-        }
-        if let siblingPresentation {
-            SiblingChatRecoveryStatusRows(presentation: siblingPresentation)
-        }
-        if let resyncError = model.siblingResyncError {
-            SettingsErrorView(error: resyncError)
-        }
-        if let recovery {
-            ForEach(recovery.rejoinInvitations, id: \.welcomeIdHex) { invitation in
-                Button {
-                    selection = GroupRejoinSelection(invitation: invitation)
-                } label: {
-                    Label(L10n.string("Invitation"), systemImage: "arrow.triangle.2.circlepath")
-                }
-            }
-        }
-        if model.canRepairFromAnotherDevice {
-            repairFromAnotherDeviceButton
-        }
-    }
+private struct RepairFromAnotherDeviceButton: View {
+    let isDisabled: Bool
+    let onTap: () -> Void
 
-    private var repairFromAnotherDeviceButton: some View {
-        Button {
-            isConfirmingSiblingRepair = true
-        } label: {
+    var body: some View {
+        Button(action: onTap) {
             Label(L10n.string("Repair from Another Device"), systemImage: "arrow.triangle.2.circlepath")
         }
-        .disabled(model.isSiblingRepairInFlight)
+        .disabled(isDisabled)
     }
 }
 

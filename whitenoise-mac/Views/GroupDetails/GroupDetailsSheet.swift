@@ -417,6 +417,9 @@ struct GroupDetailsSheet: View {
         .task(id: "\(chat.id):\(canModerate)") {
             await safetyModel.load(canModerate: canModerate)
         }
+        .task(id: chat.id) {
+            await safetyModel.observeRecoveryEvents()
+        }
         .sheet(isPresented: $isAddMembersPresented) {
             GroupAddMembersSheet(
                 existingMemberIds: Set(workspace.groupDetailsSnapshot?.members.map(\.id) ?? []),

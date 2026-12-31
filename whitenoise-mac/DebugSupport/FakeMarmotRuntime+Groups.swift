@@ -126,7 +126,8 @@
             return wasPresent
         }
         func groupRecoveryStatus(accountRef: String, groupIdHex: String) async throws -> GroupRecoveryStatusFfi {
-            groupRecoveryStatuses[groupIdHex]
+            if let groupRecoveryStatusError { throw groupRecoveryStatusError }
+            return groupRecoveryStatuses[groupIdHex]
                 ?? GroupRecoveryStatusFfi(
                     groupIdHex: groupIdHex,
                     automaticRecoveryFailed: false,
@@ -246,6 +247,8 @@
             accountRef: String, groupIdHex: String, messageId: String?, after: String?, limit: UInt32
         ) throws -> ContentReportPageFfi {
             contentReportRequests.append((groupIdHex, messageId, after))
+            if let contentReportsHandler { return try contentReportsHandler() }
+            if let contentReportsError { throw contentReportsError }
             return contentReportPage
         }
         func dismissReports(
@@ -954,6 +957,7 @@
             -> GroupCatchUpOutcomeFfi
         {
             catchUpGroupCalls.append(CatchUpGroupCall(groupIdHex: groupIdHex, maxWaitMs: maxWaitMs))
+            await catchUpGroupGate.passIfArmed()
             if let catchUpGroupError { throw catchUpGroupError }
             if catchUpGroupClearsRefusal,
                 catchUpGroupOutcome == .caughtUp || catchUpGroupOutcome == .notBehind,

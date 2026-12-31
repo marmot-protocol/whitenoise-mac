@@ -101,29 +101,25 @@ struct GroupChangeAdvisoryFlowTests {
     }
 
     @Test func closingPrompterDuringCatchUpWithdrawsWithoutRetrying() async throws {
+        let (runtime, state, groupIdHex) = try await Self.openGroupDetails()
+        runtime.groupChangeAdvisoryRefusals[groupIdHex] = .GroupCatchingUp(groupIdHex: groupIdHex)
+        runtime.catchUpGroupOutcome = .caughtUp
+        runtime.catchUpGroupGate.isEnabled = true
         let prompter = GroupChangeAdvisoryPrompter()
-        var attempts = 0
-        await #expect(throws: GroupChangeAdvisoryDeclined(advisory: .catchingUp)) {
-            try await GroupChangeAdvisoryRetry.perform(
-                {
-                    attempts += 1
-                    throw MarmotKitError.GroupCatchingUp(groupIdHex: "g1")
-                },
-                catchUp: {
-                    prompter.close()
-                    return .caughtUp
-                },
-                isStillWanted: { !prompter.isClosed },
-                consent: { _ in
-                    Issue.record("Closed prompter must not ask for consent")
-                    return true
-                },
-                acknowledge: { _ in
-                    Issue.record("Closed prompter must not acknowledge")
-                }
-            )
-        }
-        #expect(attempts == 1)
+        let answerer = PromptAnswerer(prompter, approve: true)
+
+        let inviteTask = Task { await state.inviteMembers([Self.alice], advisory: prompter) }
+        await runtime.catchUpGroupGate.waitUntilReached()
+        prompter.close()
+        runtime.catchUpGroupGate.release()
+        let result = await inviteTask.value
+        answerer.stop()
+
+        #expect(result == .failed(GroupChangeAdvisory.catchingUp.declinedMessage))
+        #expect(runtime.catchUpGroupCalls == [CatchUpGroupCall(groupIdHex: groupIdHex, maxWaitMs: nil)])
+        #expect(runtime.inviteMembersDetailedCallCount == 1)
+        #expect(runtime.invitedMemberRefs.isEmpty)
+        #expect(answerer.answered.isEmpty)
     }
 
     @Test func boundedCatchUpPropagatesCancellation() async throws {

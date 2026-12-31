@@ -186,8 +186,34 @@ struct SiblingChatRecoveryTests {
         await model.load(canModerate: false)
         #expect(model.recovery?.siblingRecovery?.state == .probing)
 
-        model.startObservingRecovery()
+        let observeTask = Task { await model.observeRecoveryEvents() }
         await Task.yield()
+
+        // Events for another group or another account must be ignored.
+        runtime.groupRecoveryStatuses["group-1"] = GroupRecoveryStatusFfi(
+            groupIdHex: "group-1",
+            automaticRecoveryFailed: false,
+            pendingReinvites: 0,
+            failedReinvites: 0,
+            rejoinInvitations: [],
+            siblingRecovery: Self.makeStatus(state: .healed)
+        )
+        runtime.eventHub.emit(
+            .groupStateUpdated(
+                accountIdHex: account.accountIdHex,
+                accountLabel: account.label,
+                groupIdHex: "other-group"
+            )
+        )
+        runtime.eventHub.emit(
+            .groupStateUpdated(
+                accountIdHex: "other-account-hex",
+                accountLabel: "other",
+                groupIdHex: "group-1"
+            )
+        )
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(model.recovery?.siblingRecovery?.state == .probing)
 
         runtime.groupRecoveryStatuses["group-1"] = GroupRecoveryStatusFfi(
             groupIdHex: "group-1",
@@ -215,10 +241,216 @@ struct SiblingChatRecoveryTests {
         for _ in 0..<50 where model.recovery?.siblingRecovery?.state != .awaitingConfirmation {
             try? await Task.sleep(for: .milliseconds(10))
         }
-        model.stop()
+        observeTask.cancel()
+        await observeTask.value
 
         #expect(model.recovery?.siblingRecovery?.state == .awaitingConfirmation)
         #expect(model.recovery?.rejoinInvitations.map(\.welcomeIdHex) == ["welcome-1"])
+    }
+
+    @Test func concurrentGroupStateUpdatedDoesNotDropAdminReports() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        let report = ContentReportFfi(
+            reportIdHex: "report-1",
+            messageIdHex: "msg-1",
+            messageAuthor: "author",
+            reporter: account.accountIdHex,
+            reason: .spam,
+            explanation: "spam",
+            reportedAt: 100,
+            dismissed: false
+        )
+        let release = DispatchSemaphore(value: 0)
+        var enteredContinuation: CheckedContinuation<Void, Never>?
+        let enteredWait = Task {
+            await withCheckedContinuation { continuation in
+                enteredContinuation = continuation
+            }
+        }
+        await Task.yield()
+        let signalEntered = enteredContinuation
+        runtime.contentReportsHandler = {
+            signalEntered?.resume()
+            release.wait()
+            return ContentReportPageFfi(reports: [report], nextCursor: nil)
+        }
+        let model = GroupSafetyViewModel(
+            accountRef: account.label,
+            accountIdHex: account.accountIdHex,
+            groupIdHex: "group-1",
+            runtime: runtime
+        )
+
+        let loadTask = Task { await model.load(canModerate: true) }
+        await enteredWait.value
+        // A concurrent recovery refresh while `contentReports` is in flight must not drop reports.
+        await model.refreshRecovery()
+        release.signal()
+        await loadTask.value
+
+        #expect(model.reports.map(\.reportIdHex) == ["report-1"])
+        #expect(model.error == nil)
+    }
+
+    @Test func concurrentGroupStateUpdatedDoesNotDropRefusedResyncOrValidResult() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        let gate = AsyncFfiGate()
+        gate.isEnabled = true
+        runtime.requestSiblingChatResyncHandler = { _, _ in
+            await gate.passIfArmed()
+            throw MarmotKitError.Refused(code: "sender_not_tagged")
+        }
+        let model = GroupSafetyViewModel(
+            accountRef: account.label,
+            accountIdHex: account.accountIdHex,
+            groupIdHex: "group-1",
+            runtime: runtime
+        )
+
+        let resyncTask = Task { await model.requestSiblingChatResync() }
+        await gate.waitUntilReached()
+        await model.refreshRecovery()
+        gate.release()
+        await resyncTask.value
+
+        #expect(
+            model.siblingResyncError
+                == SiblingChatRecoveryPresentation.refusalMessage(forCode: "sender_not_tagged")
+        )
+
+        // A failed concurrent refresh during a succeeding resync must not drop the valid reply.
+        let gate2 = AsyncFfiGate()
+        gate2.isEnabled = true
+        runtime.groupRecoveryStatusError = MarmotKitError.Runtime(details: "transient")
+        runtime.requestSiblingChatResyncHandler = { _, groupIdHex in
+            await gate2.passIfArmed()
+            return GroupRecoveryStatusFfi(
+                groupIdHex: groupIdHex,
+                automaticRecoveryFailed: false,
+                pendingReinvites: 0,
+                failedReinvites: 0,
+                rejoinInvitations: [],
+                siblingRecovery: Self.makeStatus(state: .probing)
+            )
+        }
+        let resyncTask2 = Task { await model.requestSiblingChatResync() }
+        await gate2.waitUntilReached()
+        await model.refreshRecovery()
+        gate2.release()
+        await resyncTask2.value
+
+        #expect(model.recovery?.siblingRecovery?.state == .probing)
+        #expect(model.siblingResyncError == nil)
+    }
+
+    @Test func failedReportsReadAfterSuccessfulRecoveryPreservesError() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        runtime.contentReportsError = MarmotKitError.Runtime(details: "reports unavailable")
+        let model = GroupSafetyViewModel(
+            accountRef: account.label,
+            accountIdHex: account.accountIdHex,
+            groupIdHex: "group-1",
+            runtime: runtime
+        )
+
+        await model.load(canModerate: true)
+
+        #expect(model.recovery != nil)
+        #expect(model.error != nil)
+    }
+
+    @Test func accountScopeTeardownAndReleaseConversationStopSafetyModel() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        let gate = AsyncFfiGate()
+        gate.isEnabled = true
+        runtime.requestSiblingChatResyncHandler = { _, groupIdHex in
+            await gate.passIfArmed()
+            return GroupRecoveryStatusFfi(
+                groupIdHex: groupIdHex,
+                automaticRecoveryFailed: false,
+                pendingReinvites: 0,
+                failedReinvites: 0,
+                rejoinInvitations: [],
+                siblingRecovery: Self.makeStatus(state: .healed)
+            )
+        }
+        let scope = AccountScope(
+            account: AccountItem(summary: account),
+            runtime: runtime
+        )
+        let model = scope.safetyModel(groupIdHex: "group-1")
+        let task = Task { await model.requestSiblingChatResync() }
+        await gate.waitUntilReached()
+
+        await scope.cancelAll()
+        gate.release()
+        await task.value
+
+        #expect(model.recovery == nil)
+    }
+
+    @Test func decliningRejoinInvitationRefreshesRecoveryAndNewSiblingStatusClearsError() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        let invitation = GroupRejoinInvitationFfi(
+            welcomeIdHex: "welcome-1",
+            welcomerAccountIdHex: account.accountIdHex,
+            epoch: 9,
+            localStateToken: "tok-1"
+        )
+        runtime.groupRecoveryStatuses["group-1"] = GroupRecoveryStatusFfi(
+            groupIdHex: "group-1",
+            automaticRecoveryFailed: false,
+            pendingReinvites: 0,
+            failedReinvites: 0,
+            rejoinInvitations: [invitation],
+            siblingRecovery: Self.makeStatus(state: .awaitingConfirmation)
+        )
+        let model = GroupSafetyViewModel(
+            accountRef: account.label,
+            accountIdHex: account.accountIdHex,
+            groupIdHex: "group-1",
+            runtime: runtime
+        )
+        await model.load(canModerate: false)
+
+        // Update fake status to reflect MDK clearing awaitingConfirmation after decline.
+        runtime.groupRecoveryStatuses["group-1"] = GroupRecoveryStatusFfi(
+            groupIdHex: "group-1",
+            automaticRecoveryFailed: false,
+            pendingReinvites: 0,
+            failedReinvites: 0,
+            rejoinInvitations: [],
+            siblingRecovery: Self.makeStatus(state: .failed)
+        )
+        try await model.decline(invitation)
+        #expect(model.recovery?.rejoinInvitations.isEmpty == true)
+        #expect(model.recovery?.siblingRecovery?.state == .failed)
+
+        // A refusal error followed by an incoming automatic sibling status clears the stale error.
+        runtime.requestSiblingChatResyncError = MarmotKitError.Refused(code: "sender_not_tagged")
+        await model.requestSiblingChatResync()
+        #expect(model.siblingResyncError != nil)
+        runtime.groupRecoveryStatuses["group-1"] = GroupRecoveryStatusFfi(
+            groupIdHex: "group-1",
+            automaticRecoveryFailed: false,
+            pendingReinvites: 0,
+            failedReinvites: 0,
+            rejoinInvitations: [],
+            siblingRecovery: Self.makeStatus(state: .healed)
+        )
+        await model.refreshRecovery()
+        #expect(model.recovery?.siblingRecovery?.state == .healed)
+        #expect(model.siblingResyncError == nil)
     }
 
     @Test func refusedSiblingResyncRecordsMappedError() async {
