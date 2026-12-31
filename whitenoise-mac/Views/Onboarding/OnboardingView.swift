@@ -21,11 +21,11 @@ import SwiftUI
 /// the only thing any pane is allowed to change about the scaffold. See `OnboardingScaffold`.
 struct OnboardingView: View {
     @Environment(WorkspaceState.self) private var workspace
-    @Environment(SessionState.self) private var session
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.onboardingPresentation) private var presentation
     let model: OnboardingCoordinator?
+    let chatLinkNotice: ChatLinkNoticeViewModel
     var addProfile: AddProfileSheetModel?
 
     var body: some View {
@@ -112,14 +112,14 @@ struct OnboardingView: View {
     }
 
     private func chatLink(_ hint: ChatLinkHint) -> OnboardingChatLinkNotice? {
-        guard workspace.phase == .onboarding, session.chatLinkNotice.isPresented, workspace.backgroundStatus == nil,
+        guard workspace.phase == .onboarding, chatLinkNotice.isPresented, workspace.backgroundStatus == nil,
             workspace.pendingDeepLinkProfileReference != nil
         else { return nil }
         return OnboardingChatLinkNotice(
             title: hint == .welcome ? L10n.string("Chat Link", locale: locale) : nil,
             message: L10n.string(hint.rawValue, locale: locale),
             dismiss: WNCalloutAction(title: L10n.string("Dismiss", locale: locale)) {
-                session.chatLinkNotice.dismiss()
+                chatLinkNotice.dismiss()
             }
         )
     }
@@ -209,7 +209,7 @@ private struct OnboardingWindowChrome: ViewModifier {
 }
 
 #Preview {
-    OnboardingView(model: nil)
+    OnboardingView(model: nil, chatLinkNotice: ChatLinkNoticeViewModel())
         .environment(WorkspaceState.preview())
         .environment(SessionState())
 }

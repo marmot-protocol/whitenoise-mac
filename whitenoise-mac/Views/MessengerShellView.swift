@@ -357,7 +357,7 @@ private struct DetailPaneView: View {
                     // Once the origin changes, the active form or setup belongs to the sheet.
                     Color.clear
                 } else {
-                    OnboardingView(model: session.accountScope?.onboarding)
+                    OnboardingView(model: session.accountScope?.onboarding, chatLinkNotice: session.chatLinkNotice)
                 }
             case .failed(let message):
                 FailureView(message: message)

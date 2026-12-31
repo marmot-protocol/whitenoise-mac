@@ -6160,25 +6160,25 @@ struct GroupsTests: WorkspaceTestSupport {
         runtime.installNormalizedMemberRef(
             query: query, accountIdHex: String(repeating: "a", count: 64), npub: "npub1alyce")
         let state = WorkspaceState(clientFactory: { runtime })
-        let session = SessionState()
+        let notice = ChatLinkNoticeViewModel()
         await state.bootstrap()
         let host = HostedViewWindow(
-            OnboardingView(model: nil)
+            OnboardingView(model: nil, chatLinkNotice: notice)
                 .environment(\.onboardingPresentation, .sheet)
                 .environment(\.locale, Locale(identifier: "en"))
                 .environment(state)
-                .environment(session),
+                .environment(SessionState()),
             size: CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight))
         defer { host.close() }
 
         let url = try #require(URL(string: "marmot://profile/npub1alyce?from=qr"))
-        state.handleDeepLinkURL(url, onQueued: session.chatLinkNotice.present)
+        state.handleDeepLinkURL(url, onQueued: notice.present)
         let drawing = try #require(await host.settleDrawing { DrawnText.contains("Chat Link", in: $0) })
         let title = try #require(DrawnText.center(of: "Chat Link", in: drawing))
         // Dismiss is the trailing 18 pt button on the title row.
         let trailing = (OnboardingLayout.cardWidth + OnboardingLayout.contentWidth) / 2
         host.click(at: CGPoint(x: trailing - OnboardingLayout.actionSpacing - 5, y: title.y))
-        try #require(await host.settle { !session.chatLinkNotice.isPresented })
+        try #require(await host.settle { !notice.isPresented })
         let dismissed = try #require(await host.steadyDrawing())
         #expect(!DrawnText.contains("Chat Link", in: dismissed))
         #expect(DrawnText.contains("White Noise", in: dismissed))

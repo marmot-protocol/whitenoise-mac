@@ -69,7 +69,7 @@ import Testing
 
     private func expectOfflineHold(pressing press: Press, starts hasStarted: () -> Bool) async {
         let hosted = HostedViewWindow(
-            OnboardingView(model: nil)
+            OnboardingView(model: nil, chatLinkNotice: ChatLinkNoticeViewModel())
                 .environment(\.onboardingPresentation, .sheet)
                 .environment(\.locale, Locale(identifier: "en"))
                 .environment(workspace)
