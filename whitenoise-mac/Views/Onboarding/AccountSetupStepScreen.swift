@@ -420,6 +420,7 @@ struct AccountSetupNoActionLines: View {
 /// Neither holds a key while the button is disabled, so a disabled action cannot run from the
 /// keyboard.
 struct AccountSetupStepButton: View {
+    @Environment(\.pendingPhotoImport) private var pendingPhotoImport
     @Environment(\.locale) private var locale
     let titleKey: String
     var tier: OnboardingActionTier = .primary
@@ -431,7 +432,7 @@ struct AccountSetupStepButton: View {
     let action: () async -> Void
 
     private var canRun: Bool {
-        isEnabled && !model.isBusy && active == nil
+        pendingPhotoImport == nil && isEnabled && !model.isBusy && active == nil
     }
 
     private var shortcut: KeyboardShortcut? {

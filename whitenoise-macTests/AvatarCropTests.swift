@@ -221,6 +221,16 @@ struct AvatarCropTests: WorkspaceTestSupport {
         #expect(model.displayedSize.height == model.cropSide)
     }
 
+    @Test func anUnreadableDraftPhotoOffersAnotherChoiceWithoutSaving() async {
+        let model = AvatarCropViewModel(
+            loadData: { Data([0xff, 0xd8, 0xff]) },
+            commit: { _ in Issue.record("An unreadable photo must not replace the draft") }
+        )
+        await model.load(errorMessage: OnboardingPhotoImport.message)
+        #expect(model.phase == .failed(L10n.string("This photo couldn’t be opened. Choose another photo.")))
+        #expect(!model.canSave)
+    }
+
     @Test func aSourceThatFailsLeavesTheEditorShowingWhy() async {
         let model = AvatarCropViewModel(
             loadData: { throw AvatarImageCropSource.Failure.downloadFailed },

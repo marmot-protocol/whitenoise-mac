@@ -45,6 +45,8 @@ struct OnboardingSignUpView: View {
     @FocusState private var isAboutFocused: Bool
     /// Back on a draft that holds something asks before throwing it away: the alert on screen.
     @State private var pendingExit: OnboardingSignUpExitAlert?
+    @State private var photoError: String?
+    @State private var draftCrop: AvatarCropViewModel?
 
     private var isCreating: Bool {
         workspace.authenticationActivity == .signUp
@@ -56,7 +58,7 @@ struct OnboardingSignUpView: View {
 
     /// Offline, the form can still be filled in, but the profile waits for the connection.
     private var canCreate: Bool {
-        workspace.signUpDraft.isSubmittable && !isBusy && !workspace.isOffline
+        workspace.signUpDraft.isSubmittable && draftCrop == nil && !isBusy && !workspace.isOffline
     }
 
     /// Once a failed attempt has created the identity (a photo upload failed after it), the same
@@ -78,7 +80,7 @@ struct OnboardingSignUpView: View {
             title: L10n.string(workspace.signUpCreatedAccountRef != nil ? "Finish Setup" : "Create Your Profile"),
             maximumHeroToContentSpacing: OnboardingLayout.signUpHeroToContentSpacing
         ) {
-            OnboardingSignUpAvatar()
+            OnboardingSignUpAvatar(photoError: $photoError, draftCrop: $draftCrop)
         } content: {
             VStack(alignment: .leading, spacing: OnboardingLayout.titleToFieldsSpacing) {
                 VStack(alignment: .leading, spacing: OnboardingLayout.fieldSpacing) {
@@ -135,8 +137,13 @@ struct OnboardingSignUpView: View {
             .keyboardShortcut(canCreate && !isAboutFocused ? .defaultAction : nil)
             .accessibilityIdentifier("onboarding.sign-up.create")
         }
+        .modifier(OnboardingPhotoCrop(pending: $draftCrop, error: $photoError))
         // Escape leaves an untouched draft at once and asks first about a filled one, as Back does.
         .onExitCommand {
+            if draftCrop != nil {
+                draftCrop = nil
+                return
+            }
             if Self.canDismissWithEscape(workspace) {
                 cancel()
             } else {
@@ -187,6 +194,10 @@ struct OnboardingSignUpView: View {
     /// the confirmation out of one that holds a name, an About or a photo, or once a failed
     /// attempt has already created the profile (leaving then goes on into the app with it).
     private func requestBack() {
+        if draftCrop != nil {
+            draftCrop = nil
+            return
+        }
         guard !isBusy else { return }
         if workspace.signUpCreatedAccountRef == nil, workspace.signUpDraft == SignUpDraft() {
             cancel()
