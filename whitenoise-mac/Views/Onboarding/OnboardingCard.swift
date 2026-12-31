@@ -204,6 +204,7 @@ extension View {
 private struct OnboardingCardWindowStyle: ViewModifier {
     let isStarting: Bool
     let isCovered: Bool
+    @State private var showsSlowLaunch = false
     @State private var cardSize: CGSize = .zero
     @State private var windowHeight: CGFloat?
     @State private var titlebarInset: CGFloat = 0
@@ -249,7 +250,18 @@ private struct OnboardingCardWindowStyle: ViewModifier {
             // Hiding the toolbar's items still left its background and hairline drawn over the
             // card's top edge: a white strip across the ✕.
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-            .background { OnboardingCardWindowAccessor(cardSize: cardSize, isStarting: isStarting) }
+            .background {
+                OnboardingCardWindowAccessor(cardSize: cardSize, isStarting: isStarting && !showsSlowLaunch)
+            }
+            // Quitting at the profile chooser also leaves no saved account ID. Give the
+            // roster a chance to restore Chats, but keep a slow launch visible.
+            .task(id: isStarting) {
+                guard isStarting else { return }
+                do {
+                    try await Task.sleep(for: .seconds(1))
+                    showsSlowLaunch = true
+                } catch {}
+            }
     }
 }
 
@@ -266,6 +278,7 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
     }
 
     func updateNSView(_ view: WindowView, context: Context) {
+        view.isLaunching = isStarting
         view.cardSize = cardSize
     }
 
@@ -274,7 +287,9 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
     }
 
     final class WindowView: NSView {
-        var isLaunching = false
+        var isLaunching = false {
+            didSet { if oldValue && !isLaunching { scheduleFit() } }
+        }
         private var launchAlpha: CGFloat?
         var cardSize: CGSize = .zero {
             didSet { if cardSize != oldValue { scheduleFit() } }
@@ -316,13 +331,11 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             center.addObserver(
                 self, selector: #selector(applyWindowStyle(_:)), name: NSWindow.didExitFullScreenNotification,
                 object: window)
-            // SwiftUI orders in the restored window before the first deferred fit. Reveal
-            // the compact splash as soon as that frame is ready, even during a slow start.
+            // Hide the restored frame until the roster settles or the slow splash is due.
             if isLaunching && !window.styleMask.contains(.fullScreen) {
                 launchAlpha = window.alphaValue
                 window.alphaValue = 0
             }
-            isLaunching = false
             applyWindowStyle()
         }
 
@@ -380,7 +393,7 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
                 revealLaunchWindow(window)
                 return
             }
-            guard cardSize.width > 0, cardSize.height > 0 else { return }
+            guard !isLaunching, cardSize.width > 0, cardSize.height > 0 else { return }
             // On every fit: SwiftUI makes the window resizable again when its content's size limits
             // change, and a tiling window manager would then fight the card over its size.
             if window.styleMask.contains(.resizable) { window.styleMask.remove(.resizable) }

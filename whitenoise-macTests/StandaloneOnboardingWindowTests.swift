@@ -300,6 +300,10 @@ import Testing
         let resized = OnboardingLayout.windowFrame(for: Self.cardSize, in: short, from: tall, isInitial: false)
         #expect(short.contains(resized))
         #expect(resized.height == 600)
+
+        let moved = CGRect(x: -240, y: 180, width: 480, height: 400)
+        let straddling = OnboardingLayout.windowFrame(for: Self.cardSize, in: display, from: moved, isInitial: false)
+        #expect(straddling.minX == moved.minX)
     }
 
     @Test func draggingLowKeepsTheTopEdgeAndLetsTheDocumentScrollToItsEnd() async throws {
@@ -418,6 +422,21 @@ import Testing
             #expect(
                 await waitFor(attempts: 20) { window.frame.maxY != splash.maxY || window.frame.width != 480 } == false)
         }
+    }
+
+    @Test func returningFromTheChooserDoesNotFlashTheCompactWindow() async throws {
+        let workspace = WorkspaceState.preview()
+        workspace.activeAccountId = nil
+        workspace.phase = .bootstrapping
+        let window = Self.window(hosting: Self.shell(workspace))
+        defer { window.close() }
+        window.contentView?.layoutSubtreeIfNeeded()
+        #expect(await waitFor(attempts: 10) { window.alphaValue > 0 } == false)
+
+        workspace.restoreOrSelectFirstAccount()
+        try #require(workspace.activeAccountId != nil)
+        #expect(await waitFor { window.alphaValue == 1 && window.frame.width == Self.windowWidth })
+        #expect(window.styleMask.contains(.resizable))
     }
 
     @Test func aSignedInLaunchShowsItsWindowAtOnce() async throws {

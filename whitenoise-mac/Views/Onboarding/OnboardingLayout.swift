@@ -131,7 +131,10 @@ enum OnboardingLayout {
         var limit = cardHeight
         if let visible {
             let room = isInitial ? cardHeight : minimumCardHeight
-            x = max(visible.minX, min(x, visible.maxX - size.width))
+            // Respect a user dragging the window across the edge between displays.
+            if isInitial || old.maxX <= visible.minX || old.minX >= visible.maxX {
+                x = max(visible.minX, min(x, visible.maxX - size.width))
+            }
             top = min(visible.maxY, max(top, visible.minY + room))
             limit = min(cardHeight, (top - visible.minY).rounded(.down))
         }
