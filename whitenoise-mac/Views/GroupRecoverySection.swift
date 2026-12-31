@@ -297,6 +297,7 @@ private extension GroupRecoveryStatusFfi {
                     )
                 )
             )
+            RepairFromAnotherDeviceButton(isDisabled: false, onTap: {})
         }
     }
     .formStyle(.grouped)

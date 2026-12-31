@@ -262,18 +262,11 @@ struct SiblingChatRecoveryTests {
             reportedAt: 100,
             dismissed: false
         )
-        let release = DispatchSemaphore(value: 0)
-        var enteredContinuation: CheckedContinuation<Void, Never>?
-        let enteredWait = Task {
-            await withCheckedContinuation { continuation in
-                enteredContinuation = continuation
-            }
-        }
-        await Task.yield()
-        let signalEntered = enteredContinuation
+        let gate = BlockingFfiGate()
+        gate.isEnabled = true
+        defer { gate.release() }
         runtime.contentReportsHandler = {
-            signalEntered?.resume()
-            release.wait()
+            gate.passIfArmed()
             return ContentReportPageFfi(reports: [report], nextCursor: nil)
         }
         let model = GroupSafetyViewModel(
@@ -284,10 +277,13 @@ struct SiblingChatRecoveryTests {
         )
 
         let loadTask = Task { await model.load(canModerate: true) }
-        await enteredWait.value
+        for _ in 0..<200 where !gate.didReach {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(gate.didReach)
         // A concurrent recovery refresh while `contentReports` is in flight must not drop reports.
         await model.refreshRecovery()
-        release.signal()
+        gate.release()
         await loadTask.value
 
         #expect(model.reports.map(\.reportIdHex) == ["report-1"])
@@ -386,15 +382,38 @@ struct SiblingChatRecoveryTests {
             account: AccountItem(summary: account),
             runtime: runtime
         )
+        _ = scope.selectConversation(groupIdHex: "group-1")
         let model = scope.safetyModel(groupIdHex: "group-1")
         let task = Task { await model.requestSiblingChatResync() }
         await gate.waitUntilReached()
 
-        await scope.cancelAll()
+        scope.releaseConversation(groupIdHex: "group-1")
         gate.release()
         await task.value
-
         #expect(model.recovery == nil)
+
+        // A subsequent lookup after release returns a fresh safety model, which `cancelAll()` stops.
+        let gate2 = AsyncFfiGate()
+        gate2.isEnabled = true
+        runtime.requestSiblingChatResyncHandler = { _, groupIdHex in
+            await gate2.passIfArmed()
+            return GroupRecoveryStatusFfi(
+                groupIdHex: groupIdHex,
+                automaticRecoveryFailed: false,
+                pendingReinvites: 0,
+                failedReinvites: 0,
+                rejoinInvitations: [],
+                siblingRecovery: Self.makeStatus(state: .healed)
+            )
+        }
+        let freshModel = scope.safetyModel(groupIdHex: "group-1")
+        #expect(freshModel !== model)
+        let task2 = Task { await freshModel.requestSiblingChatResync() }
+        await gate2.waitUntilReached()
+        await scope.cancelAll()
+        gate2.release()
+        await task2.value
+        #expect(freshModel.recovery == nil)
     }
 
     @Test func decliningRejoinInvitationRefreshesRecoveryAndNewSiblingStatusClearsError() async throws {
@@ -436,10 +455,15 @@ struct SiblingChatRecoveryTests {
         #expect(model.recovery?.rejoinInvitations.isEmpty == true)
         #expect(model.recovery?.siblingRecovery?.state == .failed)
 
-        // A refusal error followed by an incoming automatic sibling status clears the stale error.
+        // A refusal error followed by an unchanged previous episode must keep the refusal visible.
         runtime.requestSiblingChatResyncError = MarmotKitError.Refused(code: "sender_not_tagged")
         await model.requestSiblingChatResync()
-        #expect(model.siblingResyncError != nil)
+        let refusal = SiblingChatRecoveryPresentation.refusalMessage(forCode: "sender_not_tagged")
+        #expect(model.siblingResyncError == refusal)
+        await model.refreshRecovery()
+        #expect(model.siblingResyncError == refusal)
+
+        // Once a newer sibling status arrives, the stale refusal clears.
         runtime.groupRecoveryStatuses["group-1"] = GroupRecoveryStatusFfi(
             groupIdHex: "group-1",
             automaticRecoveryFailed: false,

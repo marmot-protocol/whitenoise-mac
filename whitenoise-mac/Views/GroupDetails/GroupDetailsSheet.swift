@@ -414,10 +414,10 @@ struct GroupDetailsSheet: View {
         .onChange(of: isBulkLeavingChats, initial: true) { _, leaving in
             commitEnvironment.isBulkLeavingChats = leaving
         }
-        .task(id: "\(chat.id):\(canModerate)") {
+        .task(id: "\(ObjectIdentifier(safetyModel)):\(canModerate)") {
             await safetyModel.load(canModerate: canModerate)
         }
-        .task(id: chat.id) {
+        .task(id: ObjectIdentifier(safetyModel)) {
             await safetyModel.observeRecoveryEvents()
         }
         .sheet(isPresented: $isAddMembersPresented) {

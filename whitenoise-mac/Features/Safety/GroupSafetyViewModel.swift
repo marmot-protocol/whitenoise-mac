@@ -101,8 +101,9 @@ final class GroupSafetyViewModel {
     private func applyRecovery(_ status: GroupRecoveryStatusFfi, generation: UInt64) {
         guard !isStopped, generation >= lastAppliedRecoveryGeneration else { return }
         lastAppliedRecoveryGeneration = generation
+        let previousSibling = recovery?.siblingRecovery
         recovery = status
-        if status.siblingRecovery != nil {
+        if let incomingSibling = status.siblingRecovery, incomingSibling != previousSibling {
             siblingResyncError = nil
         }
     }
@@ -284,11 +285,13 @@ final class GroupSafetyViewModel {
         isApplyingRecoveryDecision = true
         defer { isApplyingRecoveryDecision = false }
         do {
-            recovery = try await runtime.confirmGroupRejoin(
+            let updated = try await runtime.confirmGroupRejoin(
                 accountRef: accountRef,
                 welcomeIdHex: invitation.welcomeIdHex,
                 localStateToken: invitation.localStateToken
             )
+            recoveryGeneration &+= 1
+            applyRecovery(updated, generation: recoveryGeneration)
             error = nil
         } catch {
             await load(canModerate: canModerate)
