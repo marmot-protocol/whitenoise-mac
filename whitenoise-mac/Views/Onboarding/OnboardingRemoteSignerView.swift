@@ -108,6 +108,7 @@ struct RemoteSignerFlowPane: View {
     let onApproveAndConnect: () -> Void
 
     @State private var isPreparingSession = false
+    @State private var actionHeight = WNInputMetrics.singleLineHeight
 
     private var isBusy: Bool {
         isExternalBusy || isPreparingSession || model.isConnectingOrAdopting
@@ -295,6 +296,9 @@ struct RemoteSignerFlowPane: View {
                 }
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+                // Balance the wait message in the space the two approval actions will need.
+                // This also keeps Cancel in place when the sheet centres the entire column.
+                .padding(.vertical, actionHeight + OnboardingLayout.actionSpacing)
             }
 
         case .adopting:
@@ -350,21 +354,24 @@ struct RemoteSignerFlowPane: View {
             .keyboardShortcut(.defaultAction)
             .disabled(isBusy || isOffline)
             .accessibilityIdentifier("onboarding.bunker-approve")
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.height
+            } action: {
+                actionHeight = $0
+            }
 
         case .connecting:
-            SignerCancelLayout(reservesApprovalSpace: pendingApproval == nil, spacing: OnboardingLayout.actionSpacing) {
-                OnboardingActionButton(title: L10n.string("Cancel", locale: locale), tier: .secondary) {
-                    // A second click on the previous action must not cancel the connection.
-                    guard !isRepeatedSignerClick else { return }
-                    model.cancelInFlightConnection()
-                }
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("onboarding.bunker-cancel")
-            }
-
+            // Insert new actions above Cancel, which stays last throughout the connection.
             if let challenge = pendingApproval {
                 SignerApprovalButtons(challenge: challenge, onAcknowledge: model.acknowledgeAuthChallenge)
+                    .id(challenge.requestId)
             }
+            OnboardingActionButton(title: L10n.string("Cancel", locale: locale), tier: .secondary) {
+                guard !isRepeatedSignerClick else { return }
+                model.cancelInFlightConnection()
+            }
+            .keyboardShortcut(.cancelAction)
+            .accessibilityIdentifier("onboarding.bunker-cancel")
 
         case .adopting:
             OnboardingActionButton(
@@ -507,77 +514,7 @@ struct RemoteSignerPermissionsReviewSection: View {
     }
 }
 
-private struct SignerApprovalPrompt: View {
-    @Environment(\.locale) private var locale
-    let challenge: RemoteSignerAuthChallenge
-    var isCompact = false
-
-    var body: some View {
-        VStack(spacing: isCompact ? 4 : OnboardingLayout.heroTitleToSubtitleSpacing) {
-            Text(L10n.string("Signer Approval Required", locale: locale))
-                .font(isCompact ? .headline : OnboardingLayout.paneHeadingFont)
-                .accessibilityAddTraits(.isHeader)
-            Text(
-                String(
-                    format: L10n.string(
-                        "Approve the request on %@, then return here and click “I’ve Finished”.",
-                        locale: locale
-                    ),
-                    locale: locale,
-                    challenge.displayHost
-                )
-            )
-            .foregroundStyle(.secondary)
-        }
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// Keep the two incoming actions below the pointer if a challenge arrives mid-click.
-/// Measure the one live button at its native size. The empty rows have no controls.
-private struct SignerCancelLayout: Layout {
-    let reservesApprovalSpace: Bool
-    let spacing: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let cancel = subviews.first else { return .zero }
-        let size = cancel.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
-        let reserved = reservesApprovalSpace ? 2 * (size.height + spacing) : 0
-        return CGSize(width: size.width, height: size.height + reserved)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
-    }
-}
-
-/// Each host supplies its own Cancel action above these two browser actions.
-private struct SignerApprovalButtons: View {
-    @Environment(\.locale) private var locale
-    @Environment(\.openURL) private var openURL
-    let challenge: RemoteSignerAuthChallenge
-    let onAcknowledge: () -> Void
-    var spacing = OnboardingLayout.actionSpacing
-
-    var body: some View {
-        VStack(spacing: spacing) {
-            OnboardingActionButton(title: L10n.string("I’ve Finished", locale: locale), tier: .secondary) {
-                guard !isRepeatedSignerClick else { return }
-                onAcknowledge()
-            }
-            .accessibilityIdentifier("remote-signer.complete-auth")
-
-            OnboardingActionButton(title: L10n.string("Open Approval Page", locale: locale)) {
-                guard !isRepeatedSignerClick else { return }
-                openURL(challenge.url)
-            }
-            .accessibilityIdentifier("remote-signer.open-auth-url")
-        }
-    }
-}
-
-/// Interactive `https://` `auth_url` challenge card shared by Account Setup and Settings.
+/// Inline browser approval inside a form, such as the signer settings.
 struct RemoteSignerAuthChallengeCard: View {
     @Environment(\.locale) private var locale
     @Environment(\.openURL) private var openURL
@@ -587,45 +524,8 @@ struct RemoteSignerAuthChallengeCard: View {
     let hasAcknowledged: Bool
     let onAcknowledge: () -> Void
     let onCancel: (() -> Void)?
-    var isInlineInSettings = false
 
     var body: some View {
-        if isInlineInSettings {
-            inlineApproval()
-        } else if hasAcknowledged {
-            VStack(spacing: OnboardingLayout.actionSpacing) {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text(L10n.string("Waiting for your signer to confirm…", locale: locale))
-                }
-                Text(verbatim: challenge.displayHost)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity)
-            .fixedSize(horizontal: false, vertical: true)
-            .multilineTextAlignment(.center)
-        } else {
-            // The compact prompt shares the column with the checklist or an unfinished form.
-            let buttonSpacing: CGFloat = 4
-            VStack(spacing: 8) {
-                SignerApprovalPrompt(challenge: challenge, isCompact: true)
-                    .font(.subheadline)
-                VStack(spacing: buttonSpacing) {
-                    if let onCancel {
-                        OnboardingActionButton(title: L10n.string("Cancel", locale: locale), tier: .secondary) {
-                            guard !isRepeatedSignerClick else { return }
-                            onCancel()
-                        }
-                    }
-                    SignerApprovalButtons(challenge: challenge, onAcknowledge: onAcknowledge, spacing: buttonSpacing)
-                }
-            }
-            .controlSize(.regular)
-            .buttonBorderShape(.capsule)
-        }
-    }
-
-    private func inlineApproval() -> some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(L10n.string("Signer Approval Required", locale: locale))
@@ -683,23 +583,10 @@ struct RemoteSignerAuthChallengeCard: View {
     }
 }
 
-#Preview("Browser Approval") {
-    if let challenge = RemoteSignerAuthChallenge(requestId: "preview", rawURL: "https://signer.example.com/approve") {
-        OnboardingScaffold(exit: .back {}, title: "Remote Signer", maximumHeroToContentSpacing: 0) {
-        } content: {
-            SignerApprovalPrompt(challenge: challenge)
-        } actions: {
-            OnboardingActionButton(title: "Cancel", tier: .secondary) {}
-            SignerApprovalButtons(challenge: challenge, onAcknowledge: {})
-        }
-    }
-}
-
 #Preview("Inline Signer Approval") {
     if let challenge = RemoteSignerAuthChallenge(requestId: "preview", rawURL: "https://signer.example.com/approve") {
         RemoteSignerAuthChallengeCard(challenge: challenge, hasAcknowledged: false, onAcknowledge: {}, onCancel: {})
             .frame(width: OnboardingLayout.contentWidth)
-            .onboardingPaneControls()
             .padding(24)
     }
 }

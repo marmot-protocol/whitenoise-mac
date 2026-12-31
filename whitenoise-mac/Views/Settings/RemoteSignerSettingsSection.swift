@@ -55,8 +55,7 @@ struct RemoteSignerSettingsSection: View {
                     challenge: challenge,
                     hasAcknowledged: model.hasAcknowledgedAuth,
                     onAcknowledge: { model.acknowledgeAuthChallenge() },
-                    onCancel: { model.cancelAuthChallenge() },
-                    isInlineInSettings: true
+                    onCancel: { model.cancelAuthChallenge() }
                 )
                 .padding(.vertical, 4)
             }
