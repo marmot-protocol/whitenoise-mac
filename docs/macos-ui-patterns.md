@@ -349,6 +349,7 @@ Earlier decision numbers that later ones replaced; kept so old references resolv
 | M-95 Glass filter panel morphing from Filter (and the whole-capsule morph) | M-105 (native pull-down below the control, icons kept): the morph lost its top edge and broke the toolbar padding | N03 |
 | M-47 Batch selection mode: Select All row, checkmarks, foot bar | M-109 (Finder-style ⌘/⇧ multi-select, acted on from a selected row's context menu) | K10 |
 | Add Relay's Use For choice (Profile / Inbox) | M-125 (URL only; a new relay joins both lists) | S02 |
+| M-137 Find Image on Web — search after a 0.5 s pause once the query has at least two characters, or immediately on Return | M-137 amended (press Return to search, with instructions in the empty state) | S02 |
 | M-153 No pushed profile page; a member row opens its menu | M-158 (one profile page, pushed from every person) | S06 |
 | M-155's 80% viewer backdrop with the app visible | M-162 (opaque, over the toolbar too) | D04 |
 | M-160 Mute Until… sheet with quick picks and Date and Time fields | M-163 (removed: fixed durations and Always only) | N06 |
