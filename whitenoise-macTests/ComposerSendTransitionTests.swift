@@ -296,8 +296,12 @@ struct ComposerSendTransitionTests {
             x: trailingButtonCenter.x - controlSize - spacing,
             y: size.height / 2
         )
-        host.click(at: voiceButtonCenter)
-        #expect(await host.settle { state.voiceCount == 1 })
+        // The button animates in, and a click that arrives before it has finished is lost.
+        for _ in 0..<10 where state.voiceCount == 0 {
+            host.click(at: voiceButtonCenter)
+            _ = await host.settle(timeout: .milliseconds(500)) { state.voiceCount > 0 }
+        }
+        #expect(state.voiceCount == 1)
         #expect(state.sendCount == 2)
     }
 }
