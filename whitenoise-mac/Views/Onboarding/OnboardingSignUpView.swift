@@ -32,9 +32,8 @@ import SwiftUI
 ///   bar — `wn-ios-prototype` with a `navigationTitle`, Flutter with its
 ///   `WnSlateNavigationHeader`. The onboarding card's header row is that bar here (M-108):
 ///   `Create Your Profile` stands beside Back, as `Sign In` does on its pane.
-/// * **The privacy note is `whitenoise-ios`'s, under the form.** An eye, its two lines and a
-///   `Learn more`, in a card that opens in place and closes from a chevron — see
-///   `ProfilePrivacyNote`. It follows About, the last thing it is about.
+/// * **Privacy and any failure follow About.** The public fields and the photo warning stay
+///   visible before submission. A failed attempt keeps the draft and explains how to continue.
 ///
 /// The one thing kept exactly is the bar for submitting — a non-blank name, which is Flutter's
 /// `hasName` on `signup_create_profile_button`. Nothing else is required, and nothing is created
@@ -110,17 +109,15 @@ struct OnboardingSignUpView: View {
                     .accessibilityIdentifier("onboarding.sign-up.about")
                 }
 
-                // Under the form it is about, after About (M-108).
-                ProfilePrivacyNote()
+                VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
+                    ProfilePrivacyNote()
+                    if !isBusy, let failure = workspace.lastError {
+                        OnboardingSignUpFailure(
+                            message: failure, hasCreatedIdentity: workspace.signUpCreatedAccountRef != nil)
+                    }
+                }
             }
         } actions: {
-            // A failed attempt is about the button that made it, not about the field above it, so
-            // the line sits on the button. Only while there is something to say: an empty
-            // reserved line was a gap above a button that almost never fails.
-            if let failure = workspace.lastError {
-                OnboardingSignUpFailureLine(message: failure)
-            }
-
             OnboardingActionButton(
                 title: L10n.string(createTitleKey),
                 tier: .primary,
@@ -239,21 +236,34 @@ struct OnboardingSignUpExitAlert: Equatable {
     }
 }
 
-/// What the core said when the last Create Profile failed. Drawn only while there is a failure,
-/// as on the welcome pane; the pane is almost never in error, so a reserved empty line cost more
-/// than the one-time shift when it appears.
-private struct OnboardingSignUpFailureLine: View {
+/// A file picker failure can also reach this pane. Only a recorded identity confirms creation.
+private struct OnboardingSignUpFailure: View {
     let message: String
+    let hasCreatedIdentity: Bool
 
     var body: some View {
-        OnboardingMessageLine(message: message, minimumHeight: 0)
+        AccountSetupCallout(
+            titleKey: hasCreatedIdentity ? "Profile Created, Setup Incomplete" : "Profile Creation Incomplete",
+            symbol: "exclamationmark.circle",
+            isError: true
+        ) {
+            Text(message)
+                .foregroundStyle(Color(nsColor: .labelColor))
+        }
     }
 }
 
-#Preview("Failure line") {
-    OnboardingSignUpFailureLine(message: L10n.string("Couldn’t finish this step. Try again."))
-        .frame(width: OnboardingLayout.contentWidth)
-        .padding()
+#Preview("Profile setup failures") {
+    VStack(spacing: OnboardingLayout.actionSpacing) {
+        OnboardingSignUpFailure(
+            message: L10n.string("Couldn’t reach your relays. Check your connection and try again."),
+            hasCreatedIdentity: false)
+        OnboardingSignUpFailure(
+            message: L10n.string("Couldn’t publish to your relays. Check your connection and try again."),
+            hasCreatedIdentity: true)
+    }
+    .frame(width: OnboardingLayout.contentWidth)
+    .padding()
 }
 
 #Preview("Required name") {

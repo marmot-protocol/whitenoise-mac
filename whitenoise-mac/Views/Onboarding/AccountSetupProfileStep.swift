@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 /// The profile step's screen: `whitenoise-ios`'s `IdentityProfileSetupView` in its account-setup
 /// mode, laid out as the Sign Up pane is. While MarmotKit lets the profile be edited it *is* that
-/// pane — the photo over its pill where the mark would be, the privacy card, Name and
+/// pane — the photo over its pill, the privacy note below Name and
 /// About, and the button that publishes them — under the step's progress and heading, with Not
 /// Now under Save when the step is optional. Otherwise it explains why the
 /// profile could not be loaded and offers a retry.
@@ -333,7 +333,7 @@ struct AccountSetupProfileIntro: View {
     }
 }
 
-/// The form itself: Name and About with the privacy card under them, as on the sign-up pane (M-108).
+/// Name and About share the inline privacy explanation with Sign Up (M-108).
 struct AccountSetupProfileForm: View {
     @Environment(\.locale) private var locale
     @Binding var displayName: String
@@ -341,9 +341,6 @@ struct AccountSetupProfileForm: View {
     var isEnabled = true
     /// Mirrors whether About has keyboard focus, for the screen's Return default.
     var isAboutFocused: Binding<Bool> = .constant(false)
-    /// Whether the privacy card starts open. Always closed on screen; previews and the layout
-    /// tests open it to check the screen still scrolls to Save.
-    var isPrivacyNoteInitiallyExpanded = false
     @FocusState private var aboutHasFocus: Bool
 
     var body: some View {
@@ -372,7 +369,7 @@ struct AccountSetupProfileForm: View {
             }
             .tint(WNColor.textPrimary)
 
-            ProfilePrivacyNote(isExpanded: isPrivacyNoteInitiallyExpanded)
+            ProfilePrivacyNote()
         }
         .onChange(of: aboutHasFocus) { _, focused in isAboutFocused.wrappedValue = focused }
     }
