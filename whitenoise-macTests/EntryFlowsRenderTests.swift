@@ -193,6 +193,39 @@ import Testing
         #expect(workspace.newChatRecipients.isEmpty)
     }
 
+    /// Create reads the draft when it is pressed, so the name and the timer cannot be edited while
+    /// the group is being created, and can be again if creating it fails.
+    @Test func nameGroupPanelDisablesItsInputsWhileCreating() async throws {
+        let workspace = WorkspaceState.preview()
+        workspace.showNewChat()
+        workspace.newChatName = "Field Notes"
+
+        let size = CGSize(width: 340, height: 520)
+        let host = HostedViewWindow(
+            NameGroupPanelView(draftPicture: .constant(GroupDraftPicture()))
+                .environment(workspace)
+                .frame(width: size.width, height: size.height),
+            size: size
+        )
+        defer { host.close() }
+        let content = try #require(host.window.contentView)
+        func inputs() -> (name: NSTextField?, timer: NSPopUpButton?) {
+            (
+                Self.descendants(of: content, as: NSTextField.self).first { $0.stringValue == "Field Notes" },
+                Self.descendants(of: content, as: NSPopUpButton.self).first
+            )
+        }
+
+        #expect(await host.settle { inputs().name?.isEnabled == true && inputs().timer?.isEnabled == true })
+
+        workspace.isCreatingChat = true
+        #expect(await host.settle { inputs().name?.isEnabled == false && inputs().timer?.isEnabled == false })
+
+        workspace.isCreatingChat = false
+        #expect(await host.settle { inputs().name?.isEnabled == true && inputs().timer?.isEnabled == true })
+        #expect(workspace.newChatName == "Field Notes")
+    }
+
     /// Pressing Escape inside `DirectChatChooserSheet` invokes `onCancel` without triggering
     /// `onOpen` or `onStartNew`.
     @Test func directChatChooserSheetEscapeInvokesOnlyCancel() async throws {
