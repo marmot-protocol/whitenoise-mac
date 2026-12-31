@@ -485,9 +485,12 @@ nonisolated struct AgentSetting: Codable, Hashable, Sendable, Identifiable {
     /// Omitted on the wire when empty or trimmed under the 64 KB cap; defaults to `[:]`.
     var option_labels: [String: String]
     var approve: Bool?
+    /// Whether only the session owner may change this setting. Omitted on the wire defaults to
+    /// `false`.
+    var owner_only: Bool
 
     nonisolated enum CodingKeys: String, CodingKey {
-        case id, label, value, options, option_labels, approve
+        case id, label, value, options, option_labels, approve, owner_only
     }
 
     init(
@@ -496,7 +499,8 @@ nonisolated struct AgentSetting: Codable, Hashable, Sendable, Identifiable {
         value: String? = nil,
         options: [String]? = nil,
         option_labels: [String: String] = [:],
-        approve: Bool? = nil
+        approve: Bool? = nil,
+        owner_only: Bool = false
     ) {
         self.id = id
         self.label = label
@@ -504,6 +508,7 @@ nonisolated struct AgentSetting: Codable, Hashable, Sendable, Identifiable {
         self.options = options
         self.option_labels = option_labels
         self.approve = approve
+        self.owner_only = owner_only
     }
 
     init(from decoder: any Decoder) throws {
@@ -514,6 +519,7 @@ nonisolated struct AgentSetting: Codable, Hashable, Sendable, Identifiable {
         self.options = try? container.decodeIfPresent([String].self, forKey: .options)
         self.option_labels = (try? container.decodeIfPresent([String: String].self, forKey: .option_labels)) ?? [:]
         self.approve = try? container.decodeIfPresent(Bool.self, forKey: .approve)
+        self.owner_only = (try? container.decodeIfPresent(Bool.self, forKey: .owner_only)) ?? false
     }
 
     /// Resolves the human-readable display title and optional Cursor-style parameter subtitle
