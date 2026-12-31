@@ -421,9 +421,6 @@ private struct AccountSetupRelaySearchPane: View {
         if issues.contains(.accessRestricted) {
             return "A relay restricted access. Try a different relay address."
         }
-        if issues.contains(.unreachable) || issues.contains(.timedOut) {
-            return "Please check your connection and try again."
-        }
         return "Try again or enter another relay address you’ve used with this profile."
     }
 }
