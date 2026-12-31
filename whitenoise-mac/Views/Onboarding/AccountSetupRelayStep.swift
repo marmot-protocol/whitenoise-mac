@@ -133,17 +133,7 @@ private struct AccountSetupRelayOverview: View {
         // The proposal and in-flight action survive approval. Only the signer owns controls
         // and progress until the challenge clears.
         if let challenge = model.signerAuthChallenge {
-            OnboardingCardScroll {
-                RemoteSignerAuthChallengeCard(
-                    challenge: challenge,
-                    hasAcknowledged: model.hasAcknowledgedSignerAuth,
-                    onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
-                    onCancel: { model.cancelSignerAuthChallenge() }
-                )
-                .frame(width: OnboardingLayout.contentWidth)
-                .padding(.top, OnboardingLayout.cardHeaderToHeroSpacing)
-                .padding(.bottom, OnboardingLayout.cardBottomInset)
-            }
+            AccountSetupSignerApproval(model: model, challenge: challenge)
         } else {
             overview(AccountSetupRelayPlan(model: model, step: step))
         }
@@ -389,9 +379,8 @@ struct AccountSetupRelayActions: View {
     private func button(_ action: AccountSetupRelayPlan.Action, primary: Bool) -> some View {
         let loading = active == action
         let key = loading ? plan.progressKey(action) : plan.titleKey(action, isPrimary: primary)
-        let quiet = action == .retry || (action == .edit && plan.proposal == nil)
         return OnboardingActionButton(
-            title: L10n.string(key, locale: locale), tier: primary ? .primary : quiet ? .plain : .secondary,
+            title: L10n.string(key, locale: locale), tier: primary ? .primary : .secondary,
             isLoading: loading
         ) {
             guard canRun else { return }
