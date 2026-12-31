@@ -73,7 +73,7 @@ enum OnboardingLayout {
     static let fieldSpacing = itemSpacing
 
     /// Between the profile fields and their privacy note.
-    static let titleToFieldsSpacing = itemSpacing
+    static let titleToFieldsSpacing = WNInputMetrics.labelSpacing
 
     /// How many lines the About field shows before it scrolls. Three, the same as the prototype's
     /// `lineLimit(3...6)` floor — a bio is a sentence or two, and every extra line here is a line

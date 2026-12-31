@@ -5,17 +5,8 @@
 //  NIP-46 remote-signer sign-in and reconnect flow, inside the shared onboarding card (S08, M-108).
 //
 
-import AppKit
 import MarmotKit
 import SwiftUI
-
-@MainActor
-private var isRepeatedSignerClick: Bool {
-    guard let event = NSApp.currentEvent,
-        event.type == .leftMouseDown || event.type == .leftMouseUp
-    else { return false }
-    return event.clickCount > 1
-}
 
 /// Pairs a remote signer using a `bunker://` link, reviews and approves MDK's exact permission
 /// snapshot, handles `https://` `auth_url` challenges, and adopts the verified account through
@@ -305,7 +296,7 @@ struct RemoteSignerFlowPane: View {
             OnboardingActionButton(
                 title: L10n.string("Approve and Connect", locale: locale),
                 tier: .primary,
-                action: approveReviewedPermissions
+                action: onApproveAndConnect
             )
             .keyboardShortcut(.defaultAction)
             .disabled(isBusy || isOffline)
@@ -339,13 +330,6 @@ struct RemoteSignerFlowPane: View {
             .keyboardShortcut(.defaultAction)
             .accessibilityIdentifier("onboarding.bunker-retry")
         }
-    }
-
-    private func approveReviewedPermissions() {
-        // Continue and Approve can occupy the same spot. Approval needs a fresh click or key press.
-        guard !isRepeatedSignerClick else { return }
-        if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return }
-        onApproveAndConnect()
     }
 
     private func submitLink() {
