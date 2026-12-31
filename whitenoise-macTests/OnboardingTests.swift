@@ -178,7 +178,7 @@ import Testing
             conversationWindowVisibilityProvider: { false }
         )
         let hosted = HostedViewWindow(
-            OnboardingView(model: nil)
+            OnboardingView(model: nil, chatLinkNotice: ChatLinkNoticeViewModel())
                 .environment(\.onboardingPresentation, presentation)
                 .environment(\.locale, Locale(identifier: "en"))
                 .environment(workspace)
@@ -208,7 +208,7 @@ import Testing
         workspace.authenticationMode = mode
         workspace.isOffline = true
         try await Self.expectNoticeUnderHeaderRow(
-            OnboardingView(model: nil)
+            OnboardingView(model: nil, chatLinkNotice: ChatLinkNoticeViewModel())
                 .environment(\.onboardingPresentation, .sheet)
                 .environment(workspace)
                 .environment(SessionState())

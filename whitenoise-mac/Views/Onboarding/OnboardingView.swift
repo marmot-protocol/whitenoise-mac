@@ -5,6 +5,7 @@
 //  Which onboarding pane is showing.
 //
 
+import MarmotKit
 import SwiftUI
 
 /// The onboarding surface: the landing pane, the sign-in pane, or the sign-up pane.
@@ -18,14 +19,26 @@ import SwiftUI
 /// in the measured card until the transition finished.
 struct OnboardingView: View {
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.onboardingPresentation) private var presentation
     let model: OnboardingCoordinator?
+    let chatLinkNotice: ChatLinkNoticeViewModel
     var addProfile: AddProfileSheetModel?
     @State private var lastPaneHeight: CGFloat?
     @State private var sheetWasOnWelcome = true
 
     var body: some View {
+        // Account setup inherits the card's hint. Other panes choose their own wording or placement.
+        let needsSetup =
+            model?.snapshot?.ready == false && model?.snapshot?.cancellationPending == false
+            && model?.recoveryRequired == false
+        presentedCard()
+            .environment(\.onboardingHeaderChatLink, chatLink(needsSetup ? .setup : .received))
+    }
+
+    @ViewBuilder
+    private func presentedCard() -> some View {
         // One card, wherever it stands (M-108): the Add Profile sheet over the signed-in app; in the
         // window's own content, the window itself when no other profile is signed in, and centred
         // in the window otherwise.
@@ -57,16 +70,22 @@ struct OnboardingView: View {
                 AccountSetupView(model: model)
             } else if isLoading {
                 OnboardingLoadingPane()
+                    .environment(\.onboardingHeaderChatLink, chatLink(.received))
             } else {
                 switch workspace.authenticationMode {
                 case .landing:
-                    OnboardingWelcomeView()
+                    OnboardingWelcomeView(chatLink: chatLink(isEnteringAccount ? .received : .welcome))
+                        .environment(\.onboardingHeaderChatLink, nil)
                 case .login:
                     OnboardingSignInView(addProfile: addProfile)
+                        .environment(\.onboardingHeaderChatLink, chatLink(.received))
                 case .remoteSigner:
                     OnboardingRemoteSignerView(addProfile: addProfile)
+                        .environment(\.onboardingHeaderChatLink, chatLink(.received))
                 case .signUp:
+                    let hasIdentity = workspace.signUpCreatedAccountRef != nil
                     OnboardingSignUpView()
+                        .environment(\.onboardingHeaderChatLink, chatLink(hasIdentity ? .setup : .received))
                 }
             }
         }
@@ -78,6 +97,35 @@ struct OnboardingView: View {
             transaction.animation = nil
             if reduceMotion { transaction.disablesAnimations = true }
         }
+    }
+
+    /// Welcome can appear while the new checkpoint loads or the shell opens chats.
+    /// Add Profile gets a coordinator only for the new account, never for the one behind it.
+    private var isEnteringAccount: Bool {
+        if workspace.isAuthenticating { return true }
+        guard let account = workspace.activeAccount, !account.signedOut else { return false }
+        guard let model, model.accountRef == account.accountRef else { return addProfile == nil }
+        return !model.hasReadCheckpoint || (model.canEnterChats && !model.hasEnteredChats)
+    }
+
+    private enum ChatLinkHint: String {
+        case welcome = "Sign in or sign up to start this chat."
+        case setup = "Finish setup to open this link."
+        case received = "Chat link received."
+    }
+
+    private func chatLink(_ hint: ChatLinkHint) -> OnboardingChatLinkNotice? {
+        guard workspace.phase == .onboarding, chatLinkNotice.presentation != .dismissed,
+            workspace.backgroundStatus == nil,
+            workspace.pendingDeepLink != nil
+        else { return nil }
+        return OnboardingChatLinkNotice(
+            title: hint == .welcome ? L10n.string("Chat Link", locale: locale) : nil,
+            message: L10n.string(hint.rawValue, locale: locale),
+            dismiss: WNCalloutAction(title: L10n.string("Dismiss", locale: locale)) {
+                chatLinkNotice.dismiss()
+            }
+        )
     }
 
     /// Whether the main window is the onboarding card right now (M-108): onboarding fills it, no
@@ -146,16 +194,21 @@ private struct OnboardingNoticeCard<Content: View>: View {
     }
 }
 
-/// The card while a new account's checkpoint loads. It keeps the header row, with no way out yet,
-/// because that row is what carries the offline notice.
+/// While the new account's checkpoint loads, only a visible notice needs a header.
 struct OnboardingLoadingPane: View {
+    @Environment(\.locale) private var locale
+
     var body: some View {
-        ProgressView()
+        VStack(spacing: 0) {
+            OnboardingCardHeader(exit: nil, topInset: OnboardingLayout.cardEdgeInset)
+                .padding(.horizontal, OnboardingLayout.cardEdgeInset)
+            OnboardingActionLabel(
+                title: L10n.string("Loading Setup…", locale: locale),
+                isLoading: true, fillsWidth: false
+            )
+            .font(.body)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .top) {
-                OnboardingCardHeader(exit: nil)
-                    .padding(OnboardingLayout.cardEdgeInset)
-            }
+        }
     }
 }
 
@@ -171,13 +224,20 @@ private struct OnboardingWindowChrome: ViewModifier {
 }
 
 #Preview {
-    OnboardingView(model: nil)
+    OnboardingView(model: nil, chatLinkNotice: ChatLinkNoticeViewModel())
         .environment(WorkspaceState.preview())
         .environment(SessionState())
 }
 
-#Preview("Loading, offline") {
+#Preview("Loading, offline with a chat link") {
     OnboardingNoticeCard(isOffline: true) { OnboardingLoadingPane() }
+        .environment(
+            \.onboardingHeaderChatLink,
+            OnboardingChatLinkNotice(
+                message: L10n.string("Chat link received."),
+                dismiss: WNCalloutAction(title: L10n.string("Dismiss")) {}
+            )
+        )
 }
 
 #Preview("Offline card") {

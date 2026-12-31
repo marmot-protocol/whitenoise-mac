@@ -91,26 +91,71 @@ private struct OfflineNoticeBubbleBackground: View {
     }
 }
 
-/// Failures from background tasks — subscription listeners, observability refresh,
-/// read-marking.
+/// A queued chat link or a failure from a background task such as read-marking.
 ///
-/// Surfaced here rather than on the per-screen error view because they are not tied to anything
-/// the user just did: on a login or new-chat form they would read as a rejection of the button
-/// that was pressed.
+/// Background failures stay separate from form errors so a failure doesn't read as a
+/// rejection of the button the user just pressed.
 struct BackgroundStatusBanner: View {
     @Environment(\.isStandaloneOnboarding) private var isStandalone
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    let chatLinkNotice: ChatLinkNoticeViewModel
+
+    private var showsChatLink: Bool {
+        chatLinkNotice.showsBanner(in: workspace)
+    }
+
+    private var visibleStatus: String? {
+        showsChatLink ? L10n.string("Chat link received.", locale: locale) : workspace.backgroundStatus
+    }
+
+    @ViewBuilder
+    private func banner(for status: String, onDismiss: @escaping () -> Void) -> some View {
+        if showsChatLink {
+            let dismiss = WNCalloutAction(title: L10n.string("Dismiss", locale: locale), perform: onDismiss)
+            let reminder = WNInlineCallout(
+                title: nil, message: status, intent: .primary, systemImage: "link",
+                dismiss: dismiss, alignment: .center, detailColor: .primary
+            )
+            // Keep Dismiss beside short translations. Longer ones wrap within the banner.
+            let shape = RoundedRectangle(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
+            let floating = ViewThatFits(in: .horizontal) {
+                reminder.fixedSize(horizontal: true, vertical: false)
+                reminder
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(.regularMaterial, in: shape)
+            .overlay { shape.strokeBorder(WNColor.borderTertiary, lineWidth: 1) }
+            .shadow(color: WNColor.shadow.opacity(0.08), radius: 8, y: 2)
+
+            // Measure the full banner width so even short messages use the flat notice
+            // in the chooser's narrow header. The material stays fitted to the text.
+            let bannerWidth: CGFloat = 520
+            ViewThatFits(in: .horizontal) {
+                floating.frame(width: bannerWidth)
+                OnboardingChatLinkNotice(message: status, dismiss: dismiss)
+            }
+        } else {
+            BackgroundStatusBannerContent(status: status, onDismiss: onDismiss)
+        }
+    }
+
     var body: some View {
-        if let status = workspace.backgroundStatus {
-            BackgroundStatusBannerContent(status: status) {
-                workspace.clearBackgroundStatus()
+        if let status = visibleStatus {
+            banner(for: status) {
+                if showsChatLink {
+                    chatLinkNotice.dismiss()
+                } else {
+                    workspace.clearBackgroundStatus()
+                }
             }
             // A standalone banner can be the first item in a card without navigation.
             .padding(.top, isStandalone ? OnboardingLayout.cardEdgeInset : 12)
             .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
-            .animation(reduceMotion ? .none : .smooth(duration: 0.2), value: workspace.backgroundStatus)
+            .animation(reduceMotion ? .none : .smooth(duration: 0.2), value: status)
         }
     }
 }

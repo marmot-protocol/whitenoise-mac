@@ -42,6 +42,7 @@ import SwiftUI
 /// there rather than being invented here.
 struct OnboardingWelcomeView: View {
     @Environment(WorkspaceState.self) private var workspace
+    var chatLink: OnboardingChatLinkNotice?
 
     /// Present only when this pane is not the end of the line — see
     /// `WorkspaceState.canLeaveAccountOnboarding`. Reached from Settings → Add Account there is an
@@ -63,6 +64,7 @@ struct OnboardingWelcomeView: View {
     }
 
     var body: some View {
+        let error = workspace.isAuthenticating ? nil : workspace.lastError
         OnboardingScaffold(
             exit: exit,
             isExitEnabled: !workspace.isAuthenticating,
@@ -75,10 +77,22 @@ struct OnboardingWelcomeView: View {
                 subtitle: L10n.string("End-to-end encrypted group messaging.")
             )
         } content: {
-            // Only while there is something to say: an empty reserved line was a gap between the
-            // hero and the actions on a pane that is almost never in error.
-            if workspace.lastError != nil {
-                OnboardingMessageLine(message: workspace.lastError, minimumHeight: 0)
+            if chatLink != nil || error != nil {
+                VStack(spacing: OnboardingLayout.actionSpacing) {
+                    if let chatLink { chatLink }
+                    if let error {
+                        let intent = WNCalloutIntent.error
+                        WNInlineCallout(
+                            title: nil, message: error, intent: intent, systemImage: intent.systemImage,
+                            alignment: .firstTextBaseline, detailColor: intent.detail
+                        )
+                        .padding(OnboardingLayout.actionSpacing)
+                        .background(
+                            intent.background,
+                            in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
+                        )
+                    }
+                }
             }
         } actions: {
             OnboardingActionButton(

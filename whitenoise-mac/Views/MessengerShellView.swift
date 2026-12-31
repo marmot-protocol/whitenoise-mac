@@ -50,6 +50,7 @@ struct MessengerShellView: View {
 
     var body: some View {
         let isCardWindow = OnboardingView.isCardWindow(workspace, addProfile: addProfile)
+        let statusBanner = BackgroundStatusBanner(chatLinkNotice: session.chatLinkNotice)
         let batchEscape = sidebarSelectionEscape
         Group {
             if workspace.showsMessengerChrome || showsChatsUnderAddProfile {
@@ -125,7 +126,7 @@ struct MessengerShellView: View {
                     settings: settings, addProfile: addProfile,
                     isDeletingMessageSelection: $isDeletingMessageSelection
                 )
-                .environment(\.onboardingStatusBanner, isCardWindow ? BackgroundStatusBanner() : nil)
+                .environment(\.onboardingStatusBanner, isCardWindow ? statusBanner : nil)
                 .onboardingCardWindow(
                     isPresented: isCardWindow, isStarting: workspace.phase == .bootstrapping,
                     isCovered: isCoveredByAddProfile
@@ -169,7 +170,18 @@ struct MessengerShellView: View {
         // A dismissible, transient failure keeps floating over the content instead of
         // shifting the transcript down and back up for a few seconds.
         .overlay(alignment: .top) {
-            if !isCardWindow { BackgroundStatusBanner() }
+            ZStack {
+                if !isCardWindow { statusBanner }
+            }
+            .onChange(of: workspace.pendingDeepLink?.reference) { _, reference in
+                if reference == nil { session.chatLinkNotice.dismiss() }
+            }
+            .onChange(of: workspace.backgroundStatus) { _, status in
+                // A startup warning can arrive before Welcome has shown the queued link.
+                if status != nil, session.chatLinkNotice.presentation == .presented {
+                    session.chatLinkNotice.dismiss()
+                }
+            }
         }
         .onPreferenceChange(VisibleSidebarSelectionKey.self) { showsSidebarSelection = $0 }
         .environment(\.sidebarSelectionEscape, batchEscape)
@@ -361,7 +373,7 @@ private struct DetailPaneView: View {
                     // Once the origin changes, the active form or setup belongs to the sheet.
                     Color.clear
                 } else {
-                    OnboardingView(model: activeOnboarding)
+                    OnboardingView(model: activeOnboarding, chatLinkNotice: session.chatLinkNotice)
                 }
             case .failed(let message):
                 FailureView(message: message)
@@ -531,19 +543,18 @@ private struct StartupView: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        VStack(spacing: 28) {
+        VStack(spacing: 24) {
             // The window's splash. It showed a spinner over an empty pane before — the app's own
             // mark was on disk as a baked dark tile that could not be drawn on a light surface,
             // so the first thing a launch showed was nothing in particular. `WhiteNoiseMarkView`
             // is ink rather than a tile, so it can stand here.
             WhiteNoiseMarkView(width: OnboardingLayout.markWidth)
 
-            VStack(spacing: 12) {
-                ProgressView()
-                Text(L10n.string("Starting Marmot", locale: locale))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
+            OnboardingActionLabel(
+                title: L10n.string("Starting White Noise…", locale: locale),
+                isLoading: true, fillsWidth: false
+            )
+            .font(.body)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle("")
@@ -554,15 +565,41 @@ private struct StartupView: View {
 
 private struct FailureView: View {
     @Environment(\.locale) private var locale
-    let message: String
+    let message: UserFacingError.StartupFailure
+
+    private var presentation: (title: String, symbol: String, instruction: String) {
+        switch message.cause {
+        case .keychain:
+            (
+                L10n.string("Can’t Access Keychain", locale: locale), "key",
+                L10n.string("Make sure your keychain is unlocked, then quit and reopen White Noise.", locale: locale)
+            )
+        case .storageFull:
+            (
+                L10n.string("Not Enough Storage", locale: locale), "internaldrive",
+                L10n.string("Free up space on this Mac, then quit and reopen White Noise.", locale: locale)
+            )
+        case .other:
+            (L10n.string("Startup Failed", locale: locale), "exclamationmark.triangle", message.message)
+        }
+    }
 
     var body: some View {
+        let failure = presentation
         ContentUnavailableView {
-            Label(L10n.string("Startup failed", locale: locale), systemImage: "exclamationmark.triangle")
+            Label {
+                Text(failure.title)
+                    .foregroundStyle(.primary)
+            } icon: {
+                Image(systemName: failure.symbol)
+                    .foregroundStyle(WNColor.intentionErrorContent)
+            }
         } description: {
-            Text(message)
-                .foregroundStyle(WNColor.intentionErrorContent)
+            Text(failure.instruction)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
                 .textSelection(.enabled)
+                .frame(maxWidth: OnboardingLayout.contentWidth)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("startup.failure")
@@ -575,6 +612,6 @@ private struct FailureView: View {
 }
 
 #Preview("Startup failure") {
-    FailureView(message: "Couldn’t open local storage on this Mac.")
-        .frame(width: 480, height: 360)
+    FailureView(message: UserFacingError.startupFailure(for: MarmotKitError.StorageFull(details: "")))
+        .frame(width: OnboardingLayout.contentWidth)
 }

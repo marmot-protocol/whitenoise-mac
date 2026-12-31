@@ -638,8 +638,9 @@ import Testing
     @Test func theOnboardingSurfaceRoutesOnTheCheckpoint() async {
         let model = await F.coordinator(F.snapshot(steps: [F.step(.relays, .checking)]))
 
-        let withSetup = F.hostedSize(OnboardingView(model: model).frame(width: 940))
-        let withoutSetup = F.hostedSize(OnboardingView(model: nil).frame(width: 940))
+        let notice = ChatLinkNoticeViewModel()
+        let withSetup = F.hostedSize(OnboardingView(model: model, chatLinkNotice: notice).frame(width: 940))
+        let withoutSetup = F.hostedSize(OnboardingView(model: nil, chatLinkNotice: notice).frame(width: 940))
 
         #expect(withSetup.width == 940)
         #expect(withoutSetup.width == 940)

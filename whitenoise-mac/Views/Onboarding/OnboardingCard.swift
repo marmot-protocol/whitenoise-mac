@@ -81,6 +81,7 @@ private struct OnboardingWindowLayout: Layout {
 struct OnboardingCardHeader: View {
     @Environment(\.onboardingStatusBanner) private var statusBanner
     @Environment(\.onboardingCardIsOffline) private var isOffline
+    @Environment(\.onboardingHeaderChatLink) private var chatLink
     let exit: OnboardingExitControl?
     var isExitEnabled = true
     var title: String?
@@ -118,6 +119,11 @@ struct OnboardingCardHeader: View {
                     .frame(width: OnboardingLayout.contentWidth)
             }
             if isOffline { OfflineNoticeBubble(ground: .card) }
+
+            if let chatLink {
+                chatLink
+                    .padding(.top, isOffline ? 8 : OnboardingLayout.cardEdgeInset)
+            }
         }
     }
 
@@ -145,6 +151,29 @@ extension EnvironmentValues {
     /// Whether the card's header says the network is down. Set only by a card that covers whatever
     /// else would say so; see `OnboardingNoticeCard`.
     @Entry var onboardingCardIsOffline = false
+
+    /// Welcome keeps its notice with the mark. Later panes reserve space under the header row.
+    @Entry var onboardingHeaderChatLink: OnboardingChatLinkNotice?
+}
+
+struct OnboardingChatLinkNotice: View {
+    var title: String?
+    let message: String
+    let dismiss: WNCalloutAction
+
+    var body: some View {
+        WNInlineCallout(
+            title: title, message: message, intent: .primary, systemImage: "link",
+            dismiss: dismiss, alignment: title == nil ? .center : .top
+        )
+        .controlSize(.regular)
+        .padding(OnboardingLayout.actionSpacing)
+        .frame(width: OnboardingLayout.contentWidth)
+        .background(
+            WNColor.fillSecondary,
+            in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
+        )
+    }
 }
 
 /// The header's ✕ or ‹: a clear glass circle, the secondary control Xcode's welcome card closes

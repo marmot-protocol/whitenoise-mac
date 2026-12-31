@@ -71,7 +71,7 @@ import Testing
         let initialMode = workspace.authenticationMode
         var card = CGRect.zero
         let hosted = HostedViewWindow(
-            OnboardingView(model: nil)
+            OnboardingView(model: nil, chatLinkNotice: ChatLinkNoticeViewModel())
                 .environment(\.onboardingPresentation, .sheet)
                 .environment(\.locale, Locale(identifier: "en"))
                 .environment(workspace)

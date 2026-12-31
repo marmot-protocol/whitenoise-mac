@@ -192,7 +192,7 @@ import Testing
         workspace.backgroundStatus = (1...100).map { "Person \($0)" }.joined(separator: ", ")
         let header = OnboardingCardHeader(exit: nil)
             .padding(.top, OnboardingLayout.cardEdgeInset)
-            .environment(\.onboardingStatusBanner, BackgroundStatusBanner())
+            .environment(\.onboardingStatusBanner, BackgroundStatusBanner(chatLinkNotice: ChatLinkNoticeViewModel()))
             .environment(\.onboardingCardIsOffline, true)
             .environment(\.isStandaloneOnboarding, true)
             .environment(workspace)
@@ -573,7 +573,7 @@ import Testing
         window.setFrameTopLeftPoint(CGPoint(x: screen.midX - parent.width / 2, y: screen.maxY))
         window.orderBack(nil)
         let presenter = Color.clear.sheet(isPresented: .constant(true)) {
-            OnboardingView(model: model, addProfile: addProfile)
+            OnboardingView(model: model, chatLinkNotice: ChatLinkNoticeViewModel(), addProfile: addProfile)
                 .environment(\.onboardingPresentation, .sheet)
                 .environment(workspace)
                 .environment(SessionState())
