@@ -104,7 +104,7 @@ struct AccountSetupProfileStep: View {
             }
 
             AccountSetupNoActionLines(step: .profile, snapshot: model.settledSnapshot)
-            AccountSetupErrorLine(message: photoError ?? model.error)
+            AccountSetupErrorLine(message: photoError ?? model.retryError(for: .profile) ?? model.error)
         } actions: {
             if plan.canReconnectSigner, plan.primaryAction != .reconnectSigner {
                 AccountSetupStepButton(

@@ -326,7 +326,12 @@ import Testing
         #expect(plan.offersNoAction)
         #expect(
             AccountSetupNoActionLines.messageKeys(.relays, in: signerWithoutAction) == [
-                AccountSetupNoActionLines.signerKey, AccountSetupNoActionLines.unsupportedKey,
+                "Couldn’t access your private key", AccountSetupNoActionLines.unsupportedKey,
+            ]
+        )
+        #expect(
+            AccountSetupNoActionLines.messageKeys(.relays, in: signerWithoutAction, isExternalSigner: true) == [
+                "Your signer is unavailable.", AccountSetupNoActionLines.unsupportedKey,
             ]
         )
         let unsupported = AccountSetupNoActionLines.unsupportedKey

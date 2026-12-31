@@ -114645,7 +114645,7 @@
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Palautetaanko asetukset ja kirjaudutaanko ulos?"
+            "value": "Palautetaanko kirjautumisen käyttöönotto ja kirjaudutaanko ulos?"
           }
         },
         "fr": {
@@ -114669,7 +114669,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Восстановить настройки и выйти?"
+            "value": "Восстановить настройку входа и выйти?"
           }
         },
         "tr": {
@@ -168641,7 +168641,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "White Noise kann die gespeicherten Einstellungen dieses Profils nicht lesen. Die Wiederherstellung meldet dich ab und ersetzt die Einstellungen. Du musst deinen Signer erneut verbinden."
+            "value": "White Noise kann die gespeicherten Einrichtungsdaten dieses Profils nicht lesen. Bei der Wiederherstellung wirst du abgemeldet und die Einrichtungsdaten werden ersetzt. Du musst deinen Signer erneut verbinden."
           }
         },
         "es": {
@@ -168653,7 +168653,7 @@
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "White Noise ei voi lukea tämän profiilin tallennettuja asetuksia. Palautus kirjaa sinut ulos ja korvaa asetukset. Sinun on yhdistettävä allekirjoittaja uudelleen."
+            "value": "White Noise ei voi lukea tämän profiilin tallennettuja käyttöönottotietoja. Palautus kirjaa sinut ulos ja korvaa käyttöönottotiedot. Sinun on yhdistettävä allekirjoittaja uudelleen."
           }
         },
         "fr": {
@@ -168677,7 +168677,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "White Noise не может прочитать сохранённые настройки этого профиля. При восстановлении сеанс завершится, а настройки будут заменены. Вам потребуется заново подключить подписанта."
+            "value": "White Noise не может прочитать сохранённые данные настройки входа для этого профиля. При восстановлении сеанс завершится, а данные настройки входа будут заменены. Вам потребуется заново подключить подписанта."
           }
         },
         "tr": {
@@ -168707,7 +168707,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "White Noise kann die gespeicherten Einstellungen dieses Profils nicht lesen. Die Wiederherstellung meldet dich ab und ersetzt die Einstellungen. Für die erneute Anmeldung brauchst du deinen privaten Schlüssel."
+            "value": "White Noise kann die gespeicherten Einrichtungsdaten dieses Profils nicht lesen. Bei der Wiederherstellung wirst du abgemeldet und die Einrichtungsdaten werden ersetzt. Für die erneute Anmeldung brauchst du deinen privaten Schlüssel."
           }
         },
         "es": {
@@ -168719,7 +168719,7 @@
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "White Noise ei voi lukea tämän profiilin tallennettuja asetuksia. Palautus kirjaa sinut ulos ja korvaa asetukset. Tarvitset yksityisen avaimesi kirjautuaksesi uudelleen."
+            "value": "White Noise ei voi lukea tämän profiilin tallennettuja käyttöönottotietoja. Palautus kirjaa sinut ulos ja korvaa käyttöönottotiedot. Tarvitset yksityisen avaimesi kirjautuaksesi uudelleen."
           }
         },
         "fr": {
@@ -168743,7 +168743,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "White Noise не может прочитать сохранённые настройки этого профиля. При восстановлении сеанс завершится, а настройки будут заменены. Для повторного входа понадобится закрытый ключ."
+            "value": "White Noise не может прочитать сохранённые данные настройки входа для этого профиля. При восстановлении сеанс завершится, а данные настройки входа будут заменены. Для повторного входа понадобится закрытый ключ."
           }
         },
         "tr": {

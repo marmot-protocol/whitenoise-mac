@@ -407,6 +407,7 @@ struct AccountSetupStepFeedback: Equatable {
     let retryError: String?
     var actionError: String? { retryError ?? error }
     let isWorking: Bool
+    let isExternalSigner: Bool
     enum Recovery { case retry, cancelSignIn }
     let recovery: Recovery?
 
@@ -419,6 +420,7 @@ struct AccountSetupStepFeedback: Equatable {
         )
         error = model.error
         retryError = model.retryError(for: step)
+        isExternalSigner = model.isExternalSigner
         isWorking = model.isBusy || model.signerAuthChallenge != nil
         if !model.canStartSessionCommand || isWorking || model.recoveryRequired || snapshot?.ready != false {
             recovery = nil
@@ -428,7 +430,8 @@ struct AccountSetupStepFeedback: Equatable {
             // A failed automatic check can leave this step pending. Only the checklist can restart it.
             recovery = .retry
         } else {
-            recovery = AccountSetupNoActionLines.messageKeys(step, in: snapshot).isEmpty ? nil : .cancelSignIn
+            let keys = AccountSetupNoActionLines.messageKeys(step, in: snapshot, isExternalSigner: isExternalSigner)
+            recovery = keys.isEmpty ? nil : .cancelSignIn
         }
     }
 
@@ -467,7 +470,8 @@ struct AccountSetupNoActionLines: View {
                 if state.status == .waitingForSigner, feedback.actionError == nil,
                     !state.findings.contains(where: { [.signerRejected, .signerUnavailable].contains($0.issue) })
                 {
-                    Text(L10n.string(Self.signerKey, locale: locale))
+                    let key = Self.signingFailureKey(isExternalSigner: feedback.isExternalSigner)
+                    Text(L10n.string(key, locale: locale))
                 }
                 AccountSetupFindingLines(findings: state.findings, actionError: feedback.actionError)
                 let next =
@@ -480,15 +484,21 @@ struct AccountSetupNoActionLines: View {
 
     static let unsupportedKey = "Can’t Finish This Step on This Mac"
     static let signerKey = "Your signer is unavailable."
+    static func signingFailureKey(isExternalSigner: Bool) -> String {
+        isExternalSigner ? signerKey : "Couldn’t access your private key"
+    }
 
     /// The lines, as catalog keys, or none while the step offers something to press — or is not
     /// waiting on the user at all, as while it is being checked again.
-    static func messageKeys(_ step: OnboardingStepFfi, in snapshot: OnboardingSnapshotFfi?) -> [String] {
+    static func messageKeys(
+        _ step: OnboardingStepFfi, in snapshot: OnboardingSnapshotFfi?, isExternalSigner: Bool = false
+    ) -> [String] {
         guard let state = snapshot?.steps.first(where: { $0.step == step }),
             [.needsInput, .retryableFailure, .waitingForSigner].contains(state.status),
             offersNoAction(step, in: snapshot)
         else { return [] }
-        return state.status == .waitingForSigner ? [signerKey, unsupportedKey] : [unsupportedKey]
+        guard state.status == .waitingForSigner else { return [unsupportedKey] }
+        return [signingFailureKey(isExternalSigner: isExternalSigner), unsupportedKey]
     }
 
     /// Whether `step`'s screen would draw no action button: the same conditions each screen
