@@ -18,26 +18,23 @@ struct ProfilePrivacyNote: View {
 struct ProfilePrivacyNoteContent: View {
     @Environment(\.locale) private var locale
     @Binding var disclosure: ProfilePrivacyDisclosure
-    @Environment(\.wnNoteFill) private var noteFill
-    /// Settings provides its own section.
+    /// In onboarding the note aligns with the fields. Settings provides its own section.
     let showsContainer: Bool
 
     var body: some View {
         if showsContainer {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "info.circle")
-                    .font(.body)
-                    .help(L10n.string(ProfilePrivacyNote.onboardingKey, locale: locale))
-
                 Text(L10n.string(ProfilePrivacyNote.onboardingSummaryKey, locale: locale))
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
+
+                Image(systemName: "info.circle")
+                    .font(.body)
+                    .help(L10n.string(ProfilePrivacyNote.onboardingKey, locale: locale))
             }
             .foregroundStyle(Color(nsColor: .secondaryLabelColor))
             .padding(.horizontal, WNInputMetrics.horizontalPadding)
-            .padding(.vertical, 12)
-            .background(noteFill, in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous))
             .accessibilityIdentifier("profile.privacy-summary")
         } else {
             // Settings: the content of a form card of its own, under the fields' group. The eye

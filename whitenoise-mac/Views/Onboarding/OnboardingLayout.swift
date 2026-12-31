@@ -93,8 +93,8 @@ enum OnboardingLayout {
     /// Between one labelled field and the next.
     static let fieldSpacing: CGFloat = 16
 
-    /// Between the sign-up pane's title block and the first field.
-    static let titleToFieldsSpacing: CGFloat = 20
+    /// Between the profile fields and their privacy note.
+    static let titleToFieldsSpacing = WNInputMetrics.labelSpacing
 
     /// How many lines the About field shows before it scrolls. Three, the same as the prototype's
     /// `lineLimit(3...6)` floor — a bio is a sentence or two, and every extra line here is a line
