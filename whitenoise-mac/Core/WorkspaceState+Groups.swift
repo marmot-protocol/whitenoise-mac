@@ -1582,11 +1582,10 @@ extension WorkspaceState {
         groupWelcomerCache[groupIdHex] =
             welcomerAccountIdHex?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank
         // Every roster the app learns about flows through here, including the one the invite
-        // prompt fetches for a freshly received invite. The welcoming account is always
-        // a member of the group it invited us to, so this covers the inviter too — the
-        // explicit `welcomerAccountIdHex` request in `groupDetailsSnapshot` only has to
-        // cover the details screen.
-        requestPeerProfileRefresh(members.map(\.memberIdHex))
+        // prompt fetches for a freshly received invite. The inviter is asked for by name: one
+        // who has left the group since is not in its roster, and the prompt still names them.
+        requestPeerProfileRefresh(
+            members.map(\.memberIdHex) + [groupWelcomerCache[groupIdHex]].compactMap { $0 })
     }
 
     func invalidateGroupMembers(for groupIdHex: String) {
@@ -1679,12 +1678,13 @@ extension WorkspaceState {
 
     /// The shortened npub (or account id) of a known inviter nobody has published a name for.
     /// Naming them by identifier still tells the user this invite came from a specific account,
-    /// and the profile replaces it in place once it resolves.
+    /// and the profile replaces it in place once it resolves. An inviter who has left the group has
+    /// no roster entry to read the npub from, so MarmotKit encodes it.
     func inviterIdentifierLabel(forGroupIdHex groupIdHex: String) -> String? {
         guard let accountIdHex = inviterAccountIdHex(forGroupIdHex: groupIdHex) else { return nil }
         let member = groupMemberDetailsCache[groupIdHex]?.first { $0.memberIdHex == accountIdHex }
-        return member.map { DisplayText.short($0.npub, head: 12, tail: 8) }
-            ?? DisplayText.short(accountIdHex)
+        let npub = member?.npub.nilIfBlank ?? client?.npub(accountIdHex: accountIdHex)?.nilIfBlank
+        return npub.map { DisplayText.short($0, head: 12, tail: 8) } ?? DisplayText.short(accountIdHex)
     }
 
     /// Fetches the roster — and with it the inviter — for a chat whose invite prompt is on

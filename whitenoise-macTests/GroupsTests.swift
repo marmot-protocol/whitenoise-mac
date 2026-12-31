@@ -2287,6 +2287,45 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(state.contactDetailsTarget == nil)
     }
 
+    /// An inviter who left before the invite was answered is not in the roster, which used to be
+    /// the only list whose profiles were fetched: the prompt named them by a shortened hex key.
+    @MainActor
+    @Test(arguments: [true, false])
+    func pendingInviteNamesAnInviterWhoHasLeftTheGroup(hasProfile: Bool) async throws {
+        let account = desktopAccount()
+        let carolIdHex = String(repeating: "c4", count: 32)
+        var details = groupDetailsFixture(selfAccountIdHex: account.accountIdHex)
+        details.group.pendingConfirmation = true
+        details.group.welcomerAccountIdHex = carolIdHex
+        #expect(!details.members.contains { $0.memberIdHex == carolIdHex })
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroupDetails(details)
+        if hasProfile {
+            runtime.installProfile(
+                accountIdHex: carolIdHex,
+                profile: UserProfileMetadataFfi(
+                    name: "carol", displayName: "Carol Inviter", about: nil, picture: nil, nip05: nil, lud16: nil))
+        } else {
+            runtime.accountIdsMissingProfiles.insert(carolIdHex)
+        }
+        let state = WorkspaceState(clientFactory: { runtime })
+
+        await state.bootstrap()
+        let groupChat = try #require(state.activeChats.first)
+        _ = await state.cachedGroupMembers(
+            groupIdHex: groupChat.id,
+            account: try #require(state.activeAccount),
+            client: runtime
+        )
+        await state.settlePeerProfileRefreshQueue()
+
+        #expect(state.inviterDisplayName(forGroupIdHex: groupChat.id) == (hasProfile ? "Carol Inviter" : nil))
+        // Until a name arrives they go by their npub, never by the hex key.
+        let npub = try #require(runtime.npub(accountIdHex: carolIdHex))
+        #expect(
+            state.inviterIdentifierLabel(forGroupIdHex: groupChat.id) == DisplayText.short(npub, head: 12, tail: 8))
+    }
+
     @MainActor
     @Test func acceptGroupInviteDropsOverlappingDuplicateAfterClosingDetails() async throws {
         let account = desktopAccount()
