@@ -878,6 +878,8 @@ struct NameGroupPanelView: View {
                     .onSubmit {
                         create()
                     }
+                    // Create has already read the draft: an edit made now would be lost.
+                    .disabled(workspace.isCreatingChat)
                     .accessibilityIdentifier("compose.groupName")
 
                     Picker(L10n.string("Disappearing messages"), selection: $workspace.groupDraftRetentionSecs) {
@@ -886,6 +888,7 @@ struct NameGroupPanelView: View {
                         }
                     }
                     .pickerStyle(.menu)
+                    .disabled(workspace.isCreatingChat)
                     .accessibilityIdentifier("compose.disappearing")
                 } footer: {
                     // Directly under the picker, read before a timer is chosen (#1370).
