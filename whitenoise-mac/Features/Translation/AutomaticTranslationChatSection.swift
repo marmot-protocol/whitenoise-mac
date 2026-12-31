@@ -34,6 +34,11 @@ struct AutomaticTranslationChatSection: View {
                 Text(L10n.string("Couldn't save the setting. Try again.", locale: locale))
                     .foregroundStyle(.secondary)
             }
+        } footer: {
+            SettingsFooterText(
+                L10n.string(
+                    "Uses only languages already on this Mac. To download one, choose Translate in a message's menu.",
+                    locale: locale))
         }
     }
 }
@@ -50,5 +55,5 @@ struct AutomaticTranslationChatSection: View {
         )
     }
     .formStyle(.grouped)
-    .frame(width: 380, height: 160)
+    .frame(width: 380, height: 200)
 }

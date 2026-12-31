@@ -431,6 +431,7 @@
             if chatListSubscriptionDelayNanoseconds > 0 {
                 try await Task.sleep(nanoseconds: chatListSubscriptionDelayNanoseconds)
             }
+            if let presentedChatListError { throw presentedChatListError }
             return makePresentedChatListSnapshot(includeArchived: includeArchived)
         }
         func presentedChatListRow(accountRef: String, groupIdHex: String) async throws -> PresentedChatRowFfi? {

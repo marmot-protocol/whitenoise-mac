@@ -248,23 +248,11 @@ struct MessageRowAction: Identifiable {
             }
         }
         guard !readAloud.isMicrophoneBusy else { return nil }
-        var request: ReadAloudRequest?
-        let sourceDigest = MessageTranslationSource.digest(of: message.body)
+        var shownTranslation: (text: String, language: String?)?
         if case .translated(let translated, _) = translation?.phase(for: message.id) {
-            // The bubble shows the translation: read that or nothing, never the original behind it.
-            guard let text = ReadAloudText.speakable(translated) else { return nil }
-            request = ReadAloudRequest(
-                messageId: message.id, text: text, sourceDigest: sourceDigest,
-                language: translation?.target.minimalIdentifier)
-        } else if let speakable = ReadAloudText.speakable(message) {
-            request = ReadAloudRequest(
-                messageId: message.id, text: speakable.text, sourceDigest: sourceDigest,
-                languageSample: speakable.languageSample)
+            shownTranslation = (translated, translation?.target.minimalIdentifier)
         }
-        guard var request else { return nil }
-        if message.hasFiniteRetentionExpiry, let expiresAt = message.retentionExpiresAt {
-            request.expiresAt = Date(timeIntervalSince1970: TimeInterval(expiresAt))
-        }
+        guard let request = ReadAloudRequest(message: message, translation: shownTranslation) else { return nil }
         return MessageRowAction(
             kind: .readAloud, title: L10n.string("Read Aloud"), systemImage: "speaker.wave.2", role: nil
         ) {

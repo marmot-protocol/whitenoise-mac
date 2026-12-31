@@ -612,7 +612,8 @@ struct ConversationView: View {
                 // composer (pending invite, membership ended) leaves the request pending until
                 // one appears.
                 .task(id: session.accountScope.map { "\($0.chatNotifications.accountId):\(chat.id)" }) {
-                    await session.accountScope?.chatNotifications.load(groupIdHex: chat.id)
+                    await session.accountScope?.chatNotifications.loadIfNeeded(
+                        groupIdHex: chat.id, expectedMuted: chat.muted)
                 }
                 .task(id: chat.id) {
                     if let accountId = workspace.activeAccountId {

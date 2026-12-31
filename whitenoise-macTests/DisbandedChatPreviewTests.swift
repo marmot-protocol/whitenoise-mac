@@ -105,18 +105,12 @@ struct DisbandedChatPreviewTests {
         #expect(groupChat(preview: "", lifecycle: .active).previewNotice(locale: english) == "No messages yet")
     }
 
-    /// A removal still outranks everything else on the line, ended group or not.
-    @Test func removalFromAnEndedGroupStillReportsTheRemoval() {
-        let chat = groupChat(preview: "", lifecycle: .ended, membership: .removed)
+    /// The group's end outranks the reader's own removal, with or without an earlier message.
+    @Test(arguments: ["", "Alice: see you Monday"])
+    func removalFromAnEndedGroupReadsAsEnded(preview: String) {
+        let chat = groupChat(preview: preview, lifecycle: .ended, membership: .removed)
 
-        #expect(chat.previewNotice(locale: english) == "You were removed from this group")
-    }
-
-    /// The removal outranks "Group ended" even when the row still carries an earlier message.
-    @Test func removalFromAnEndedGroupWithMessagesStillReportsTheRemoval() {
-        let chat = groupChat(preview: "Alice: see you Monday", lifecycle: .ended, membership: .removed)
-
-        #expect(chat.previewNotice(locale: english) == "You were removed from this group")
+        #expect(chat.previewNotice(locale: english) == "Group ended")
     }
 
     /// The line follows the requested locale rather than being baked in at mapping time, whether

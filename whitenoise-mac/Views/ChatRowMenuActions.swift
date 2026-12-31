@@ -216,8 +216,9 @@ struct ChatMuteMenu: View {
                         Button {
                             Task {
                                 guard isCurrent() else { return }
+                                let version = notifications.currentMutationVersion(for: actions.chat.id)
                                 if let updated = await actions.workspace.clearChatMuted(actions.chat) {
-                                    notifications.record(updated)
+                                    notifications.record(updated, expectedVersion: version)
                                 }
                             }
                         } label: {
@@ -231,10 +232,11 @@ struct ChatMuteMenu: View {
                         Button {
                             Task {
                                 guard isCurrent() else { return }
+                                let version = notifications.currentMutationVersion(for: actions.chat.id)
                                 if let updated = await actions.workspace.setChatMuted(
                                     actions.chat, duration: duration.interval)
                                 {
-                                    notifications.record(updated)
+                                    notifications.record(updated, expectedVersion: version)
                                 }
                             }
                         } label: {

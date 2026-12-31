@@ -585,11 +585,203 @@ struct ChatNotificationModeTests: WorkspaceTestSupport {
         let selection = ChatListSelectionViewModel(accountRef: account.label, runtime: runtime)
         selection.updateVisibleChats(["group-sync"])
         selection.begin(with: "group-sync")
-        selection.chatNotificationsDidUpdate = { settings in
-            controller.record(settings)
+        selection.chatNotificationsMutationVersion = { groupIdHex in
+            controller.currentMutationVersion(for: groupIdHex)
+        }
+        selection.chatNotificationsDidUpdate = { settings, expectedVersion in
+            controller.record(settings, expectedVersion: expectedVersion)
         }
         await selection.setMuted(.indefinitely, groupIds: ["group-sync"])?.value
         #expect(controller.settings(for: "group-sync")?.muted == true)
         #expect(controller.mode(for: "group-sync") == .directMentionsOnly)
+    }
+
+    @Test func chatInfoReconcilesExpiredTimedMuteOnInitialAppearWithoutExtraReadsWhenMatching() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        let nowMs = OSAllocatedUnfairLock<Int64>(initialState: 1_000_000)
+        runtime.chatNotificationNowMs = { nowMs.withLock { $0 } }
+        runtime.installChatNotificationSettings(
+            accountRef: account.label,
+            groupIdHex: "timed-group",
+            muted: true,
+            mutedUntilMs: 2_000_000,
+            mode: .directMentionsOnly
+        )
+
+        let controller = ChatNotificationSettingsController(
+            accountId: account.accountIdHex,
+            accountRef: account.label,
+            runtime: runtime
+        )
+        // Sidebar preload caches `muted == true` before the timed mute expires.
+        await controller.loadIfNeeded(groupIdHex: "timed-group", expectedMuted: true)
+        #expect(controller.settings(for: "timed-group")?.muted == true)
+        let readsAfterPreload = runtime.chatNotificationSettingsCallCount
+
+        // Matching expected mute state performs zero additional FFI reads.
+        await controller.loadIfNeeded(groupIdHex: "timed-group", expectedMuted: true)
+        #expect(runtime.chatNotificationSettingsCallCount == readsAfterPreload)
+
+        // Timed mute expires before Chat Info opens; the live chat snapshot now has `isMuted == false`.
+        nowMs.withLock { $0 = 3_000_000 }
+        let view = Form {
+            ChatNotificationModeSection(model: controller, groupIdHex: "timed-group", isMuted: false)
+        }
+        .formStyle(.grouped)
+        .frame(width: 360, height: 160)
+
+        let host = HostedViewWindow(view, size: CGSize(width: 360, height: 180))
+        defer { host.close() }
+        let reconciled = await host.settle(timeout: .seconds(5)) {
+            controller.settings(for: "timed-group")?.muted == false
+        }
+        #expect(reconciled)
+        #expect(controller.mode(for: "timed-group") == .directMentionsOnly)
+
+        let rep = try #require(await host.steadyDrawing(timeout: .seconds(5)))
+        #expect(DrawnText.contains("Only Direct Mentions", in: rep))
+        #expect(!DrawnText.contains("when notifications resume", in: rep))
+    }
+
+    @Test func explicitMuteOrUnmuteSupersedesObsoleteUnmuteIntentOnRetry() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installChatNotificationSettings(
+            accountRef: account.label,
+            groupIdHex: "group-a",
+            muted: true,
+            mutedUntilMs: nil,
+            mode: .all
+        )
+        runtime.installChatNotificationSettings(
+            accountRef: account.label,
+            groupIdHex: "group-b",
+            muted: true,
+            mutedUntilMs: nil,
+            mode: .all
+        )
+        let controller = ChatNotificationSettingsController(
+            accountId: account.accountIdHex,
+            accountRef: account.label,
+            runtime: runtime
+        )
+        await controller.load(groupIdHex: "group-a")
+        await controller.load(groupIdHex: "group-b")
+
+        // Case A: mode write succeeded, unmute failed. Explicit unmute then remute must clear the
+        // stale failure so Retry can never undo the user's later mute.
+        runtime.clearChatMutedError = SimulatedError(errorDescription: "Unmute failed")
+        let partialFail = await controller.setMode(.directMentionsOnly, for: "group-a", clearMuteIfNeeded: true)
+        #expect(!partialFail)
+        #expect(controller.mutationError(for: "group-a") == "Unmute failed")
+        #expect(controller.failedMutation(for: "group-a")?.clearMuteIfNeeded == true)
+
+        runtime.clearChatMutedError = nil
+        let unmutedFfi = try runtime.clearChatMuted(accountRef: account.label, groupIdHex: "group-a")
+        controller.record(ChatNotificationSettings(ffi: unmutedFfi))
+        #expect(controller.mutationError(for: "group-a") == nil)
+        #expect(controller.failedMutation(for: "group-a") == nil)
+
+        let remutedFfi = try runtime.setChatMuted(
+            accountRef: account.label, groupIdHex: "group-a", mutedUntilMs: nil)
+        controller.record(ChatNotificationSettings(ffi: remutedFfi))
+        #expect(controller.settings(for: "group-a")?.muted == true)
+        let clearCountBeforeRetry = runtime.clearChatMutedCallCount
+        _ = await controller.retryFailedMutation(for: "group-a")
+        #expect(runtime.clearChatMutedCallCount == clearCountBeforeRetry)
+        #expect(controller.settings(for: "group-a")?.muted == true)
+
+        // Case B: mode write itself failed when `clearMuteIfNeeded: true`. A newer mute update
+        // keeps the mode retry available but strips `clearMuteIfNeeded` so Retry preserves the mute.
+        runtime.setChatNotificationModeError = SimulatedError(errorDescription: "Mode write failed")
+        let modeFail = await controller.setMode(.directMentionsOnly, for: "group-b", clearMuteIfNeeded: true)
+        #expect(!modeFail)
+        #expect(
+            controller.failedMutation(for: "group-b")
+                == ChatNotificationSettingsController.FailedModeMutation(
+                    mode: .directMentionsOnly, clearMuteIfNeeded: true))
+
+        let newerMuteFfi = try runtime.setChatMuted(
+            accountRef: account.label, groupIdHex: "group-b", mutedUntilMs: nil)
+        controller.record(ChatNotificationSettings(ffi: newerMuteFfi))
+        #expect(
+            controller.failedMutation(for: "group-b")
+                == ChatNotificationSettingsController.FailedModeMutation(
+                    mode: .directMentionsOnly, clearMuteIfNeeded: false))
+
+        runtime.setChatNotificationModeError = nil
+        let clearCountBeforeCaseBRetry = runtime.clearChatMutedCallCount
+        let retried = await controller.retryFailedMutation(for: "group-b")
+        #expect(retried)
+        #expect(controller.mode(for: "group-b") == .directMentionsOnly)
+        #expect(controller.settings(for: "group-b")?.muted == true)
+        #expect(runtime.clearChatMutedCallCount == clearCountBeforeCaseBRetry)
+    }
+
+    @Test func delayedMuteSnapshotCannotOverwriteNewerModeAndRetryIsDisabledWhileMuting() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installChatNotificationSettings(
+            accountRef: account.label,
+            groupIdHex: "race-group",
+            muted: false,
+            mutedUntilMs: nil,
+            mode: .all
+        )
+        let controller = ChatNotificationSettingsController(
+            accountId: account.accountIdHex,
+            accountRef: account.label,
+            runtime: runtime
+        )
+        await controller.load(groupIdHex: "race-group")
+
+        // Mute captures pre-mutation version and an `.all` snapshot before awaiting chat reload.
+        let versionBeforeMute = controller.currentMutationVersion(for: "race-group")
+        let staleAllMuted = ChatNotificationSettings(
+            ffi: try runtime.setChatMuted(accountRef: account.label, groupIdHex: "race-group", mutedUntilMs: nil)
+        )
+        #expect(staleAllMuted.mode == .all)
+        #expect(staleAllMuted.muted == true)
+
+        // Meanwhile a newer mode change saves `.directMentionsOnly` into MDK and the controller.
+        let saved = await controller.setMode(.directMentionsOnly, for: "race-group")
+        #expect(saved)
+        #expect(controller.mode(for: "race-group") == .directMentionsOnly)
+
+        // Delivering the earlier mute snapshot with its pre-mutation version must never overwrite
+        // `.directMentionsOnly` with stale `.all`.
+        controller.record(staleAllMuted, expectedVersion: versionBeforeMute)
+        #expect(controller.mode(for: "race-group") == .directMentionsOnly)
+        let reconciled = await waitFor {
+            controller.settings(for: "race-group")?.mode == .directMentionsOnly
+                && controller.settings(for: "race-group")?.muted == true
+        }
+        #expect(reconciled)
+
+        // Retry button in ChatNotificationModeSection stays disabled while a mute preference write runs.
+        runtime.setChatNotificationModeError = SimulatedError(errorDescription: "Write failed")
+        let failed = await controller.setMode(.all, for: "race-group")
+        #expect(!failed)
+        let writesBeforeDisabledClick = runtime.setChatNotificationModeCallCount
+
+        let view = Form {
+            ChatNotificationModeSection(
+                model: controller,
+                groupIdHex: "race-group",
+                isMuted: true,
+                isMutatingMute: true
+            )
+        }
+        .formStyle(.grouped)
+        .frame(width: 360, height: 180)
+
+        let host = HostedViewWindow(view, size: CGSize(width: 360, height: 200))
+        defer { host.close() }
+        let rep = try #require(await host.steadyDrawing(timeout: .seconds(5)))
+        #expect(DrawnText.contains("Retry", in: rep))
+        _ = await host.clickLabel("Retry")
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(runtime.setChatNotificationModeCallCount == writesBeforeDisabledClick)
     }
 }

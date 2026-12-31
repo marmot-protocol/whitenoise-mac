@@ -71,16 +71,18 @@ struct GroupDetailsQuickActionsRow: View {
                         },
                         onMute: { interval in
                             Task {
+                                let version = chatNotifications?.currentMutationVersion(for: chat.id)
                                 if let updated = await workspace.setChatMuted(chat, duration: interval) {
-                                    chatNotifications?.record(updated)
+                                    chatNotifications?.record(updated, expectedVersion: version)
                                 }
                             }
                         },
                         onUnmute: chat.muted
                             ? {
                                 Task {
+                                    let version = chatNotifications?.currentMutationVersion(for: chat.id)
                                     if let updated = await workspace.clearChatMuted(chat) {
-                                        chatNotifications?.record(updated)
+                                        chatNotifications?.record(updated, expectedVersion: version)
                                     }
                                 }
                             } : nil
@@ -148,7 +150,7 @@ struct GroupDetailsQuickActionsRow: View {
         }
         // Another chat, or Chat Info closing, takes the Custom… panel with it.
         .task(id: session.accountScope.map { "\($0.chatNotifications.accountId):\(chat.id)" }) {
-            await session.accountScope?.chatNotifications.load(groupIdHex: chat.id)
+            await session.accountScope?.chatNotifications.loadIfNeeded(groupIdHex: chat.id, expectedMuted: chat.muted)
         }
         .onDisappear { customDurationPanel.close() }
         .onChange(of: timer.canSet) { _, canSet in

@@ -39,6 +39,7 @@ struct ChatNotificationModeSection: View {
                         Task { await model.load(groupIdHex: groupIdHex, force: true) }
                     }
                     .controlSize(.small)
+                    .disabled(isMutating)
                     .accessibilityIdentifier("group.details.notificationMode.retryLoad")
                 }
                 Text(message.isEmpty ? L10n.string("Couldn't load notification settings.", locale: locale) : message)
@@ -84,13 +85,14 @@ struct ChatNotificationModeSection: View {
                             }
                         }
                         .controlSize(.small)
+                        .disabled(isMutating)
                     }
                     .accessibilityIdentifier("group.details.notificationMode.error")
                 }
             }
         }
         .task(id: LoadKey(accountId: model.accountId, groupIdHex: groupIdHex)) {
-            await model.load(groupIdHex: groupIdHex)
+            await model.loadIfNeeded(groupIdHex: groupIdHex, expectedMuted: isMuted)
         }
         .onChange(of: isMuted) { _, newValue in
             guard model.settings(for: groupIdHex)?.muted != newValue else { return }

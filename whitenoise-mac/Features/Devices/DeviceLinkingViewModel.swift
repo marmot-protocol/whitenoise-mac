@@ -1536,7 +1536,8 @@ nonisolated enum DeviceSecurityAlertNotifications {
             userInfo: [
                 "accountIdHex": normalizedAccount,
                 "settingsPage": "devices",
-            ]
+            ],
+            alwaysSounds: true
         )
     }
 
@@ -1554,7 +1555,8 @@ nonisolated enum DeviceSecurityAlertNotifications {
             userInfo: [
                 "accountIdHex": normalizedAccount,
                 "settingsPage": "devices",
-            ]
+            ],
+            alwaysSounds: true
         )
     }
 }

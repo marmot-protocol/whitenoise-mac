@@ -36,6 +36,10 @@ final class ChatNotificationSettingsController {
 
     @ObservationIgnored private var loadTasksByGroupId: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var mutationTasksByGroupId: [String: Task<Bool, Never>] = [:]
+    /// Per-chat monotonic counter bumped whenever a mode or mute mutation begins or commits.
+    /// External mute/unmute callers capture this version before awaiting so a delayed response
+    /// cannot overwrite a newer notification mode.
+    @ObservationIgnored private var mutationVersionByGroupId: [String: UInt64] = [:]
     @ObservationIgnored private var isStopped = false
 
     init(
@@ -77,6 +81,22 @@ final class ChatNotificationSettingsController {
 
     func failedMutation(for groupIdHex: String) -> FailedModeMutation? {
         failedMutationByGroupId[groupIdHex]
+    }
+
+    func currentMutationVersion(for groupIdHex: String) -> UInt64 {
+        mutationVersionByGroupId[groupIdHex] ?? 0
+    }
+
+    /// Loads settings if not yet cached, or forces a fresh MDK read when a cached snapshot's mute
+    /// state disagrees with the live chat snapshot (for example, after a timed mute expires).
+    func loadIfNeeded(groupIdHex: String, expectedMuted: Bool? = nil) async {
+        let needsRefresh: Bool
+        if let expectedMuted, let cached = settings(for: groupIdHex) {
+            needsRefresh = cached.muted != expectedMuted
+        } else {
+            needsRefresh = false
+        }
+        await load(groupIdHex: groupIdHex, force: needsRefresh)
     }
 
     /// Retries the full previously failed mode change (preserving `clearMuteIfNeeded`), or reloads
@@ -121,8 +141,16 @@ final class ChatNotificationSettingsController {
                 guard let self, !Task.isCancelled, !self.isStopped, !self.mutatingGroupIds.contains(groupIdHex) else {
                     return
                 }
-                self.loadStatesByGroupId[groupIdHex] = .loaded(ChatNotificationSettings(ffi: ffi))
+                let loaded = ChatNotificationSettings(ffi: ffi)
+                self.loadStatesByGroupId[groupIdHex] = .loaded(loaded)
                 if hadFailedLoad {
+                    self.mutationErrorsByGroupId[groupIdHex] = nil
+                    self.failedMutationByGroupId[groupIdHex] = nil
+                } else if let failed = self.failedMutationByGroupId[groupIdHex],
+                    failed.clearMuteIfNeeded, !loaded.muted, loaded.mode == failed.mode
+                {
+                    // A timed mute expired or was cleared elsewhere while the target mode was
+                    // already saved, so the earlier failed unmute is no longer actionable.
                     self.mutationErrorsByGroupId[groupIdHex] = nil
                     self.failedMutationByGroupId[groupIdHex] = nil
                 }
@@ -154,6 +182,7 @@ final class ChatNotificationSettingsController {
         guard !isStopped, !mutatingGroupIds.contains(groupIdHex), let runtime else { return false }
         loadTasksByGroupId[groupIdHex]?.cancel()
         loadTasksByGroupId[groupIdHex] = nil
+        mutationVersionByGroupId[groupIdHex, default: 0] &+= 1
         mutatingGroupIds.insert(groupIdHex)
         mutationErrorsByGroupId[groupIdHex] = nil
         failedMutationByGroupId[groupIdHex] = nil
@@ -206,11 +235,38 @@ final class ChatNotificationSettingsController {
     }
 
     /// Applies an updated MDK settings snapshot returned by another mute/unmute mutation path.
-    func record(_ settings: ChatNotificationSettings) {
+    ///
+    /// - Parameter expectedVersion: Version captured via `currentMutationVersion(for:)` before the
+    ///   external mute/unmute awaited. When a newer mode or mute mutation ran in the meantime, the
+    ///   stale snapshot is rejected rather than overwriting the newer mode, and a fresh MDK read
+    ///   reconciles state once no mode mutation is in flight.
+    func record(_ settings: ChatNotificationSettings, expectedVersion: UInt64? = nil) {
         guard !isStopped else { return }
-        loadTasksByGroupId[settings.groupIdHex]?.cancel()
-        loadTasksByGroupId[settings.groupIdHex] = nil
-        loadStatesByGroupId[settings.groupIdHex] = .loaded(settings)
+        let groupIdHex = settings.groupIdHex
+        guard !mutatingGroupIds.contains(groupIdHex) else { return }
+        if let expectedVersion, currentMutationVersion(for: groupIdHex) != expectedVersion {
+            Task { [weak self] in
+                await self?.load(groupIdHex: groupIdHex, force: true)
+            }
+            return
+        }
+        mutationVersionByGroupId[groupIdHex, default: 0] &+= 1
+        loadTasksByGroupId[groupIdHex]?.cancel()
+        loadTasksByGroupId[groupIdHex] = nil
+        loadStatesByGroupId[groupIdHex] = .loaded(settings)
+        // A newer explicit mute/unmute supersedes any earlier failed unmute intent so Retry can
+        // never undo the user's later mute preference.
+        if let failed = failedMutationByGroupId[groupIdHex] {
+            if settings.mode == failed.mode {
+                failedMutationByGroupId[groupIdHex] = nil
+                mutationErrorsByGroupId[groupIdHex] = nil
+            } else if failed.clearMuteIfNeeded {
+                failedMutationByGroupId[groupIdHex] = FailedModeMutation(
+                    mode: failed.mode,
+                    clearMuteIfNeeded: false
+                )
+            }
+        }
     }
 
     func stop() {
@@ -223,5 +279,6 @@ final class ChatNotificationSettingsController {
         loadStatesByGroupId.removeAll()
         mutationErrorsByGroupId.removeAll()
         failedMutationByGroupId.removeAll()
+        mutationVersionByGroupId.removeAll()
     }
 }

@@ -15,7 +15,7 @@ import Testing
 @testable import whitenoise_mac
 
 @MainActor
-private final class FakeReadAloudSpeaker: ReadAloudSpeaking {
+final class FakeReadAloudSpeaker: ReadAloudSpeaking {
     var onUtteranceFinished: ((Int) -> Void)?
     private(set) var spoken: [(text: String, voice: String?, token: Int)] = []
     private(set) var pauseCount = 0

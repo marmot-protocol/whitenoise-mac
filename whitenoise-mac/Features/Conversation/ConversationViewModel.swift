@@ -97,11 +97,12 @@ final class ConversationViewModel {
     /// On-device transcripts of this conversation's received recordings; cancelled and dropped when
     /// the conversation goes away, so no transcript outlives its chat or its account.
     let audioTranscriptions: AudioTranscriptionsViewModel
-    /// The one thing in this chat that may be making sound: Read Aloud or a voice message.
+    /// The one thing in the account's chats that may be making sound: Read Aloud or a voice message.
     let playbackFocus: MessagePlaybackFocus
-    /// Read Aloud for this chat's messages. Goes with the conversation, so switching chats or
-    /// accounts stops the passage instead of reading on about a chat no longer shown.
+    /// The account's Read Aloud, shared by its chats so a passage goes on when its chat is left.
     let readAloud: ReadAloudViewModel
+    /// No account scope handed one over, so this conversation made its own, which goes with it.
+    @ObservationIgnored private let ownsReadAloud: Bool
     /// Keep this chat’s editor unavailable while the recording’s Send action prepares its take.
     var isSendingRecordedTake = false
     /// Why the last press of the composer's mic did not start a recording, until dismissed or the
@@ -209,6 +210,8 @@ final class ConversationViewModel {
         translationSettings: MessageTranslationSettingsViewModel? = nil,
         translationDownloads: TranslationDownloadsViewModel? = nil,
         audioTranscriptionEngine: AudioTranscriptionEngine = .live,
+        readAloud: ReadAloudViewModel? = nil,
+        playbackFocus: MessagePlaybackFocus? = nil,
         makeReadAloudSpeaker: @escaping @MainActor () -> any ReadAloudSpeaking = { SystemReadAloudSpeaker() },
         readAloudVoices: @escaping @MainActor () -> [ReadAloudVoice] = { ReadAloudVoice.installed() },
         isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false }
@@ -255,17 +258,20 @@ final class ConversationViewModel {
             visibleMessageIds: { windowReference.model?.visibleMessageIds ?? [] },
             source: { messageId in windowReference.model?.translationSource(messageId: messageId) }
         )
-        let playbackFocus = MessagePlaybackFocus()
+        let playbackFocus = playbackFocus ?? MessagePlaybackFocus()
         self.playbackFocus = playbackFocus
         self.voicePlayback = ConversationVoicePlaybackCoordinator(playbackFocus: playbackFocus)
-        self.readAloud = ReadAloudViewModel(
-            source: { messageId in windowReference.model?.translationSource(messageId: messageId) },
-            playbackFocus: playbackFocus,
-            voices: readAloudVoices,
-            makeSpeaker: makeReadAloudSpeaker,
-            // The microphone would take the spoken passage into the take or the transcript.
-            isMicrophoneBusy: { dictation.isActive || isRecordingVoiceMessage() }
-        )
+        self.ownsReadAloud = readAloud == nil
+        self.readAloud =
+            readAloud
+            ?? ReadAloudViewModel(
+                source: { messageId in windowReference.model?.translationSource(messageId: messageId) },
+                playbackFocus: playbackFocus,
+                voices: readAloudVoices,
+                makeSpeaker: makeReadAloudSpeaker,
+                // The microphone would take the spoken passage into the take or the transcript.
+                isMicrophoneBusy: { dictation.isActive || isRecordingVoiceMessage() }
+            )
         self.composerTranslation = ComposerTranslationViewModel(settings: translationSettings)
         self.translationDownloads = translationDownloads
         windowReference.model = self
@@ -359,7 +365,11 @@ final class ConversationViewModel {
         voicePlayback.stop()
         composerTranslation.stop()
         audioTranscriptions.cancelAll()
-        readAloud.end()
+        if ownsReadAloud {
+            readAloud.end()
+        } else {
+            readAloud.conversationDidClose(groupIdHex: groupIdHex)
+        }
     }
 
     /// Ends the window subscription only, so `start` can reopen it without restarting emoji loads.
@@ -928,6 +938,10 @@ final class ConversationViewModel {
         if capturesUnreadDivider {
             capturesUnreadDivider = false
             unreadDivider = Self.unreadDivider(in: replacement)
+            readAloud.conversationDidOpen(
+                groupIdHex: groupIdHex,
+                firstUnreadMessageId: replacement.readState.unreadCount > 0
+                    ? replacement.readState.firstUnreadMessageIdHex : nil)
         }
         let hasHistoryCommand = (historyNavigationCommandsInFlightBySubscription[subscriptionID] ?? 0) > 0
         let autoExpandedIds = agentAutoExpand.messageIdsToExpand(

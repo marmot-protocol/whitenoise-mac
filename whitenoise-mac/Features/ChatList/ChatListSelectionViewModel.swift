@@ -69,8 +69,14 @@ final class ChatListSelectionViewModel {
     /// owning scope once it exists. A leave skips such a chat, as its row menu disables Leave: the
     /// disband is a commit a leave would race.
     @ObservationIgnored var isEnding: @MainActor (_ groupIdHex: String) -> Bool = { _ in false }
+    /// Captures the per-chat notification mutation version before a bulk mute/unmute awaits so a
+    /// delayed response cannot overwrite a newer notification mode.
+    @ObservationIgnored var chatNotificationsMutationVersion: @MainActor (_ groupIdHex: String) -> UInt64? = { _ in
+        nil
+    }
     /// Keeps `AccountScope.chatNotifications` in sync whenever a bulk mute or unmute commits.
-    @ObservationIgnored var chatNotificationsDidUpdate: @MainActor (ChatNotificationSettings) -> Void = { _ in }
+    @ObservationIgnored var chatNotificationsDidUpdate:
+        @MainActor (ChatNotificationSettings, _ expectedVersion: UInt64?) -> Void = { _, _ in }
 
     @ObservationIgnored private let accountRef: String
     /// `nil` only in previews, where every action fails as it would with no runtime.
@@ -290,6 +296,7 @@ final class ChatListSelectionViewModel {
     func setMuted(_ duration: ChatMuteDuration?, groupIds: [String]) -> Task<Void, Never>? {
         let mutedUntilMs = duration?.mutedUntilMs(from: .now)
         return run(.muting, groupIds: groupIds) { runtime, accountRef, groupIdHex in
+            let version = self.chatNotificationsMutationVersion(groupIdHex)
             if duration != nil {
                 let updated = try await FFIExecutor.run {
                     try runtime.setChatMuted(
@@ -298,12 +305,12 @@ final class ChatListSelectionViewModel {
                         mutedUntilMs: mutedUntilMs
                     )
                 }
-                self.chatNotificationsDidUpdate(ChatNotificationSettings(ffi: updated))
+                self.chatNotificationsDidUpdate(ChatNotificationSettings(ffi: updated), version)
             } else {
                 let updated = try await FFIExecutor.run {
                     try runtime.clearChatMuted(accountRef: accountRef, groupIdHex: groupIdHex)
                 }
-                self.chatNotificationsDidUpdate(ChatNotificationSettings(ffi: updated))
+                self.chatNotificationsDidUpdate(ChatNotificationSettings(ffi: updated), version)
             }
         } failure: { failedCount in
             ChatActionAlert(

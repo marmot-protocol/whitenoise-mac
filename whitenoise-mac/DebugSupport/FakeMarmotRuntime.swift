@@ -1381,6 +1381,7 @@
         var chatListQueryIdsHandler: (@Sendable (ChatListViewQueryFfi) async throws -> [String])?
         var scriptedChatListQueryWindows: [FakeChatListWindowSubscription] = []
         var openPresentedChatListErrors: [Error] = []
+        var presentedChatListError: Error?
         var openPresentedChatListGate: AsyncFfiGate {
             get { recordedStateLock.withLock { _openPresentedChatListGate } }
             set { recordedStateLock.withLock { _openPresentedChatListGate = newValue } }

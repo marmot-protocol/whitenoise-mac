@@ -1588,7 +1588,7 @@ private struct ChatSidebarRow: View {
         .modifier(ChatListPickedRowSelection(model: selection, groupIdHex: chat.id))
         .accessibilityIdentifier(isArchived ? "chat.archived.row.\(chat.id)" : "chat.row.\(chat.id)")
         .task(id: chatNotifications.map { "\($0.accountId):\(chat.id)" }) {
-            await chatNotifications?.load(groupIdHex: chat.id)
+            await chatNotifications?.loadIfNeeded(groupIdHex: chat.id, expectedMuted: chat.muted)
         }
         .chatRowContextMenu(
             for: chat.id, menus: menus, accountID: workspace.activeAccountId,

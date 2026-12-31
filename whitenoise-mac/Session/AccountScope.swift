@@ -1,6 +1,16 @@
+import Combine
 import Foundation
 import MarmotKit
+import OSLog
 import Observation
+
+private let accountScopeLogger = Logger(subsystem: "com.whitenoise.session", category: "AccountScope")
+
+/// A weak path back to the scope for the models built in its `init`, before `self` can be captured.
+@MainActor
+private final class AccountScopeReference {
+    weak var scope: AccountScope?
+}
 
 /// Owns everything whose lifetime is exactly one signed-in account.
 ///
@@ -59,6 +69,10 @@ final class AccountScope {
     let translationDownloads: TranslationDownloadsViewModel
     /// Per-chat MDK notification mode (`All` / `Only Direct Mentions`) and mute state.
     let chatNotifications: ChatNotificationSettingsController
+    /// Read Aloud, one for the account: a passage stays attached to its chat while others are opened.
+    let readAloud: ReadAloudViewModel
+    /// The one thing in this account's chats that may be making sound.
+    private let playbackFocus: MessagePlaybackFocus
     /// Dictations still settling into the draft of a chat this account has left.
     let dictationSettlements = DictationSettlements()
     private(set) var selectedConversationModel: ConversationViewModel?
@@ -77,6 +91,10 @@ final class AccountScope {
     @ObservationIgnored private var groupAccountDevices: [String: GroupAccountDevicesViewModel] = [:]
     @ObservationIgnored private let linkedDevicesNotices: LinkedDevicesNoticeFileStore
     @ObservationIgnored private let groupDisbandHooks: GroupDisbandHooks
+    /// Keeps what this scope holds under a chat's id with the chat when MDK replaces it.
+    @ObservationIgnored private var chatReplacements: AnyCancellable?
+    /// Drops what this scope holds under a chat's id once this account deleted the chat.
+    @ObservationIgnored private var chatDeletions: AnyCancellable?
     /// The shell's part of deleting a chat, wherever in this scope it was deleted.
     @ObservationIgnored private let chatWasDeleted: @MainActor (_ groupIdHex: String) async -> Void
     @ObservationIgnored private let preferences: AppPreferencesStore
@@ -101,7 +119,11 @@ final class AccountScope {
         openAttachmentSource: (@MainActor (_ groupIdHex: String, _ messageIdHex: String) async -> Void)? = nil,
         isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false },
         chatNotificationsMuteDidChange: @escaping @MainActor () async -> Void = {},
-        chatNotificationsErrorDidOccur: @escaping @MainActor (String) -> Void = { _ in }
+        chatNotificationsErrorDidOccur: @escaping @MainActor (String) -> Void = { _ in },
+        isConversationVisible: @escaping @MainActor (_ groupIdHex: String) -> Bool = { _ in false },
+        isMessageHidden: @escaping @MainActor (_ groupIdHex: String, _ messageId: String) -> Bool = { _, _ in false },
+        readAloudSystem: ReadAloudSystem = ReadAloudSystem(),
+        autoReadStore: (any ReadAloudAutoReadStoring)? = nil
     ) {
         self.isRecordingVoiceMessage = isRecordingVoiceMessage
         let resolvedPreferences = preferences ?? AppPreferencesStore.makeDefaultForCurrentProcess()
@@ -121,6 +143,37 @@ final class AccountScope {
             runtime: runtime,
             onOpenSourceMessage: openAttachmentSource
         )
+        let scopeReference = AccountScopeReference()
+        let playbackFocus = MessagePlaybackFocus()
+        self.playbackFocus = playbackFocus
+        let autoReadStore =
+            autoReadStore ?? ReadAloudAutoReadFileStore(storageRootPath: runtime.storageRootPath)
+        let readAloud = ReadAloudViewModel(
+            source: { scopeReference.scope?.selectedConversationModel?.translationSource(messageId: $0) },
+            playbackFocus: playbackFocus,
+            voices: readAloudSystem.voices,
+            makeSpeaker: readAloudSystem.makeSpeaker,
+            // The microphone would take the spoken passage into the take or the transcript.
+            isMicrophoneBusy: {
+                isRecordingVoiceMessage() || scopeReference.scope?.selectedConversationModel?.dictation.isActive == true
+            },
+            continuation: ReadAloudContinuation(
+                makeFeed: { groupIdHex, target, onEvent in
+                    ReadAloudFeed(
+                        account: account, groupIdHex: groupIdHex, target: target, runtime: runtime,
+                        nicknames: globalMessageSearchNicknames, onEvent: onEvent)
+                },
+                isChatVisible: isConversationVisible,
+                blockedAccountIDs: { [blockedUsers] in blockedUsers.knownBlockedAccountIDs },
+                isHidden: isMessageHidden,
+                autoReadGroupIds: Self.autoReadGroupIds(in: autoReadStore, accountId: account.id),
+                saveAutoRead: { isOn, groupIdHex in
+                    try autoReadStore.setAutoRead(isOn, groupIdHex: groupIdHex, forAccountId: account.id)
+                },
+                makeMediaControls: readAloudSystem.makeMediaControls
+            )
+        )
+        self.readAloud = readAloud
         self.account = account
         self.runtime = runtime
         self.groupDisbandHooks = groupDisbandHooks
@@ -295,6 +348,7 @@ final class AccountScope {
             onMuteChanged: chatNotificationsMuteDidChange,
             onBackgroundError: chatNotificationsErrorDidOccur
         )
+        scopeReference.scope = self
         translationSettings.targetDidChange = { [weak self] target in
             guard let self else { return }
             for owned in conversations.values {
@@ -307,17 +361,41 @@ final class AccountScope {
                 owned.model.translation.automaticModeDidChange()
             }
         }
+        chatReplacements = ChatReplacement.announcements(from: runtime)
+            .filter { $0.accountId == account.id }
+            .sink { [translationSettings] in
+                readAloud.conversationWasReplaced(groupIdHex: $0.oldGroupIdHex, by: $0.newGroupIdHex)
+                translationSettings.chatWasReplaced($0.oldGroupIdHex, by: $0.newGroupIdHex)
+            }
+        chatDeletions = DeletedChat.announcements(from: runtime)
+            .filter { $0.accountId == account.id }
+            .sink { readAloud.conversationWasDeleted(groupIdHex: $0.groupIdHex) }
         chatListSelection.isEnding = { [weak self] groupIdHex in
             self?.endingGroupIds.contains(groupIdHex) == true
         }
-        chatListSelection.chatNotificationsDidUpdate = { [weak chatNotifications] settings in
-            chatNotifications?.record(settings)
+        chatListSelection.chatNotificationsMutationVersion = { [weak chatNotifications] groupIdHex in
+            chatNotifications?.currentMutationVersion(for: groupIdHex)
+        }
+        chatListSelection.chatNotificationsDidUpdate = { [weak chatNotifications] settings, expectedVersion in
+            chatNotifications?.record(settings, expectedVersion: expectedVersion)
         }
         deviceLinking.onDidEnableGroupAccountDevices = { [weak self] groupIdHex in
             await self?.groupAccountDevices[groupIdHex]?.markEnabledAndRefresh()
         }
         inviteImageReveals.loadPictures = { [weak self] chatID in
             self?.loadInvitationPictures(chatID: chatID)
+        }
+    }
+
+    /// The chats opted into Auto-Read. Choices that cannot be read are off: nothing speaks unasked.
+    private static func autoReadGroupIds(in store: any ReadAloudAutoReadStoring, accountId: String) -> Set<String> {
+        do {
+            return try store.load(forAccountId: accountId)
+        } catch {
+            accountScopeLogger.error(
+                "Failed to read Auto-Read choices: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
+            return []
         }
     }
 
@@ -451,6 +529,8 @@ final class AccountScope {
             dictationSettlements: dictationSettlements,
             translationSettings: translationSettings,
             translationDownloads: translationDownloads,
+            readAloud: readAloud,
+            playbackFocus: playbackFocus,
             isRecordingVoiceMessage: isRecordingVoiceMessage
         )
         let cancellation = addCancellation { [model] in model.stop() }
@@ -568,6 +648,8 @@ final class AccountScope {
     }
 
     func cancelAll() async {
+        // First: nothing of this account may be heard once another is being opened.
+        readAloud.end()
         attachmentPolicyTask?.cancel()
         attachmentPolicyTask = nil
         for load in invitationPictureLoads.values {
