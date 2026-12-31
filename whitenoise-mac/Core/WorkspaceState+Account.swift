@@ -516,9 +516,10 @@ extension WorkspaceState {
             if let account = await unlinkedAccount(accountRef, client: client) {
                 return .accountUnlinked(account)
             }
-            return .failed(RemoteSignerErrorCopy.message(for: MarmotKitError.AccountUnlinked(accountRef: accountRef)))
+            let error = MarmotKitError.AccountUnlinked(accountRef: accountRef)
+            return .failed(RemoteSignerErrorCopy.message(for: error, context: .signIn))
         } catch {
-            return .failed(RemoteSignerErrorCopy.message(for: error))
+            return .failed(RemoteSignerErrorCopy.message(for: error, context: .signIn))
         }
     }
 

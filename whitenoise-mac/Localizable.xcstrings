@@ -20553,6 +20553,72 @@
         }
       }
     },
+    "All permissions": {
+      "comment": "Disclosure for the version and exact grants the signer will be asked to approve.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Berechtigungen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos los permisos"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaikki oikeudet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toutes les autorisations"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutte le autorizzazioni"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todas as permissões"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Все разрешения"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tüm izinler"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有权限"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有權限"
+          }
+        }
+      }
+    },
     "All relay lists are published.": {
       "extractionState": "manual",
       "localizations": {
@@ -23565,6 +23631,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "請在你的簽章器 App 中核准連線要求。"
+          }
+        }
+      }
+    },
+    "Approve the request on %@, then return here and click “I’ve Finished”.": {
+      "comment": "%@ is the host of the signer’s approval page. Match the local I’ve Finished button.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bestätige die Anfrage auf %@, kehre dann hierher zurück und klicke auf „Ich bin fertig“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aprueba la solicitud en %@, vuelve aquí y haz clic en «Ya terminé»."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hyväksy pyyntö sivustolla %@, palaa sitten tänne ja klikkaa ”Olen valmis”."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approuvez la demande sur %@, puis revenez ici et cliquez sur « J’ai terminé »."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approva la richiesta su %@, poi torna qui e fai clic su “Ho finito”."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aprove a solicitação em %@, volte aqui e clique em “Concluí”."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подтвердите запрос на сайте %@, затем вернитесь сюда и нажмите «Готово»."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ üzerindeki isteği onaylayın, ardından buraya dönüp “Tamamladım” düğmesini tıklayın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 上批准请求，然后返回这里并点按“我已完成”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 上核准要求，然後返回這裡並按一下「我已完成」。"
           }
         }
       }
@@ -28372,6 +28504,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "備份與刪除"
+          }
+        }
+      }
+    },
+    "Before granting White Noise access, check that this public key matches the one in your signer app.": {
+      "comment": "Before pairing, compare the public key in the submitted bunker link with the one in the signer app.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfe, ob dieser öffentliche Schlüssel mit dem in deiner Signer-App übereinstimmt, bevor du White Noise Zugriff gewährst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de dar acceso a White Noise, comprueba que esta llave pública coincida con la de tu app firmante."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ennen kuin annat White Noiselle käyttöoikeuden, tarkista, että tämä julkinen avain vastaa allekirjoitussovelluksessasi näkyvää avainta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avant d’accorder ces autorisations à White Noise, vérifiez que cette clé publique correspond à celle de votre application de signature."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prima di concedere l’accesso a White Noise, verifica che questa chiave pubblica corrisponda a quella nell’app di firma."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de conceder acesso ao White Noise, confira se esta chave pública corresponde à do seu app assinador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прежде чем предоставить доступ White Noise, убедитесь, что этот публичный ключ совпадает с ключом в приложении для подписи."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise’a erişim izni vermeden önce bu açık anahtarın imzalayıcı uygulamanızdaki anahtarla eşleştiğini doğrulayın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在授予 White Noise 访问权限之前，请确认此公钥与签名器应用中的公钥一致。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授予 White Noise 存取權限前，請確認此公鑰與簽章器 App 中的公鑰相符。"
           }
         }
       }
@@ -47465,6 +47663,72 @@
         }
       }
     },
+    "Couldn’t reach your signer. Check that it’s online, then enter a bunker link.": {
+      "comment": "Remote signer pairing failure and recovery after the bunker link has been used.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Signer konnte nicht erreicht werden. Prüfe, ob er online ist, und gib dann einen Bunker-Link ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo contactar con tu firmante. Comprueba que esté en línea y luego introduce un enlace bunker."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allekirjoittajaan ei saatu yhteyttä. Tarkista, että se on verkossa, ja syötä sitten bunker-linkki."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de joindre votre signataire. Vérifiez qu’il est en ligne, puis saisissez un lien bunker."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile raggiungere il tuo firmatario. Verifica che sia online, quindi inserisci un link bunker."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível alcançar seu assinador. Verifique se ele está online e insira um link bunker."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось связаться с подписантом. Убедитесь, что он в сети, затем введите ссылку bunker."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İmzalayıcınıza ulaşılamadı. Çevrimiçi olduğundan emin olun, ardından bir bunker bağlantısı girin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法联系你的签名器。请确认签名器在线，然后输入 bunker 链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法聯繫你的簽章器。請確認簽章器在線上，然後輸入 bunker 連結。"
+          }
+        }
+      }
+    },
     "Couldn’t read or write a file on this Mac. Please try again.": {
       "extractionState": "manual",
       "localizations": {
@@ -49681,6 +49945,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在拒絕…"
+          }
+        }
+      }
+    },
+    "Decrypt data at White Noise’s request.": {
+      "comment": "Only the operations present in the permission request are named.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daten auf Anfrage von White Noise entschlüsseln."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descifrar datos a petición de White Noise."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pura tietojen salaus White Noisen pyynnöstä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déchiffrer des données à la demande de White Noise."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decifra i dati su richiesta di White Noise."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descriptografar dados a pedido do White Noise."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Расшифровывать данные по запросу White Noise."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise’un isteği üzerine verilerin şifresini çöz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应 White Noise 的请求解密数据。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應 White Noise 的要求解密資料。"
           }
         }
       }
@@ -60364,6 +60694,138 @@
         }
       }
     },
+    "Encrypt and decrypt data at White Noise’s request.": {
+      "comment": "Only the operations present in the permission request are named.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daten auf Anfrage von White Noise ver- und entschlüsseln."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cifrar y descifrar datos a petición de White Noise."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salaa tietoja ja pura niiden salaus White Noisen pyynnöstä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiffrer et déchiffrer des données à la demande de White Noise."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cifra e decifra i dati su richiesta di White Noise."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criptografar e descriptografar dados a pedido do White Noise."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шифровать и расшифровывать данные по запросу White Noise."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise’un isteği üzerine verileri şifrele ve şifrelerini çöz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应 White Noise 的请求加密和解密数据。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應 White Noise 的要求加密和解密資料。"
+          }
+        }
+      }
+    },
+    "Encrypt data at White Noise’s request.": {
+      "comment": "Only the operations present in the permission request are named.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daten auf Anfrage von White Noise verschlüsseln."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cifrar datos a petición de White Noise."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salaa tietoja White Noisen pyynnöstä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiffrer des données à la demande de White Noise."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cifra i dati su richiesta di White Noise."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criptografar dados a pedido do White Noise."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шифровать данные по запросу White Noise."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise’un isteği üzerine verileri şifrele."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应 White Noise 的请求加密数据。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應 White Noise 的要求加密資料。"
+          }
+        }
+      }
+    },
     "End Group": {
       "extractionState": "manual",
       "localizations": {
@@ -61077,6 +61539,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "截止於 %@"
+          }
+        }
+      }
+    },
+    "Enter Bunker Link": {
+      "comment": "Button to return to an empty bunker link field after pairing fails.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bunker-Link eingeben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introducir enlace bunker"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Syötä bunker-linkki"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisir un lien bunker"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserisci link bunker"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserir link bunker"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ввести ссылку bunker"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bunker Bağlantısını Gir"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入 bunker 链接"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入 bunker 連結"
           }
         }
       }
@@ -106874,6 +107402,72 @@
         }
       }
     },
+    "Paste a new bunker link from your signer app.": {
+      "comment": "Reconnecting an existing profile to its remote signer.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Füge einen neuen Bunker-Link aus deiner Signer-App ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pega un nuevo enlace bunker de tu app firmante."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liitä uusi bunker-linkki allekirjoitussovelluksestasi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collez un nouveau lien bunker depuis votre application de signature."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incolla un nuovo link bunker dalla tua app di firma."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cole um novo link bunker do seu app assinador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вставьте новую ссылку bunker из приложения для подписи."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İmzalayıcı uygulamanızdan yeni bir bunker bağlantısı yapıştırın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请粘贴来自签名器应用的新 bunker 链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請貼上來自簽章器 App 的新 bunker 連結。"
+          }
+        }
+      }
+    },
     "Paste a new bunker link from your signer to continue setup.": {
       "extractionState": "manual",
       "localizations": {
@@ -135379,6 +135973,72 @@
         }
       }
     },
+    "Signer Connected": {
+      "comment": "Heading after the signer connects, while the profile is being set up.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signer verbunden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Firmante conectado"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allekirjoittaja yhdistetty"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signataire connecté"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Firmatario connesso"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assinador conectado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подписант подключён"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İmzalayıcı Bağlandı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名器已连接"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "簽章器已連線"
+          }
+        }
+      }
+    },
     "Signer connected. Finishing sign-in on this Mac.": {
       "extractionState": "manual",
       "localizations": {
@@ -144615,6 +145275,72 @@
         }
       }
     },
+    "That’s a private key. Paste a bunker link from your signer app.": {
+      "comment": "Reconnecting an existing profile to its remote signer.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist ein privater Schlüssel. Füge einen Bunker-Link aus deiner Signer-App ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es una clave privada. Pega un enlace bunker de tu app firmante."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä on yksityinen avain. Liitä bunker-linkki allekirjoitussovelluksestasi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "C’est une clé privée. Collez un lien bunker depuis votre application de signature."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa è una chiave privata. Incolla un link bunker dalla tua app di firma."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta é uma chave privada. Cole um link bunker do seu app assinador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это закрытый ключ. Вставьте ссылку bunker из приложения для подписи."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu bir özel anahtar. İmzalayıcı uygulamanızdan bir bunker bağlantısı yapıştırın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是私钥。请粘贴来自签名器应用的 bunker 链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這是私密金鑰。請貼上來自簽章器 App 的 bunker 連結。"
+          }
+        }
+      }
+    },
     "The account and its local data will stay on this Mac so you can sign in again later.": {
       "comment": "A message displayed in the confirmation dialog for signing out of an account.",
       "extractionState": "manual",
@@ -151188,6 +151914,72 @@
         }
       }
     },
+    "This bunker link is invalid or expired. Try again or paste a new link from your signer app.": {
+      "comment": "Field error when the signer link can be submitted again or replaced.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Bunker-Link ist ungültig oder abgelaufen. Versuche es erneut oder füge einen neuen Link aus deiner Signer-App ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este enlace bunker no es válido o ha caducado. Reinténtalo o pega un enlace nuevo de tu app firmante."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä bunker-linkki on virheellinen tai vanhentunut. Yritä uudelleen tai liitä uusi linkki allekirjoitussovelluksestasi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce lien bunker est invalide ou a expiré. Réessayez ou collez un nouveau lien depuis votre application de signature."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo link bunker non è valido o è scaduto. Riprova o incolla un nuovo link dalla tua app di firma."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este link bunker é inválido ou expirou. Tente novamente ou cole um novo link do seu app assinador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эта ссылка bunker недействительна или срок её действия истёк. Повторите попытку или вставьте новую ссылку из приложения для подписи."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu bunker bağlantısı geçersiz veya süresi dolmuş. Tekrar deneyin veya imzalayıcı uygulamanızdan yeni bir bağlantı yapıştırın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 bunker 链接无效或已过期。请重试，或从签名器应用中粘贴新链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 bunker 連結無效或已過期。請再試一次，或從簽章器 App 貼上新連結。"
+          }
+        }
+      }
+    },
     "This bunker link is invalid or has expired. Create a new link in your signer and try again.": {
       "extractionState": "manual",
       "localizations": {
@@ -152442,6 +153234,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "此操作將從此 Mac 清除所有帳號、聊天和訊息，並將 White Noise 重設為新安裝狀態。此操作無法復原。"
+          }
+        }
+      }
+    },
+    "This connection key is already in use. Create a new bunker link in your signer app.": {
+      "comment": "Remote signer pairing failure and recovery after the bunker link has been used.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Verbindungsschlüssel wird bereits verwendet. Erstelle einen neuen Bunker-Link in deiner Signer-App."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta clave de conexión ya está en uso. Crea un nuevo enlace bunker en tu app firmante."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä yhteysavain on jo käytössä. Luo uusi bunker-linkki allekirjoitussovelluksessasi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette clé de connexion est déjà utilisée. Créez un nouveau lien bunker dans votre application de signature."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa chiave di connessione è già in uso. Crea un nuovo link bunker nella tua app di firma."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta chave de conexão já está em uso. Crie um novo link bunker no seu app assinador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот ключ подключения уже используется. Создайте новую ссылку bunker в приложении для подписи."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu bağlantı anahtarı zaten kullanımda. İmzalayıcı uygulamanızda yeni bir bunker bağlantısı oluşturun."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此连接密钥已在使用中。请在签名器应用中创建新的 bunker 链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此連線金鑰已在使用中。請在簽章器 App 中建立新的 bunker 連結。"
           }
         }
       }
@@ -156141,6 +156999,138 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法顯示此投票。"
+          }
+        }
+      }
+    },
+    "This profile is already connected to a remote signer.": {
+      "comment": "Remote signer pairing failure and recovery after the bunker link has been used.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Profil ist bereits mit einem Remote-Signer verbunden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este perfil ya está conectado a un firmante remoto."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä profiili on jo yhdistetty etäallekirjoittajaan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce profil est déjà connecté à un signataire distant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo profilo è già connesso a un firmatario remoto."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este perfil já está conectado a um assinador remoto."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот профиль уже подключён к удалённому подписанту."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu profil zaten bir uzak imzalayıcıya bağlı."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此个人资料已连接到远程签名器。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此個人資料已連線到遠端簽章器。"
+          }
+        }
+      }
+    },
+    "This profile is already connected to a remote signer. If you meant a different profile, enter its bunker link.": {
+      "comment": "Remote signer pairing failure and recovery after the bunker link has been used.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Profil ist bereits mit einem Remote-Signer verbunden. Falls du ein anderes Profil meintest, gib dessen Bunker-Link ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este perfil ya está conectado a un firmante remoto. Si querías usar otro perfil, introduce su enlace bunker."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä profiili on jo yhdistetty etäallekirjoittajaan. Jos tarkoitit toista profiilia, syötä sen bunker-linkki."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce profil est déjà connecté à un signataire distant. Si vous vouliez utiliser un autre profil, saisissez son lien bunker."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo profilo è già connesso a un firmatario remoto. Se volevi usare un altro profilo, inserisci il suo link bunker."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este perfil já está conectado a um assinador remoto. Se queria usar outro perfil, insira o link bunker dele."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот профиль уже подключён к удалённому подписанту. Если вы имели в виду другой профиль, введите его ссылку bunker."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu profil zaten bir uzak imzalayıcıya bağlı. Başka bir profil kullanmak istediyseniz o profilin bunker bağlantısını girin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此个人资料已连接到远程签名器。如果想使用其他个人资料，请输入相应的 bunker 链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此個人資料已連線到遠端簽章器。如果想使用其他個人資料，請輸入對應的 bunker 連結。"
           }
         }
       }
@@ -170281,6 +171271,72 @@
         }
       }
     },
+    "White Noise couldn’t finish connecting. Enter a bunker link to try again.": {
+      "comment": "After a failed connection the link is cleared and must be entered again.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise konnte die Verbindung nicht herstellen. Gib einen Bunker-Link ein, um es erneut zu versuchen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise no pudo completar la conexión. Introduce un enlace bunker para volver a intentarlo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise ei voinut muodostaa yhteyttä. Yritä uudelleen syöttämällä bunker-linkki."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise n’a pas pu établir la connexion. Saisissez un lien bunker pour réessayer."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise non ha potuto completare la connessione. Inserisci un link bunker per riprovare."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O White Noise não conseguiu concluir a conexão. Insira um link bunker para tentar novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise не удалось завершить подключение. Введите ссылку bunker, чтобы повторить попытку."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise bağlantıyı tamamlayamadı. Tekrar denemek için bir bunker bağlantısı girin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 无法完成连接。请输入 bunker 链接以重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 無法完成連線。請輸入 bunker 連結再試一次。"
+          }
+        }
+      }
+    },
     "White Noise hasn’t finished checking your sign-ins. Try again in a moment.": {
       "comment": "Device linking: Settings → Devices and the link sheets.",
       "extractionState": "manual",
@@ -179240,6 +180296,72 @@
         }
       }
     },
+    "Your signer declined the request. To try again, enter a bunker link from your signer app.": {
+      "comment": "Remote signer pairing failure and recovery after the bunker link has been used.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Signer hat die Anfrage abgelehnt. Gib einen Bunker-Link aus deiner Signer-App ein, um es erneut zu versuchen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu firmante rechazó la solicitud. Para volver a intentarlo, introduce un enlace bunker de tu app firmante."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allekirjoittajasi hylkäsi pyynnön. Yritä uudelleen syöttämällä bunker-linkki allekirjoitussovelluksestasi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre signataire a refusé la demande. Pour réessayer, saisissez un lien bunker provenant de votre application de signature."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il firmatario ha rifiutato la richiesta. Per riprovare, inserisci un link bunker dalla tua app di firma."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu assinador recusou a solicitação. Para tentar de novo, insira um link bunker do seu app assinador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подписант отклонил запрос. Чтобы повторить попытку, введите ссылку bunker из приложения для подписи."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İmzalayıcınız isteği reddetti. Yeniden denemek için imzalayıcı uygulamanızdan bir bunker bağlantısı girin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的签名器拒绝了请求。若要重试，请输入来自签名器应用的 bunker 链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的簽章器拒絕了要求。若要再試一次，請輸入來自簽章器 App 的 bunker 連結。"
+          }
+        }
+      }
+    },
     "Your signer didn’t answer in time. Check it and try again.": {
       "extractionState": "manual",
       "localizations": {
@@ -179301,6 +180423,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "您的簽署器未及時回應。請檢查後重試。"
+          }
+        }
+      }
+    },
+    "Your signer didn’t answer in time. Check that it’s open and online, then enter a bunker link.": {
+      "comment": "Remote signer pairing failure and recovery after the bunker link has been used.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Signer hat nicht rechtzeitig geantwortet. Prüfe, ob er geöffnet und online ist, und gib dann einen Bunker-Link ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu firmante no respondió a tiempo. Comprueba que esté abierto y en línea y luego introduce un enlace bunker."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allekirjoittajasi ei vastannut ajoissa. Tarkista, että se on auki ja verkossa, ja syötä sitten bunker-linkki."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre signataire n’a pas répondu à temps. Vérifiez qu’il est ouvert et en ligne, puis saisissez un lien bunker."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo firmatario non ha risposto in tempo. Verifica che sia aperto e online, quindi inserisci un link bunker."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu assinador não respondeu a tempo. Verifique se ele está aberto e online e insira um link bunker."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подписант не ответил вовремя. Убедитесь, что он открыт и подключён к сети, затем введите ссылку bunker."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İmzalayıcınız zamanında yanıt vermedi. Açık ve çevrimiçi olduğundan emin olun, ardından bir bunker bağlantısı girin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的签名器未能及时响应。请确认签名器已打开且在线，然后输入 bunker 链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的簽章器未及時回應。請確認簽章器已開啟且在線上，然後輸入 bunker 連結。"
           }
         }
       }
@@ -179632,6 +180820,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "你的簽章器傳回了與預期不同的帳號。請檢查簽章器中目前使用中的帳號。"
+          }
+        }
+      }
+    },
+    "Your signer returned a different profile. Check the active profile in your signer app, then enter the correct bunker link.": {
+      "comment": "Wrong profile during pairing. Check the profile and enter the correct bunker link.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Signer hat ein anderes Profil zurückgegeben. Prüfe, welches Profil in deiner Signer-App aktiv ist, und gib dann den richtigen Bunker-Link ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu firmante devolvió un perfil diferente. Comprueba qué perfil está activo en tu app firmante e introduce el enlace bunker correcto."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allekirjoittajasi palautti eri profiilin. Tarkista, mikä profiili on käytössä allekirjoitussovelluksessasi, ja syötä sitten oikea bunker-linkki."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre signataire a renvoyé un autre profil. Vérifiez quel profil est actif dans votre application de signature, puis saisissez le bon lien bunker."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il firmatario ha restituito un profilo diverso. Controlla quale profilo è attivo nell’app di firma, poi inserisci il link bunker corretto."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu assinador retornou outro perfil. Confira qual perfil está ativo no seu app assinador e insira o link bunker correto."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подписант вернул другой профиль. Проверьте, какой профиль активен в приложении для подписи, затем введите правильную ссылку bunker."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İmzalayıcınız farklı bir profil döndürdü. İmzalayıcı uygulamanızda hangi profilin etkin olduğunu kontrol edin ve ardından doğru bunker bağlantısını girin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的签名器返回了另一个个人资料。请检查签名器应用当前使用的是哪个个人资料，然后输入正确的 bunker 链接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的簽章器傳回了不同的個人資料。請檢查簽章器 App 目前使用的是哪個個人資料，然後輸入正確的 bunker 連結。"
           }
         }
       }
