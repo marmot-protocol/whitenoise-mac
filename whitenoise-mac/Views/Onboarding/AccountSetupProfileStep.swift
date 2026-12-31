@@ -92,12 +92,8 @@ struct AccountSetupProfileStep: View {
             if plan.canEdit {
                 editableProfile(model, intro: intro, holding: holdFormHeight)
             } else if !introKeys.isEmpty {
-                // While skipping, keep the lookup result in the space its notice occupied.
-                intro.frame(minHeight: active == Self.skippingKey ? noticeHeight : nil)
-            } else if model.isRetrying {
-                // A checkpoint can clear the error mid-retry. Reserve the old notice's
-                // height so the pressed button stays in place as its spinner runs.
-                Color.clear.frame(height: noticeHeight)
+                // Replace the notice in place so the pressed button stays under the pointer.
+                intro.frame(minHeight: active == Self.skippingKey || model.isRetrying ? noticeHeight : nil)
             } else if !plan.offersNoAction && !model.isWorking {
                 AccountSetupCallout(
                     titleKey: model.noticeTitleKey,
@@ -226,17 +222,7 @@ struct AccountSetupProfileStep: View {
         // entire column without losing either or leaving a second default button behind.
         Group {
             if let challenge = model.signerAuthChallenge {
-                OnboardingCardScroll {
-                    RemoteSignerAuthChallengeCard(
-                        challenge: challenge,
-                        hasAcknowledged: model.hasAcknowledgedSignerAuth,
-                        onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
-                        onCancel: { model.cancelSignerAuthChallenge() }
-                    )
-                    .frame(width: OnboardingLayout.contentWidth)
-                    .padding(.top, OnboardingLayout.cardHeaderToHeroSpacing)
-                    .padding(.bottom, OnboardingLayout.cardBottomInset)
-                }
+                AccountSetupSignerApproval(model: model, challenge: challenge)
             } else {
                 profileLayout(ProfilePresentation(coordinator: model, active: active))
             }
@@ -363,6 +349,13 @@ struct AccountSetupProfileStep: View {
 
         func introKeys(hasEdits: Bool, locale: Locale) -> [String] {
             if showsProgress { return [plan.retryProgressKey] }
+            if isRetrying {
+                // An interrupted publication may already have reached some relays.
+                return [
+                    plan.isInterrupted
+                        ? "We’re resuming your profile update." : "We’re checking your profile and connection."
+                ]
+            }
             if plan.offersNoAction { return [contextKey(locale: locale)].compactMap { $0 } }
             let isSkipping = active == AccountSetupProfileStep.skippingKey
             if !plan.canEdit && isSkipping { return [plan.resultKey] }

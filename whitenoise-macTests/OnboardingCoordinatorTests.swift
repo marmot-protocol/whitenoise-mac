@@ -239,7 +239,7 @@ import Testing
         let retry = AccountSetupProfileStep.ProfilePresentation(
             coordinator: model, active: resumed.plan.retryProgressKey)
         #expect(retry.showsActions)
-        #expect(retry.introKeys(hasEdits: false, locale: .current).isEmpty)
+        #expect(retry.introKeys(hasEdits: false, locale: .current) == ["We’re checking your profile and connection."])
 
         runtime.onboardingRunGate.release()
         await check.value
@@ -448,6 +448,16 @@ import Testing
         #expect(AccountSetupProfilePlan(snapshot: model.settledSnapshot).isInterrupted)
         #expect(model.reviewingStep == .profile)
         model.stop()
+    }
+
+    @Test func retryingAnInterruptedUpdateReplacesTheFailureWithProgress() {
+        let model = OnboardingCoordinator.preview(
+            steps: [F.step(.profile, .retryableFailure, actions: [.retry])],
+            proposal: F.proposal(.profile, revision: 1, profile: F.profile(name: "Ada"))
+        )
+        let plan = AccountSetupProfilePlan(snapshot: model.settledSnapshot)
+        let retry = AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: plan.retryProgressKey)
+        #expect(retry.introKeys(hasEdits: false, locale: .current) == ["We’re resuming your profile update."])
     }
 
     @Test func aPreviewCoordinatorRunsNothing() async {
