@@ -3155,11 +3155,14 @@ struct GroupsTests: WorkspaceTestSupport {
 
         state.clearComposeSearch()
         state.newChatQuery = "nobody@example.com"
-        #expect(state.looksLikeMemberRef(state.newChatQuery))
-        let resolution = await state.resolveNewChatQueryIfReady()
+        // Typing a NIP-05 address stays on local search and never fires an automatic outbound lookup.
+        #expect(!state.looksLikeMemberRef(state.newChatQuery))
+        #expect(await state.resolveNewChatQueryIfReady() == .ignored)
+        // Explicit user-initiated lookup returns an error without touching `workspace.lastError`.
+        let resolution = await state.resolveNewChatQuery()
         #expect(
             resolution
-                == .invalid(L10n.string("Enter a valid NIP-05, npub, profile link, or hex public key.")))
+                == .invalid(String(format: L10n.string("No Nostr address found for %@."), "nobody@example.com")))
         #expect(state.resolvedNewChatRecipient == nil)
         #expect(state.lastError == "x")
 
@@ -5855,9 +5858,10 @@ struct GroupsTests: WorkspaceTestSupport {
         await state.bootstrap()
         state.showNewChat()
         state.newChatQuery = "alice@example.com"
+        #expect(!state.looksLikeMemberRef("alice@example.com"))
+        #expect(NIP05Identifier.explicitLookup(for: "alice@example.com") != nil)
         await state.resolveNewChatQuery()
 
-        #expect(state.looksLikeMemberRef("alice@example.com"))
         #expect(state.resolvedNewChatRecipient?.sourceQuery == "alice@example.com")
         #expect(state.resolvedNewChatRecipient?.accountIdHex == aliceId)
         #expect(state.resolvedNewChatRecipient?.npub == "npub1alyce")

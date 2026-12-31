@@ -371,6 +371,60 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         #expect(model.presentedSheet == nil)
     }
 
+    @Test func newDeviceEmojiMismatchCallsReportMismatchNotCancelAndEndsWithCodesDiffer() async {
+        let runtime = makeRuntime()
+        runtime.deviceLinking.snapshot = DeviceLinkSnapshotFfi(
+            newDevice: .comparing(code: Self.code),
+            prompts: [],
+            moves: [],
+            deviceGroupStalled: false
+        )
+        let model = makeModel(runtime)
+        await model.refreshAll()
+        model.showNewDeviceLink()
+
+        await model.reportMismatch()
+
+        #expect(runtime.deviceLinking.mismatchCallCount == 1)
+        #expect(runtime.deviceLinking.cancelLinkCallCount == 0)
+        #expect(model.snapshot.newDevice == .ended(reason: .codesDiffer))
+        #expect(model.presentedSheet == .newDevice)
+    }
+
+    @Test func signedInEmojiMismatchCallsReportPromptMismatchKeepsCodesDifferAndCountsOnceInLedger() async {
+        let runtime = makeRuntime()
+        let ledger = DeviceLinkRequestLedger(defaults: EphemeralUserDefaults())
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_700_000_000))
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [Self.prompt("p1", .comparing(code: Self.code))])
+        let model = makeModel(runtime, requestLedger: ledger, clock: clock)
+        await model.refreshAll()
+        model.showPrompt("p1")
+
+        await model.reportPromptMismatch(promptId: "p1")
+
+        #expect(runtime.deviceLinking.mismatchedPromptIds == ["p1"])
+        #expect(runtime.deviceLinking.declinedPromptIds.isEmpty)
+        #expect(model.prompt(id: "p1")?.state == .ended(reason: .codesDiffer))
+        #expect(model.presentedSheet == .prompt(id: "p1"))
+        #expect(ledger.recentPromptIds(accountIdHex: Self.account.accountIdHex, now: clock.now) == ["p1"])
+        #expect(!model.hasRepeatedLinkRequestsWithinHour)
+
+        // Follow-up refresh and closing the ended sheet must not double-count the same refusal.
+        await model.refreshAll()
+        model.closePrompt("p1")
+        #expect(ledger.recentPromptIds(accountIdHex: Self.account.accountIdHex, now: clock.now) == ["p1"])
+        #expect(!model.hasRepeatedLinkRequestsWithinHour)
+
+        // A second mismatched prompt within the hour triggers the repeated-requests alarm.
+        clock.advance(by: 60)
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [Self.prompt("p2", .comparing(code: Self.code))])
+        await model.refreshAll()
+        model.showPrompt("p2")
+        await model.reportPromptMismatch(promptId: "p2")
+        #expect(runtime.deviceLinking.mismatchedPromptIds == ["p1", "p2"])
+        #expect(model.hasRepeatedLinkRequestsWithinHour)
+    }
+
     @Test func aRefusalIsShownInItsOwnWords() async {
         let runtime = makeRuntime()
         runtime.deviceLinking.snapshot = Self.snapshot(prompts: [Self.prompt("p1", .comparing(code: Self.code))])

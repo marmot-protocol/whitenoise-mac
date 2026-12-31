@@ -158,6 +158,7 @@ private struct AddToGroupRow: View {
                     initials: group.chat.title,
                     sanitizedPictureURL: group.chat.sanitizedPictureURL,
                     localImagePayload: group.chat.groupImagePayload,
+                    asset: group.chat.avatarAsset,
                     size: 34,
                     isSelected: false
                 )

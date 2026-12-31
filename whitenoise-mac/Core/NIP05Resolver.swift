@@ -261,6 +261,45 @@ nonisolated struct NIP05Identifier: Equatable, Sendable {
     let name: String
     let domain: String
 
+    /// An explicit on-demand NIP-05 lookup target parsed from a user-entered search query
+    /// (`name@domain` or a bare domain interpreted as `_@domain`).
+    nonisolated struct LookupCandidate: Equatable, Sendable {
+        let identifier: NIP05Identifier
+        let isBareDomain: Bool
+
+        var displayAddress: String {
+            isBareDomain ? identifier.domain : identifier.canonicalAddress
+        }
+    }
+
+    var canonicalAddress: String {
+        "\(name)@\(domain)"
+    }
+
+    /// Parses a search query for an explicit, user-initiated NIP-05 lookup (`name@domain` or a
+    /// bare domain resolved as `_@domain`). Returns `nil` for Nostr references (`npub`,
+    /// `nprofile`, `nostr:`, `marmot:`, 64-hex), invalid domains, schemes, ports, paths,
+    /// `localhost`, and IP literals.
+    static func explicitLookup(for rawValue: String) -> LookupCandidate? {
+        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if MarkdownLinkPolicy.containsNostrReferenceMarker(trimmed)
+            || MarmotProfileLink.hasProfileLinkPrefix(trimmed)
+            || (trimmed.count == 64 && trimmed.allSatisfy(\.isHexDigit))
+        {
+            return nil
+        }
+        if let explicit = NIP05Identifier(trimmed) {
+            return LookupCandidate(identifier: explicit, isBareDomain: false)
+        }
+        guard !trimmed.contains("@"),
+            let root = NIP05Identifier("_@\(trimmed)")
+        else {
+            return nil
+        }
+        return LookupCandidate(identifier: root, isBareDomain: true)
+    }
+
     init?(_ rawValue: String) {
         let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
@@ -387,7 +426,10 @@ nonisolated struct NIP05Identifier: Equatable, Sendable {
         guard host.unicodeScalars.allSatisfy(\.isASCII) else { return false }
 
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)
-        guard labels.count >= 2 else { return false }
+        guard labels.count >= 2,
+            let topLevelLabel = labels.last,
+            !topLevelLabel.allSatisfy({ $0.isASCII && $0.isNumber })
+        else { return false }
         for label in labels {
             guard !label.isEmpty, label.count <= maxLabelLength else { return false }
             guard label.first != "-", label.last != "-" else { return false }

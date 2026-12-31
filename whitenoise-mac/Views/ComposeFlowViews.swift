@@ -93,7 +93,31 @@ struct NewChatPanelView: View {
                                 directChatChooser.choose(recipient, from: chooserSource)
                             }
                         } else {
-                            let results = workspace.composeSearchResults(matching: trimmedQuery)
+                            let nip05Candidate = NIP05Identifier.explicitLookup(for: trimmedQuery)
+                            let resolvedNIP05 =
+                                nip05Candidate != nil && !workspace.isResolvingNewChat
+                                ? workspace.resolvedNewChatRecipient : nil
+                            let results = ComposeNIP05LookupSection.excludingResolvedRecipient(
+                                from: workspace.composeSearchResults(matching: trimmedQuery),
+                                resolvedAccountIdHex: resolvedNIP05?.accountIdHex
+                            )
+                            if let nip05Candidate {
+                                ComposeNIP05LookupSection(
+                                    candidate: nip05Candidate,
+                                    isResolving: workspace.isResolvingNewChat,
+                                    resolvedRecipient: workspace.resolvedNewChatRecipient,
+                                    isBlocked: workspace.resolvedNewChatRecipient.map {
+                                        !isAllowed(accountID: $0.accountIdHex)
+                                    } ?? false,
+                                    lookupError: lookupError,
+                                    isBusy: { workspace.creatingDirectChatIdHex == $0.accountIdHex },
+                                    isDisabled: workspace.isCreatingChat,
+                                    onLookup: runExplicitNIP05Lookup,
+                                    onSelect: { recipient in
+                                        directChatChooser.choose(recipient, from: chooserSource)
+                                    }
+                                )
+                            }
                             if !results.known.isEmpty {
                                 ComposeSectionHeader(title: L10n.string("Contacts"))
                                 contactRows(results.known)
@@ -102,17 +126,29 @@ struct NewChatPanelView: View {
                                 ComposeSectionHeader(title: L10n.string("People"))
                                 discoveredRows(results.discovered)
                             }
-                            if UserDiscoveryPresentation.showsNoMatches(
-                                results: results,
-                                isSearching: workspace.isSearchingPeople
-                            ) {
+                            if nip05Candidate == nil,
+                                UserDiscoveryPresentation.showsNoMatches(
+                                    results: results,
+                                    isSearching: workspace.isSearchingPeople
+                                )
+                            {
                                 ComposeNoMatchesView(onPaste: pasteIntoSearch)
                             }
                             ComposeDiscoveryStatusRow()
                         }
 
-                        if let composeError = lookupError ?? workspace.lastError {
+                        if NIP05Identifier.explicitLookup(for: trimmedQuery) == nil,
+                            let composeError = lookupError ?? workspace.lastError
+                        {
                             Text(composeError)
+                                .font(.subheadline)
+                                .foregroundStyle(WNColor.intentionErrorContent)
+                                .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+                                .padding(.top, 6)
+                        } else if NIP05Identifier.explicitLookup(for: trimmedQuery) != nil,
+                            let workspaceError = workspace.lastError
+                        {
+                            Text(workspaceError)
                                 .font(.subheadline)
                                 .foregroundStyle(WNColor.intentionErrorContent)
                                 .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
@@ -142,6 +178,9 @@ struct NewChatPanelView: View {
         .onChange(of: workspace.newChatQuery) {
             lookupError = nil
             workspace.lastError = nil
+        }
+        .onChange(of: workspace.activeAccountId) { _, _ in
+            lookupError = nil
         }
         .onExitCommand {
             Self.handleEscape(in: workspace)
@@ -247,12 +286,47 @@ struct NewChatPanelView: View {
             else { return [] }
             return [chatEntry(id: recipient.accountIdHex, recipient: recipient)]
         }
-        let results = workspace.composeSearchResults(matching: trimmedQuery)
+        let hasNIP05Candidate = NIP05Identifier.explicitLookup(for: trimmedQuery) != nil
+        let resolvedNIP05 =
+            hasNIP05Candidate && !workspace.isResolvingNewChat ? workspace.resolvedNewChatRecipient : nil
+        let results = ComposeNIP05LookupSection.excludingResolvedRecipient(
+            from: workspace.composeSearchResults(matching: trimmedQuery),
+            resolvedAccountIdHex: resolvedNIP05?.accountIdHex
+        )
+        var nip05Entries: [ComposeKeyboardEntry] = []
+        if hasNIP05Candidate, !workspace.isResolvingNewChat {
+            if let recipient = resolvedNIP05 {
+                if isAllowed(accountID: recipient.accountIdHex) {
+                    nip05Entries = [chatEntry(id: recipient.accountIdHex, recipient: recipient)]
+                }
+            } else {
+                nip05Entries = [
+                    ComposeKeyboardEntry(id: ComposeNIP05LookupSection.lookupKeyboardID) {
+                        runExplicitNIP05Lookup()
+                    }
+                ]
+            }
+        }
         let known = results.known.filter { isAllowed(accountID: $0.accountIdHex) }
             .map { chatEntry(id: $0.accountIdHex, recipient: $0.recipient) }
         let discovered = results.discovered.filter { isAllowed(accountID: $0.accountIdHex) }
             .map { chatEntry(id: $0.accountIdHex, recipient: $0.recipient) }
-        return known + discovered
+        return nip05Entries + known + discovered
+    }
+
+    private func runExplicitNIP05Lookup() {
+        guard !workspace.isResolvingNewChat else { return }
+        lookupError = nil
+        Task {
+            switch await workspace.resolveNewChatQuery() {
+            case .resolved:
+                lookupError = nil
+            case .invalid(let message):
+                lookupError = message
+            case .ignored:
+                break
+            }
+        }
     }
 
     private func chatEntry(id: String, recipient: NewChatRecipient) -> ComposeKeyboardEntry {
@@ -437,6 +511,7 @@ struct MemberSearchResults: View {
     let onToggle: (NewChatRecipient) -> Void
     /// How far above the footer the rows fade out.
     private let footerFadeHeight: CGFloat = 24
+    @State private var nip05LookupError: String?
 
     private var trimmedQuery: String {
         workspace.newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -462,7 +537,31 @@ struct MemberSearchResults: View {
                             onSelect: toggle
                         )
                     } else {
-                        let results = workspace.composeSearchResults(matching: trimmedQuery)
+                        let nip05Candidate = NIP05Identifier.explicitLookup(for: trimmedQuery)
+                        let resolvedNIP05 =
+                            nip05Candidate != nil && !workspace.isResolvingNewChat
+                            ? workspace.resolvedNewChatRecipient : nil
+                        let results = ComposeNIP05LookupSection.excludingResolvedRecipient(
+                            from: workspace.composeSearchResults(matching: trimmedQuery),
+                            resolvedAccountIdHex: resolvedNIP05?.accountIdHex
+                        )
+                        if let nip05Candidate {
+                            let resolved = workspace.resolvedNewChatRecipient
+                            let resolvedIsLocked = resolved.map { isLocked($0.accountIdHex) } ?? false
+                            ComposeNIP05LookupSection(
+                                candidate: nip05Candidate,
+                                isResolving: workspace.isResolvingNewChat,
+                                resolvedRecipient: resolved,
+                                isBlocked: resolved.map { !isAllowed(accountID: $0.accountIdHex) } ?? false,
+                                lookupError: nip05LookupError,
+                                selection: { isLocked($0.accountIdHex) ? nil : isSelected($0.accountIdHex) },
+                                isDisabled: resolvedIsLocked,
+                                isLocked: resolvedIsLocked,
+                                trailingNote: resolvedIsLocked ? L10n.string("Member") : nil,
+                                onLookup: runExplicitNIP05Lookup,
+                                onSelect: toggle
+                            )
+                        }
                         if !results.known.isEmpty {
                             ComposeSectionHeader(title: L10n.string("Contacts"))
                             contactRows(results.known)
@@ -471,10 +570,12 @@ struct MemberSearchResults: View {
                             ComposeSectionHeader(title: L10n.string("People"))
                             discoveredRows(results.discovered)
                         }
-                        if UserDiscoveryPresentation.showsNoMatches(
-                            results: results,
-                            isSearching: workspace.isSearchingPeople
-                        ) {
+                        if nip05Candidate == nil,
+                            UserDiscoveryPresentation.showsNoMatches(
+                                results: results,
+                                isSearching: workspace.isSearchingPeople
+                            )
+                        {
                             ComposeNoMatchesView()
                         }
                         ComposeDiscoveryStatusRow()
@@ -494,18 +595,73 @@ struct MemberSearchResults: View {
         }
         .onAppear {
             keyboard.highlightedID = nil
+            nip05LookupError = nil
         }
         // Capture the actual pickable recipients. A previously installed lookup must never
         // read newly resolved people through an older roster's membership rules.
-        .onChange(of: keyboardRecipients, initial: true) { _, recipients in
-            keyboard.replaceEntries(
-                recipients.map { recipient in
-                    ComposeKeyboardEntry(id: recipient.accountIdHex) { toggle(recipient) }
-                })
+        .onChange(of: keyboardEntriesKey, initial: true) { _, _ in
+            keyboard.replaceEntries(makeKeyboardEntries())
         }
-        .onDisappear { keyboard.replaceEntries([]) }
+        .onDisappear {
+            keyboard.replaceEntries([])
+            nip05LookupError = nil
+        }
         .onChange(of: workspace.newChatQuery) { _, _ in
             keyboard.highlightedID = nil
+            nip05LookupError = nil
+        }
+        .onChange(of: workspace.activeAccountId) { _, _ in
+            nip05LookupError = nil
+        }
+    }
+
+    private struct KeyboardEntriesKey: Equatable {
+        let recipients: [NewChatRecipient]
+        let showsExplicitNIP05Lookup: Bool
+    }
+
+    private var showsExplicitNIP05LookupRow: Bool {
+        NIP05Identifier.explicitLookup(for: trimmedQuery) != nil
+            && !workspace.isResolvingNewChat
+            && workspace.resolvedNewChatRecipient == nil
+    }
+
+    private var keyboardEntriesKey: KeyboardEntriesKey {
+        KeyboardEntriesKey(
+            recipients: keyboardRecipients,
+            showsExplicitNIP05Lookup: showsExplicitNIP05LookupRow
+        )
+    }
+
+    private func makeKeyboardEntries() -> [ComposeKeyboardEntry] {
+        var entries: [ComposeKeyboardEntry] = []
+        if showsExplicitNIP05LookupRow {
+            entries.append(
+                ComposeKeyboardEntry(id: ComposeNIP05LookupSection.lookupKeyboardID) {
+                    runExplicitNIP05Lookup()
+                }
+            )
+        }
+        entries.append(
+            contentsOf: keyboardRecipients.map { recipient in
+                ComposeKeyboardEntry(id: recipient.accountIdHex) { toggle(recipient) }
+            }
+        )
+        return entries
+    }
+
+    private func runExplicitNIP05Lookup() {
+        guard !workspace.isResolvingNewChat else { return }
+        nip05LookupError = nil
+        Task {
+            switch await workspace.resolveNewChatQuery() {
+            case .resolved:
+                nip05LookupError = nil
+            case .invalid(let message):
+                nip05LookupError = message
+            case .ignored:
+                break
+            }
         }
     }
 
@@ -519,8 +675,20 @@ struct MemberSearchResults: View {
             guard !workspace.isResolvingNewChat, let recipient = workspace.resolvedNewChatRecipient else { return [] }
             recipients = [recipient]
         } else {
-            let results = workspace.composeSearchResults(matching: trimmedQuery)
-            recipients = results.known.map(\.recipient) + results.discovered.map(\.recipient)
+            let hasNIP05Candidate = NIP05Identifier.explicitLookup(for: trimmedQuery) != nil
+            let resolvedNIP05 =
+                hasNIP05Candidate && !workspace.isResolvingNewChat ? workspace.resolvedNewChatRecipient : nil
+            let results = ComposeNIP05LookupSection.excludingResolvedRecipient(
+                from: workspace.composeSearchResults(matching: trimmedQuery),
+                resolvedAccountIdHex: resolvedNIP05?.accountIdHex
+            )
+            var combined: [NewChatRecipient] = []
+            if let resolvedNIP05 {
+                combined.append(resolvedNIP05)
+            }
+            combined.append(contentsOf: results.known.map(\.recipient))
+            combined.append(contentsOf: results.discovered.map(\.recipient))
+            recipients = combined
         }
         return recipients.filter { isAllowed(accountID: $0.accountIdHex) && !isLocked($0.accountIdHex) }
     }
@@ -862,6 +1030,7 @@ private struct GroupDraftMemberRow: View {
                 seed: member.accountIdHex,
                 initials: member.title,
                 sanitizedPictureURL: member.sanitizedPictureURL,
+                profileID: member.accountIdHex,
                 size: 32,
                 isSelected: false
             )
@@ -1004,10 +1173,10 @@ private extension View {
     }
 }
 
-/// Debounces the *identifier* branch (npub / nprofile / hex / NIP-05 resolution) only. The
-/// people-search branch has its own 300 ms debounce inside `scheduleUserDiscovery()`; the two are
-/// deliberately separate because they gate mutually exclusive query branches and never both fire
-/// for one query. Do not unify them — retuning one would silently retune the other.
+/// Debounces the *identifier* branch (`npub` / `nprofile` / `marmot:` / 64-hex resolution) only.
+/// NIP-05 addresses and bare domains are never auto-resolved on keystrokes — they stay on live
+/// local/discovery search and expose an explicit lookup action instead. The people-search branch
+/// has its own 300 ms debounce inside `scheduleUserDiscovery()`.
 private struct NewChatQueryResolutionModifier: ViewModifier {
     @Environment(WorkspaceState.self) private var workspace
     let query: String
@@ -1015,6 +1184,17 @@ private struct NewChatQueryResolutionModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content.task(id: query) {
+            let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            if workspace.newChatRecipient?.matches(query: trimmed) != true {
+                workspace.invalidateNewChatLookup()
+                workspace.newChatRecipient = nil
+            }
+            guard workspace.looksLikeMemberRef(trimmed) else {
+                if trimmed.isEmpty {
+                    onError(nil)
+                }
+                return
+            }
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
             switch await workspace.resolveNewChatQueryIfReady() {
@@ -1023,7 +1203,7 @@ private struct NewChatQueryResolutionModifier: ViewModifier {
             case .invalid(let message):
                 onError(message)
             case .ignored:
-                if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if trimmed.isEmpty {
                     onError(nil)
                 }
             }
@@ -1100,6 +1280,120 @@ private struct ComposeIdentifierResults: View {
             ComposeNoMatchesView(onPaste: onPaste)
         }
     }
+}
+
+/// Explicit on-demand NIP-05 lookup section shared by New Chat, New Group, and Add Members.
+/// Never starts a network request automatically while typing; the user clicks the lookup row
+/// (or activates it from the keyboard) to contact the domain for either `name@domain` or a bare
+/// domain (`_@domain`).
+struct ComposeNIP05LookupSection: View {
+    static let lookupKeyboardID = "compose.nip05.lookup"
+
+    /// Excludes an explicitly resolved NIP-05 account (case-insensitively) from remaining
+    /// `Contacts` and `People` search results so the same person is never drawn twice or
+    /// duplicated in `ComposeKeyboardNavigation` entries.
+    static func excludingResolvedRecipient(
+        from results: MergedComposeResults,
+        resolvedAccountIdHex: String?
+    ) -> MergedComposeResults {
+        guard let excluded = resolvedAccountIdHex?.lowercased(), !excluded.isEmpty else {
+            return results
+        }
+        return MergedComposeResults(
+            known: results.known.filter { $0.accountIdHex.lowercased() != excluded },
+            discovered: results.discovered.filter { $0.accountIdHex.lowercased() != excluded }
+        )
+    }
+
+    let candidate: NIP05Identifier.LookupCandidate
+    let isResolving: Bool
+    let resolvedRecipient: NewChatRecipient?
+    let isBlocked: Bool
+    let lookupError: String?
+    var selection: (NewChatRecipient) -> Bool? = { _ in nil }
+    var isBusy: (NewChatRecipient) -> Bool = { _ in false }
+    var isDisabled = false
+    var isLocked = false
+    var trailingNote: String? = nil
+    let onLookup: () -> Void
+    let onSelect: (NewChatRecipient) -> Void
+
+    var body: some View {
+        ComposeSectionHeader(title: L10n.string("Nostr Address"))
+        if isResolving {
+            ComposeResolvingRow()
+        } else if let recipient = resolvedRecipient, !isBlocked {
+            ComposeContactRow(
+                title: recipient.title,
+                subtitle: shortKey(npub: recipient.npub, hex: recipient.accountIdHex),
+                avatarSeed: recipient.accountIdHex,
+                sanitizedPictureURL: recipient.sanitizedPictureURL,
+                isBusy: isBusy(recipient),
+                selection: selection(recipient),
+                isLocked: isLocked,
+                trailingNote: trailingNote
+            ) {
+                onSelect(recipient)
+            }
+            .id(recipient.accountIdHex)
+            .disabled(isDisabled)
+            .accessibilityIdentifier("compose.nip05.result")
+        } else if resolvedRecipient != nil, isBlocked {
+            Text(L10n.string("This person is blocked."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+                .padding(.vertical, 4)
+                .accessibilityIdentifier("compose.nip05.blocked")
+        } else {
+            ComposeActionRow(
+                symbol: "globe",
+                title: String(format: L10n.string("Look up %@"), candidate.displayAddress),
+                keyboardID: Self.lookupKeyboardID,
+                action: onLookup
+            )
+            .id(Self.lookupKeyboardID)
+            .accessibilityIdentifier("compose.nip05.lookup")
+
+            if let lookupError {
+                Text(lookupError)
+                    .font(.caption)
+                    .foregroundStyle(WNColor.intentionErrorContent)
+                    .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+                    .padding(.vertical, 4)
+                    .accessibilityIdentifier("compose.nip05.error")
+            }
+        }
+    }
+}
+
+#Preview("Explicit NIP-05 lookup") {
+    VStack(alignment: .leading, spacing: 6) {
+        if let bare = NIP05Identifier.explicitLookup(for: "example.com") {
+            ComposeNIP05LookupSection(
+                candidate: bare,
+                isResolving: false,
+                resolvedRecipient: nil,
+                isBlocked: false,
+                lookupError: nil,
+                onLookup: {},
+                onSelect: { _ in }
+            )
+        }
+        if let address = NIP05Identifier.explicitLookup(for: "alice@example.com") {
+            ComposeNIP05LookupSection(
+                candidate: address,
+                isResolving: false,
+                resolvedRecipient: nil,
+                isBlocked: false,
+                lookupError: "No Nostr address found for alice@example.com.",
+                onLookup: {},
+                onSelect: { _ in }
+            )
+        }
+    }
+    .padding()
+    .frame(width: 320)
 }
 
 /// The pane's back route and title on a row of their own under the toolbar, aligned to the field's
@@ -1428,6 +1722,7 @@ private struct ComposeContactRow: View {
                         seed: avatarSeed,
                         initials: title,
                         sanitizedPictureURL: sanitizedPictureURL,
+                        profileID: avatarSeed,
                         size: MessagesLayout.chatRowAvatarSize,
                         isSelected: false
                     )
@@ -1613,6 +1908,7 @@ private struct MemberChip: View {
                     seed: member.accountIdHex,
                     initials: member.title,
                     sanitizedPictureURL: member.sanitizedPictureURL,
+                    profileID: member.accountIdHex,
                     size: MemberChipMetrics.avatarSize,
                     isSelected: false
                 )

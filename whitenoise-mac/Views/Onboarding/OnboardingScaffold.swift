@@ -40,37 +40,45 @@ struct OnboardingScaffold<Hero: View, Content: View, Actions: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingCardHeader(exit: exit, isExitEnabled: isExitEnabled, title: title)
-                .padding(.horizontal, OnboardingLayout.cardEdgeInset)
+            OnboardingCardHeader(
+                exit: exit, isExitEnabled: isExitEnabled, title: title, topInset: OnboardingLayout.cardEdgeInset
+            )
+            .padding(.horizontal, OnboardingLayout.cardEdgeInset)
 
-            // Scrolls only once the pane is taller than the card (the sign-up pane with its privacy
-            // note open); the header stays put.
+            // The header stays put when a tall form or notice needs to scroll.
             OnboardingCardScroll {
-                VStack(spacing: 0) {
+                Group {
                     hero
-                        .padding(.top, OnboardingLayout.cardHeaderToHeroSpacing)
-
-                    VStack(spacing: OnboardingLayout.contentToActionsSpacing) {
-                        content
-                            .frame(width: OnboardingLayout.contentWidth)
-
-                        VStack(spacing: OnboardingLayout.actionSpacing) {
-                            actions
-                        }
-                        .frame(width: OnboardingLayout.actionWidth)
-                    }
-                    .padding(.top, maximumHeroToContentSpacing)
+                        .frame(width: OnboardingLayout.contentWidth)
+                    content
+                        .frame(width: OnboardingLayout.contentWidth)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.bottom, OnboardingLayout.cardBottomInset)
+                .onboardingActions(spacing: maximumHeroToContentSpacing) { actions }
             }
             .onboardingPaneControls()
         }
-        .padding(.top, OnboardingLayout.cardEdgeInset)
     }
 }
 
 extension View {
+    /// Keep the body and actions in one scroll document when a pane is taller than the window.
+    func onboardingActions<Actions: View>(
+        spacing: CGFloat = OnboardingLayout.groupSpacing,
+        @ViewBuilder _ actions: () -> Actions
+    ) -> some View {
+        OnboardingColumnLayout(spacing: spacing) {
+            // Only placement reads the viewport. Its last height must never affect the
+            // ideal size the window asks for when a pane shrinks.
+            Color.clear
+                .frame(height: 0)
+                .containerRelativeFrame(.vertical)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            self
+            AccountSetupActionColumn { actions() }
+        }
+    }
+
     /// The size and shape every onboarding pane's controls take: the biggest capsules (M-108). Set
     /// once on the pane rather than per button, because the tiers and the fields all read them from
     /// the environment, so a button pair or a field over its button cannot disagree. Not around the
@@ -85,6 +93,55 @@ extension View {
     }
 }
 
+/// Only the spare height is flexible. On a full pane the heading, fields and buttons keep
+/// their natural heights and the last button scrolls into view with its bottom inset.
+private struct OnboardingColumnLayout: Layout {
+    let spacing: CGFloat
+    private var column: ProposedViewSize { ProposedViewSize(width: OnboardingLayout.contentWidth, height: nil) }
+    private let inset = OnboardingLayout.cardHeaderToHeroSpacing
+
+    /// The viewport and action stack bookend the body. A checklist or message stack can
+    /// remain in the hierarchy with no visible rows, so space only groups with height.
+    private func layoutBody(_ subviews: Subviews, at origin: CGPoint? = nil) -> CGFloat {
+        var height: CGFloat = 0
+        for group in subviews.dropFirst().dropLast() {
+            let groupHeight = group.sizeThatFits(column).height
+            if height > 0 && groupHeight > 0 { height += spacing }
+            if let origin {
+                group.place(at: CGPoint(x: origin.x, y: origin.y + height), anchor: .top, proposal: column)
+            }
+            height += groupHeight
+        }
+        return height
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let footer = subviews.last else { return .zero }
+        let body = layoutBody(subviews)
+        let actions = footer.sizeThatFits(column).height
+        let gap = body > 0 && actions > 0 ? OnboardingLayout.contentToActionsSpacing : 0
+        return CGSize(width: OnboardingLayout.contentWidth, height: 2 * inset + body + gap + actions)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let viewport = subviews.first, let footer = subviews.last else { return }
+        // OnboardingCardScroll centres a short document. Its spare space is split evenly
+        // above and below the column. A long document already has its full height.
+        let available = viewport.sizeThatFits(column).height
+        let spare = available.isFinite ? max(0, available - bounds.height) : 0
+        let bounds = bounds.insetBy(dx: 0, dy: -spare / 2)
+        let body = layoutBody(subviews)
+        let actions = footer.sizeThatFits(column).height
+        let bottom = bounds.maxY - (actions > 0 ? inset : 0)
+        // A short message uses the whole viewport when there are no actions. On a tight
+        // fit, preserve the same inset below the header as below the last action.
+        let offset = max(inset, (bottom - bounds.minY - actions - body) / 2)
+        viewport.place(at: bounds.origin, proposal: column)
+        _ = layoutBody(subviews, at: CGPoint(x: bounds.midX, y: bounds.minY + offset))
+        footer.place(at: CGPoint(x: bounds.midX, y: bottom), anchor: .bottom, proposal: column)
+    }
+}
+
 /// Where the onboarding card stands (M-108): in the main window's content (`window`: the card is
 /// the window, or stands in it for a new profile's setup), or in the Add Profile sheet over the
 /// signed-in app (`sheet`). The panes are the same in both.
@@ -95,19 +152,42 @@ enum OnboardingPresentation {
 
 extension EnvironmentValues {
     @Entry var onboardingPresentation = OnboardingPresentation.window
+    @Entry var onboardingHeaderIsScrolled = false
+    @Entry var onboardingReservesExit = false
 }
 
 /// Long content scrolls below the header in both the standalone window and the Add Profile
 /// sheet. Shared with the setup steps.
 struct OnboardingCardScroll<Content: View>: View {
     @ViewBuilder let content: () -> Content
+    @State private var hasScrolled = false
+    private let fadeHeight: CGFloat = 8
+
     var body: some View {
         ScrollView {
             content()
+                .environment(\.onboardingHeaderIsScrolled, hasScrolled)
                 .frame(maxWidth: .infinity)
         }
         .defaultScrollAnchor(.center, for: .alignment)
         .scrollBounceBehavior(.basedOnSize)
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            // Keep the title in the document until the heading reaches the fade.
+            geometry.contentOffset.y + geometry.contentInsets.top >= OnboardingLayout.cardHeaderToHeroSpacing
+                - fadeHeight
+        } action: { _, scrolled in
+            hasScrolled = scrolled
+        }
+        .overlay(alignment: .top) {
+            if hasScrolled {
+                // Keep the fade clear of the Back circle's shadow and the scroll indicator.
+                let background = Color(nsColor: .windowBackgroundColor)
+                LinearGradient(colors: [background, background.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .frame(width: OnboardingLayout.contentWidth, height: fadeHeight)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }
 
