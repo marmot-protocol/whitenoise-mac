@@ -82,7 +82,7 @@ final class AccountScope {
     @ObservationIgnored private var cancellations: [UUID: @MainActor () -> Void] = [:]
     @ObservationIgnored private var conversations: [String: (model: ConversationViewModel, cancellation: UUID)] = [:]
     @ObservationIgnored private var attachments: [String: (model: AttachmentViewModel, cancellation: UUID)] = [:]
-    @ObservationIgnored private var groupSafety: [String: GroupSafetyViewModel] = [:]
+    @ObservationIgnored private var groupSafety: [String: (model: GroupSafetyViewModel, cancellation: UUID)] = [:]
     @ObservationIgnored private var groupDisband: [String: GroupDisbandViewModel] = [:]
     @ObservationIgnored private var groupAccountDevices: [String: GroupAccountDevicesViewModel] = [:]
     @ObservationIgnored private let linkedDevicesNotices: LinkedDevicesNoticeFileStore
@@ -533,7 +533,10 @@ final class AccountScope {
         releaseCancellation(owned.cancellation)
         owned.model.stop()
         releaseAttachments(groupIdHex: groupIdHex)
-        groupSafety[groupIdHex] = nil
+        if let owned = groupSafety.removeValue(forKey: groupIdHex) {
+            releaseCancellation(owned.cancellation)
+            owned.model.stop()
+        }
         groupDisband[groupIdHex] = nil
         groupAccountDevices[groupIdHex] = nil
     }
@@ -555,16 +558,18 @@ final class AccountScope {
     }
 
     func safetyModel(groupIdHex: String) -> GroupSafetyViewModel {
-        if let existing = groupSafety[groupIdHex] { return existing }
+        if let existing = groupSafety[groupIdHex]?.model { return existing }
         let model = GroupSafetyViewModel(
             accountRef: account.accountRef,
+            accountIdHex: account.accountIdHex,
             groupIdHex: groupIdHex,
             runtime: runtime,
             historyNotices: historyNotices,
             moderation: moderationReporter,
             chatWasDeleted: chatWasDeleted
         )
-        groupSafety[groupIdHex] = model
+        let cancellation = addCancellation { [model] in model.stop() }
+        groupSafety[groupIdHex] = (model, cancellation)
         return model
     }
 

@@ -10,10 +10,13 @@ enum GroupSafetyError: Error, Equatable {
 @Observable
 final class GroupSafetyViewModel {
     let groupIdHex: String
+    let canRepairFromAnotherDevice: Bool
     private(set) var recovery: GroupRecoveryStatusFfi?
     private(set) var reports: [ContentReportFfi] = []
     private(set) var nextReportCursor: String?
     private(set) var isApplyingRecoveryDecision = false
+    private(set) var isRequestingSiblingResync = false
+    private(set) var siblingResyncError: String?
     private(set) var isLoadingReports = false
     private(set) var isModerating = false
     private(set) var canModerate = false
@@ -26,24 +29,119 @@ final class GroupSafetyViewModel {
     let moderation: ModerationReporter?
 
     @ObservationIgnored private let accountRef: String
+    @ObservationIgnored private let accountIdHex: String?
     @ObservationIgnored private let runtime: any MarmotRuntime
     /// Removes what the app kept of the group once MDK has deleted it.
     @ObservationIgnored private let chatWasDeleted: @MainActor (_ groupIdHex: String) async -> Void
+    /// Task cancellation cannot replace `recoveryGeneration` / `lastAppliedRecoveryGeneration`:
+    /// `load()`, `requestSiblingChatResync()`, and `observeRecoveryEvents()` run on caller-owned
+    /// tasks, so a newer successful recovery read must supersede an older in-flight write without
+    /// cancelling the caller's task, while a failed refresh must not discard a valid reply.
+    @ObservationIgnored private var recoveryGeneration: UInt64 = 0
+    @ObservationIgnored private var lastAppliedRecoveryGeneration: UInt64 = 0
+    /// Separate from `recoveryGeneration` so live `GroupStateUpdated` recovery refreshes never
+    /// discard an admin's in-flight `contentReports` load.
+    @ObservationIgnored private var reportsGeneration: UInt64 = 0
+    @ObservationIgnored private var isStopped = false
 
     init(
         accountRef: String,
+        accountIdHex: String? = nil,
         groupIdHex: String,
         runtime: any MarmotRuntime,
         historyNotices: HistoryNoticesViewModel? = nil,
         moderation: ModerationReporter? = nil,
+        canRepairFromAnotherDevice: Bool? = nil,
         chatWasDeleted: @escaping @MainActor (_ groupIdHex: String) async -> Void = { _ in }
     ) {
         self.accountRef = accountRef
+        self.accountIdHex = accountIdHex?.lowercased()
         self.groupIdHex = groupIdHex
         self.runtime = runtime
         self.historyNotices = historyNotices
         self.moderation = moderation
+        self.canRepairFromAnotherDevice = canRepairFromAnotherDevice ?? runtime.deviceGroupsEnabled
         self.chatWasDeleted = chatWasDeleted
+    }
+
+    var siblingRecoveryPresentation: SiblingChatRecoveryPresentation? {
+        recovery?.siblingRecovery.map(SiblingChatRecoveryPresentation.init)
+    }
+
+    var isSiblingRepairInFlight: Bool {
+        isRequestingSiblingResync || siblingRecoveryPresentation?.isInFlight == true
+    }
+
+    /// Observes `GroupStateUpdated` for this group while recovery UI is hosted on a stable view
+    /// container (such as `GroupDetailsSheet`'s `.task(id: chat.id)`), re-reading recovery status
+    /// whenever the group updates without polling.
+    func observeRecoveryEvents() async {
+        guard !isStopped else { return }
+        let events = runtime.events()
+        let expectedGroup = groupIdHex.lowercased()
+        let expectedAccount = accountIdHex
+        for await event in events {
+            guard !Task.isCancelled, !isStopped else { break }
+            guard case .groupStateUpdated(let eventAccountIdHex, _, let eventGroupIdHex) = event else { continue }
+            guard eventGroupIdHex.lowercased() == expectedGroup else { continue }
+            if let expectedAccount, eventAccountIdHex.lowercased() != expectedAccount { continue }
+            await refreshRecovery()
+        }
+    }
+
+    /// Permanently stops this model when its account scope or conversation tears down, so late
+    /// FFI replies from a previous account are dropped.
+    func stop() {
+        isStopped = true
+        recoveryGeneration &+= 1
+        lastAppliedRecoveryGeneration = recoveryGeneration
+        reportsGeneration &+= 1
+    }
+
+    private func applyRecovery(_ status: GroupRecoveryStatusFfi, generation: UInt64) {
+        guard !isStopped, generation >= lastAppliedRecoveryGeneration else { return }
+        lastAppliedRecoveryGeneration = generation
+        let previousSibling = recovery?.siblingRecovery
+        recovery = status
+        if let incomingSibling = status.siblingRecovery, incomingSibling != previousSibling {
+            siblingResyncError = nil
+        }
+    }
+
+    func refreshRecovery() async {
+        guard !isStopped else { return }
+        recoveryGeneration &+= 1
+        let generation = recoveryGeneration
+        do {
+            let status = try await runtime.groupRecoveryStatus(accountRef: accountRef, groupIdHex: groupIdHex)
+            guard !Task.isCancelled, !isStopped else { return }
+            applyRecovery(status, generation: generation)
+        } catch is CancellationError {
+            return
+        } catch {
+            // Keep the last known recovery status on transient refresh failures.
+        }
+    }
+
+    /// Requests sibling chat healing once per tap. Ignores overlapping taps and drops late replies
+    /// after account switch or teardown.
+    func requestSiblingChatResync() async {
+        guard canRepairFromAnotherDevice, !isStopped, !isSiblingRepairInFlight else { return }
+        isRequestingSiblingResync = true
+        siblingResyncError = nil
+        recoveryGeneration &+= 1
+        let generation = recoveryGeneration
+        defer { isRequestingSiblingResync = false }
+        do {
+            let updated = try await runtime.requestSiblingChatResync(accountRef: accountRef, groupIdHex: groupIdHex)
+            guard !Task.isCancelled, !isStopped else { return }
+            applyRecovery(updated, generation: generation)
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !isStopped else { return }
+            siblingResyncError = SiblingChatRecoveryPresentation.errorMessage(for: error)
+        }
     }
 
     /// Which report and block actions `message`'s menu offers in this conversation.
@@ -89,9 +187,16 @@ final class GroupSafetyViewModel {
     }
 
     func load(canModerate: Bool) async {
+        guard !isStopped else { return }
         self.canModerate = canModerate
+        recoveryGeneration &+= 1
+        let recGen = recoveryGeneration
+        reportsGeneration &+= 1
+        let repGen = reportsGeneration
         do {
-            recovery = try await runtime.groupRecoveryStatus(accountRef: accountRef, groupIdHex: groupIdHex)
+            let status = try await runtime.groupRecoveryStatus(accountRef: accountRef, groupIdHex: groupIdHex)
+            guard !Task.isCancelled, !isStopped else { return }
+            applyRecovery(status, generation: recGen)
             if canModerate {
                 let page = try await FFIExecutor.run { [runtime, accountRef, groupIdHex] in
                     try runtime.contentReports(
@@ -102,16 +207,20 @@ final class GroupSafetyViewModel {
                         limit: 100
                     )
                 }
+                guard !Task.isCancelled, !isStopped, reportsGeneration == repGen else { return }
                 reports = page.reports
                 nextReportCursor = page.nextCursor
-            } else {
+            } else if reportsGeneration == repGen {
                 reports = []
                 nextReportCursor = nil
             }
-            error = nil
+            if reportsGeneration == repGen {
+                error = nil
+            }
         } catch is CancellationError {
             return
         } catch {
+            guard !isStopped, reportsGeneration == repGen else { return }
             self.error = UserFacingError.message(for: error)
         }
     }
@@ -176,11 +285,13 @@ final class GroupSafetyViewModel {
         isApplyingRecoveryDecision = true
         defer { isApplyingRecoveryDecision = false }
         do {
-            recovery = try await runtime.confirmGroupRejoin(
+            let updated = try await runtime.confirmGroupRejoin(
                 accountRef: accountRef,
                 welcomeIdHex: invitation.welcomeIdHex,
                 localStateToken: invitation.localStateToken
             )
+            recoveryGeneration &+= 1
+            applyRecovery(updated, generation: recoveryGeneration)
             error = nil
         } catch {
             await load(canModerate: canModerate)
@@ -196,6 +307,7 @@ final class GroupSafetyViewModel {
             try await runtime.declineGroupRejoin(accountRef: accountRef, welcomeIdHex: invitation.welcomeIdHex)
             recovery?.rejoinInvitations.removeAll { $0.welcomeIdHex == invitation.welcomeIdHex }
             error = nil
+            await refreshRecovery()
         } catch {
             await load(canModerate: canModerate)
             throw error
