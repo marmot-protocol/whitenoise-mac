@@ -98,6 +98,7 @@ struct AccountSetupRelayStep: View {
 /// Where the relay step stands, the addresses in play, and the step's actions.
 private struct AccountSetupRelayOverview: View {
     @Environment(\.locale) private var locale
+    @Environment(\.wnNoteFill) private var noteFill
     let model: OnboardingCoordinator
     let step: OnboardingStepFfi
     /// Opens the editor, seeded with the proposal that was withdrawn to edit it, if any.
@@ -107,8 +108,7 @@ private struct AccountSetupRelayOverview: View {
     /// A checkpoint can clear the error or retry context before the save finishes.
     /// Keep the starting presentation for findings and guidance only.
     @State private var defaultsContext: AccountSetupRelayPlan?
-    /// The signer can temporarily replace the disclosure during a save.
-    @State private var issuesExpanded = false
+    @State private var showsIssues = false
     /// Asking before saving a proposal built on an inconclusive check.
     @State private var confirmsInconclusive = false
 
@@ -120,11 +120,10 @@ private struct AccountSetupRelayOverview: View {
     private var showSettledDetails: Bool { !isWorking || active == .approve || active == .useDefaults }
 
     var body: some View {
-        // A new checkpoint or a fresh check starts collapsed. Signer approval during a save
-        // still belongs to the same settled checkpoint.
+        // An issue list belongs to one checkpoint. Never put it over a signer prompt.
         content()
-            .onChange(of: showSettledDetails ? model.settledSnapshot : nil) {
-                issuesExpanded = false
+            .onChange(of: !isWorking && model.signerAuthChallenge == nil ? model.settledSnapshot : nil) {
+                showsIssues = false
             }
     }
 
@@ -156,13 +155,14 @@ private struct AccountSetupRelayOverview: View {
         let showAdvisory =
             plan.primaryAction == .approve && plan.proposal?.inconclusive == true
             && (showSettledDetails || isWithdrawingProposal(in: plan))
-        let cause = AccountSetupRelayIssues(issues: issues.cause, expanded: .constant(false))
+        let cause = AccountSetupRelayIssues(issues: issues.cause)
         return AccountSetupStepLayout {
             AccountSetupStepTitle(step: step, headingKey: plan.headingKey(isBusy: model.isBusy, active: active))
         } content: {
-            // A disclosure belongs outside the notice, before the separate list of search destinations.
-            if showSettledDetails, issues.details.count > 0 {
-                AccountSetupRelayIssues(issues: issues.details, expanded: $issuesExpanded)
+            if showSettledDetails, issues.details.count > 1 {
+                issueWarning(issues.details)
+            } else if showSettledDetails, issues.details.count == 1 {
+                AccountSetupRelayIssues(issues: issues.details)
                     // The step column supplies 16 pt of the 24 pt gap before guidance.
                     .padding(.bottom, context.contextKeys.isEmpty ? 0 : 8)
             }
@@ -205,6 +205,56 @@ private struct AccountSetupRelayOverview: View {
         }
     }
 
+    private func issueWarning(_ issues: AccountSetupRelayPlan.Issues) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.body.weight(.semibold))
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: WNInputMetrics.labelSpacing) {
+                if let status = issues.publicationStatusKey {
+                    Text(L10n.string(status, locale: locale))
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Button(L10n.plural("Show %lld issues", Int64(issues.count), locale: locale)) {
+                    showsIssues = true
+                }
+                .buttonStyle(.link)
+                .disabled(isWorking)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(noteFill, in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous))
+        .sheet(isPresented: $showsIssues) {
+            issueSheet(issues)
+                .environment(\.locale, locale)
+        }
+    }
+
+    private func issueSheet(_ issues: AccountSetupRelayPlan.Issues) -> some View {
+        let title = step == .inboxRelays ? "Your Inbox Relays Need Attention" : "Your Relays Need Attention"
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(L10n.string(title, locale: locale))
+                .font(.title3.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+                .padding([.horizontal, .top], OnboardingLayout.cardEdgeInset)
+
+            FittedSheetScrollView(maximumHeight: OnboardingLayout.cardHeight / 2) {
+                VStack(alignment: .leading, spacing: AccountSetupStepLayoutMetrics.sectionSpacing) {
+                    AccountSetupRelayIssues(issues: issues)
+                }
+                .padding(OnboardingLayout.cardEdgeInset)
+            }
+
+            ReadOnlySheetFooter { showsIssues = false }
+        }
+        .frame(width: OnboardingLayout.contentWidth + 2 * OnboardingLayout.cardEdgeInset)
+        .presentationSizing(.fitted)
+        .onExitCommand { showsIssues = false }
+    }
+
     private func isWithdrawingProposal(in plan: AccountSetupRelayPlan) -> Bool {
         active == .discard || (active == .edit && plan.proposal != nil)
     }
@@ -242,7 +292,7 @@ private struct AccountSetupRelayOverview: View {
     private func failure(_ plan: AccountSetupRelayPlan, issues: AccountSetupRelayPlan.Issues) -> some View {
         if plan.isInterrupted && plan.showsFailureNotice {
             AccountSetupCallout(titleKey: plan.statusTitleKey, symbol: "network", isError: true) {
-                AccountSetupRelayIssues(issues: issues, expanded: .constant(false))
+                AccountSetupRelayIssues(issues: issues)
                 messages(plan.messageKeys, signerReasonKey: plan.signerReasonKey)
                 if let error = plan.error { Text(error) }
             }
@@ -252,7 +302,7 @@ private struct AccountSetupRelayOverview: View {
             }
         } else if plan.showsFailureNotice {
             AccountSetupCallout(titleKey: plan.statusTitleKey, symbol: "network", isError: true) {
-                AccountSetupRelayIssues(issues: issues, expanded: .constant(false))
+                AccountSetupRelayIssues(issues: issues)
                 if let hint = plan.checkHintKey { Text(L10n.string(hint, locale: locale)) }
             }
         }
@@ -297,51 +347,22 @@ private struct AccountSetupRelayOverview: View {
     }
 }
 
-/// One issue reads directly under the heading or in the failure notice. More than one can
-/// be inspected by address without pushing the search choices off the screen.
+/// One issue appears in the step. The sheet uses the same rows for all issues, grouped by address.
 private struct AccountSetupRelayIssues: View {
     @Environment(\.locale) private var locale
     let issues: AccountSetupRelayPlan.Issues
-    @Binding var expanded: Bool
 
     var body: some View {
-        if issues.count > 1 {
-            VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
-                disclosure()
-                // When open, the same fact appears with its relay address.
-                if !expanded, let status = issues.publicationStatusKey {
-                    Text(L10n.string(status, locale: locale))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        } else if let group = issues.groups.first {
+        ForEach(issues.groups) { group in
             reasons(group)
         }
-    }
-
-    private func disclosure() -> some View {
-        DisclosureGroup(isExpanded: $expanded) {
-            VStack(alignment: .leading, spacing: OnboardingLayout.actionSpacing) {
-                ForEach(issues.groups) { group in
-                    reasons(group)
-                }
-            }
-            .padding(.top, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } label: {
-            let key = expanded ? "Hide %lld issues" : "Show %lld issues"
-            Text(L10n.plural(key, Int64(issues.count), locale: locale))
-                .font(.body.weight(.medium))
-                .foregroundStyle(.primary)
-        }
-        .controlSize(.regular)
     }
 
     private func reasons(_ group: AccountSetupRelayPlan.Issues.Group) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             if let endpoint = group.endpoint {
                 Text(verbatim: endpoint)
-                    .font(.caption)
+                    .font(issues.count > 1 ? .subheadline.weight(.semibold) : .caption)
                     .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                     .textSelection(.enabled)
             }

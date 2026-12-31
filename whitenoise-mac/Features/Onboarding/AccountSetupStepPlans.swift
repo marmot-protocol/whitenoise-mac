@@ -373,7 +373,7 @@ struct AccountSetupRelayPlan: Equatable {
         }
 
         let groups: [Group]
-        /// Keep the publication result visible even when its address and the other issues are collapsed.
+        /// Keep the publication result visible on the step when details open in a sheet.
         var publicationStatusKey: String?
         var count: Int { groups.reduce(0) { $0 + $1.reasons.count } }
     }
@@ -385,13 +385,13 @@ struct AccountSetupRelayPlan: Equatable {
         let empty = Issues(groups: [])
         guard proposal == nil || (isInterrupted && hasPublicationFailure) else { return (empty, empty) }
         // Keep the signer response beside its recovery action, including any address.
-        // Count only the remaining faults in the disclosure above the search choices.
+        // Count only the remaining faults in the warning above the search choices.
         let explainFailure = !offersNoAction && (isInterrupted || (checkFailed && !retryFailed))
         var cause = empty
         var indices: [String?: Int] = [:]
         var groups: [Issues.Group] = []
         var publicationStatusKey: String?
-        // Give the timing advice once, outside the disclosure when the notice can show it.
+        // Give the timing advice once, outside the issue list when the notice can show it.
         let inlineRateLimitTiming = !retryFailed && offersRetry && !needsCheckRetryHint
         for finding in listedFindings {
             guard let key = reasonKey(finding.issue, inlineRateLimitTiming: inlineRateLimitTiming) else { continue }
