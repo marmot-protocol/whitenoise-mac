@@ -10,10 +10,13 @@ enum GroupSafetyError: Error, Equatable {
 @Observable
 final class GroupSafetyViewModel {
     let groupIdHex: String
+    let canRepairFromAnotherDevice: Bool
     private(set) var recovery: GroupRecoveryStatusFfi?
     private(set) var reports: [ContentReportFfi] = []
     private(set) var nextReportCursor: String?
     private(set) var isApplyingRecoveryDecision = false
+    private(set) var isRequestingSiblingResync = false
+    private(set) var siblingResyncError: String?
     private(set) var isLoadingReports = false
     private(set) var isModerating = false
     private(set) var canModerate = false
@@ -26,24 +29,109 @@ final class GroupSafetyViewModel {
     let moderation: ModerationReporter?
 
     @ObservationIgnored private let accountRef: String
+    @ObservationIgnored private let accountIdHex: String?
     @ObservationIgnored private let runtime: any MarmotRuntime
     /// Removes what the app kept of the group once MDK has deleted it.
     @ObservationIgnored private let chatWasDeleted: @MainActor (_ groupIdHex: String) async -> Void
+    @ObservationIgnored private var recoveryGeneration: UInt64 = 0
+    @ObservationIgnored private var isStopped = false
+    @ObservationIgnored private var eventsTask: Task<Void, Never>?
 
     init(
         accountRef: String,
+        accountIdHex: String? = nil,
         groupIdHex: String,
         runtime: any MarmotRuntime,
         historyNotices: HistoryNoticesViewModel? = nil,
         moderation: ModerationReporter? = nil,
+        canRepairFromAnotherDevice: Bool? = nil,
         chatWasDeleted: @escaping @MainActor (_ groupIdHex: String) async -> Void = { _ in }
     ) {
         self.accountRef = accountRef
+        self.accountIdHex = accountIdHex?.lowercased()
         self.groupIdHex = groupIdHex
         self.runtime = runtime
         self.historyNotices = historyNotices
         self.moderation = moderation
+        self.canRepairFromAnotherDevice = canRepairFromAnotherDevice ?? runtime.deviceGroupsEnabled
         self.chatWasDeleted = chatWasDeleted
+    }
+
+    var siblingRecoveryPresentation: SiblingChatRecoveryPresentation? {
+        recovery?.siblingRecovery.map(SiblingChatRecoveryPresentation.init)
+    }
+
+    var isSiblingRepairInFlight: Bool {
+        isRequestingSiblingResync || siblingRecoveryPresentation?.isInFlight == true
+    }
+
+    /// Subscribes to `GroupStateUpdated` for this group while recovery UI is visible so sibling
+    /// healing transitions arrive automatically without polling.
+    func startObservingRecovery() {
+        guard !isStopped, eventsTask == nil else { return }
+        let events = runtime.events()
+        let expectedGroup = groupIdHex.lowercased()
+        let expectedAccount = accountIdHex
+        eventsTask = Task { [weak self] in
+            for await event in events {
+                guard !Task.isCancelled, let self, !self.isStopped else { break }
+                guard case .groupStateUpdated(let eventAccountIdHex, _, let eventGroupIdHex) = event else { continue }
+                guard eventGroupIdHex.lowercased() == expectedGroup else { continue }
+                if let expectedAccount, eventAccountIdHex.lowercased() != expectedAccount { continue }
+                await self.refreshRecovery()
+            }
+        }
+    }
+
+    func stopObservingRecovery() {
+        eventsTask?.cancel()
+        eventsTask = nil
+    }
+
+    /// Permanently stops this model when its account scope or conversation tears down, so late
+    /// FFI replies from a previous account are dropped.
+    func stop() {
+        isStopped = true
+        recoveryGeneration &+= 1
+        stopObservingRecovery()
+    }
+
+    func refreshRecovery() async {
+        guard !isStopped else { return }
+        recoveryGeneration &+= 1
+        let generation = recoveryGeneration
+        do {
+            let status = try await runtime.groupRecoveryStatus(accountRef: accountRef, groupIdHex: groupIdHex)
+            guard !Task.isCancelled, !isStopped, recoveryGeneration == generation else { return }
+            recovery = status
+            error = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            // Keep the last known recovery status on transient refresh failures.
+        }
+    }
+
+    /// Requests sibling chat healing once per tap. Ignores overlapping taps and drops late replies
+    /// after account switch or teardown.
+    func requestSiblingChatResync() async {
+        guard canRepairFromAnotherDevice, !isStopped, !isSiblingRepairInFlight else { return }
+        isRequestingSiblingResync = true
+        siblingResyncError = nil
+        recoveryGeneration &+= 1
+        let generation = recoveryGeneration
+        defer { isRequestingSiblingResync = false }
+        do {
+            let updated = try await runtime.requestSiblingChatResync(accountRef: accountRef, groupIdHex: groupIdHex)
+            guard !Task.isCancelled, !isStopped, recoveryGeneration == generation else { return }
+            recovery = updated
+            error = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !isStopped, recoveryGeneration == generation else { return }
+            siblingResyncError = SiblingChatRecoveryPresentation.errorMessage(for: error)
+        }
     }
 
     /// Which report and block actions `message`'s menu offers in this conversation.
@@ -89,9 +177,14 @@ final class GroupSafetyViewModel {
     }
 
     func load(canModerate: Bool) async {
+        guard !isStopped else { return }
         self.canModerate = canModerate
+        recoveryGeneration &+= 1
+        let generation = recoveryGeneration
         do {
-            recovery = try await runtime.groupRecoveryStatus(accountRef: accountRef, groupIdHex: groupIdHex)
+            let status = try await runtime.groupRecoveryStatus(accountRef: accountRef, groupIdHex: groupIdHex)
+            guard !Task.isCancelled, !isStopped, recoveryGeneration == generation else { return }
+            recovery = status
             if canModerate {
                 let page = try await FFIExecutor.run { [runtime, accountRef, groupIdHex] in
                     try runtime.contentReports(
@@ -102,6 +195,7 @@ final class GroupSafetyViewModel {
                         limit: 100
                     )
                 }
+                guard !Task.isCancelled, !isStopped, recoveryGeneration == generation else { return }
                 reports = page.reports
                 nextReportCursor = page.nextCursor
             } else {
@@ -112,6 +206,7 @@ final class GroupSafetyViewModel {
         } catch is CancellationError {
             return
         } catch {
+            guard !isStopped, recoveryGeneration == generation else { return }
             self.error = UserFacingError.message(for: error)
         }
     }

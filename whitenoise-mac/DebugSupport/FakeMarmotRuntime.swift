@@ -241,6 +241,9 @@
         var accountDevicesReadiness: [String: AccountDevicesReadinessFfi] = [:]
         var enabledAccountDevicesGroupIds: [String] = []
         var groupRecoveryStatuses: [String: GroupRecoveryStatusFfi] = [:]
+        var requestSiblingChatResyncHandler: (@Sendable (String, String) async throws -> GroupRecoveryStatusFfi)?
+        var requestSiblingChatResyncError: Error?
+        var requestSiblingChatResyncCalls: [String] = []
         /// The account's "history may be incomplete" notices. `dismissHistoryNotice` removes by id and
         /// answers `false` for an id it no longer holds, as the core does for a re-armed occurrence.
         var historyNoticeRecords: [HistoryNoticeFfi] = []
@@ -785,6 +788,15 @@
         var admittedGroupChangeAttempts: [String: Int] = [:]
         /// `catchingUp:` / `commitUndelivered:` plus the group, in acknowledgement order.
         var groupChangeAdvisoryAcknowledgements: [String] = []
+        /// Outcome returned by `catchUpGroup`; defaults to `.stillBehind` so tests simulating a
+        /// stuck `GroupCatchingUp` refusal still reach the consent prompt unless they opt in.
+        var catchUpGroupOutcome: GroupCatchUpOutcomeFfi = .stillBehind
+        var catchUpGroupError: Error?
+        /// When `catchUpGroupOutcome` is `.caughtUp` or `.notBehind`, clears a standing
+        /// `.GroupCatchingUp` refusal for that group unless a test sets this to `false` to model
+        /// a group that falls behind again immediately after catch-up.
+        var catchUpGroupClearsRefusal = true
+        var catchUpGroupCalls: [CatchUpGroupCall] = []
         var updatedGroupProfile: UpdatedGroupProfile?
         var updateGroupProfileCallCount = 0
         /// Thrown by `updateGroupProfile` after the call is counted and any advisory refusal is

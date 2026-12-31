@@ -27,6 +27,140 @@ struct GroupChangeAdvisoryFlowTests {
         sourceQuery: "npub1p0p", memberRef: "npub1p0p", accountIdHex: bobAccountIdHex,
         npub: "npub1p0p", displayName: "Bob", pictureURL: nil)
 
+    // MARK: - Bounded group catch-up
+
+    @Test(arguments: [GroupCatchUpOutcomeFfi.caughtUp, .notBehind])
+    func boundedCatchUpRetriesWithoutPrompting(outcome: GroupCatchUpOutcomeFfi) async throws {
+        let (runtime, state, groupIdHex) = try await Self.openGroupDetails()
+        runtime.groupChangeAdvisoryRefusals[groupIdHex] = .GroupCatchingUp(groupIdHex: groupIdHex)
+        runtime.catchUpGroupOutcome = outcome
+        let prompter = GroupChangeAdvisoryPrompter()
+        let answerer = PromptAnswerer(prompter, approve: false)
+
+        let result = await state.inviteMembers([Self.alice], advisory: prompter)
+        answerer.stop()
+
+        #expect(result == .invited)
+        #expect(runtime.catchUpGroupCalls == [CatchUpGroupCall(groupIdHex: groupIdHex, maxWaitMs: nil)])
+        #expect(answerer.answered.isEmpty)
+        #expect(runtime.groupChangeAdvisoryAcknowledgements.isEmpty)
+        #expect(runtime.inviteMembersDetailedCallCount == 2)
+        #expect(runtime.invitedMemberRefs == ["npub1alyce"])
+    }
+
+    @Test func boundedCatchUpFallsThroughToPromptWhenStillBehindAfterRetry() async throws {
+        let (runtime, state, groupIdHex) = try await Self.openGroupDetails()
+        runtime.groupChangeAdvisoryRefusals[groupIdHex] = .GroupCatchingUp(groupIdHex: groupIdHex)
+        runtime.catchUpGroupOutcome = .caughtUp
+        runtime.catchUpGroupClearsRefusal = false
+        let prompter = GroupChangeAdvisoryPrompter()
+        let answerer = PromptAnswerer(prompter, approve: true)
+
+        let result = await state.inviteMembers([Self.alice], advisory: prompter)
+        answerer.stop()
+
+        #expect(result == .invited)
+        // Only one catch-up attempt per change: recurring refusal proceeds to consent + acknowledge.
+        #expect(runtime.catchUpGroupCalls == [CatchUpGroupCall(groupIdHex: groupIdHex, maxWaitMs: nil)])
+        #expect(answerer.answered.map(\.advisory) == [.catchingUp])
+        #expect(runtime.groupChangeAdvisoryAcknowledgements == ["catchingUp:\(groupIdHex)"])
+        #expect(runtime.inviteMembersDetailedCallCount == 3)
+    }
+
+    @Test func boundedCatchUpFailureFallsThroughToPrompt() async throws {
+        let (runtime, state, groupIdHex) = try await Self.openGroupDetails()
+        runtime.groupChangeAdvisoryRefusals[groupIdHex] = .GroupCatchingUp(groupIdHex: groupIdHex)
+        runtime.catchUpGroupError = MarmotKitError.Runtime(details: "relay unavailable")
+        let prompter = GroupChangeAdvisoryPrompter()
+        let answerer = PromptAnswerer(prompter, approve: true)
+
+        let result = await state.inviteMembers([Self.alice], advisory: prompter)
+        answerer.stop()
+
+        #expect(result == .invited)
+        #expect(runtime.catchUpGroupCalls.count == 1)
+        #expect(answerer.answered.map(\.advisory) == [.catchingUp])
+        #expect(runtime.groupChangeAdvisoryAcknowledgements == ["catchingUp:\(groupIdHex)"])
+    }
+
+    @Test func boundedCatchUpCancelledWithdrawsWithoutPrompting() async throws {
+        let (runtime, state, groupIdHex) = try await Self.openGroupDetails()
+        runtime.groupChangeAdvisoryRefusals[groupIdHex] = .GroupCatchingUp(groupIdHex: groupIdHex)
+        runtime.catchUpGroupOutcome = .cancelled
+        let prompter = GroupChangeAdvisoryPrompter()
+        let answerer = PromptAnswerer(prompter, approve: true)
+
+        let result = await state.inviteMembers([Self.alice], advisory: prompter)
+        answerer.stop()
+
+        #expect(result == .failed(GroupChangeAdvisory.catchingUp.declinedMessage))
+        #expect(runtime.catchUpGroupCalls.count == 1)
+        #expect(answerer.answered.isEmpty)
+        #expect(runtime.groupChangeAdvisoryAcknowledgements.isEmpty)
+        #expect(runtime.inviteMembersDetailedCallCount == 1)
+    }
+
+    @Test func closingPrompterDuringCatchUpWithdrawsWithoutRetrying() async throws {
+        let prompter = GroupChangeAdvisoryPrompter()
+        var attempts = 0
+        await #expect(throws: GroupChangeAdvisoryDeclined(advisory: .catchingUp)) {
+            try await GroupChangeAdvisoryRetry.perform(
+                {
+                    attempts += 1
+                    throw MarmotKitError.GroupCatchingUp(groupIdHex: "g1")
+                },
+                catchUp: {
+                    prompter.close()
+                    return .caughtUp
+                },
+                isStillWanted: { !prompter.isClosed },
+                consent: { _ in
+                    Issue.record("Closed prompter must not ask for consent")
+                    return true
+                },
+                acknowledge: { _ in
+                    Issue.record("Closed prompter must not acknowledge")
+                }
+            )
+        }
+        #expect(attempts == 1)
+    }
+
+    @Test func boundedCatchUpPropagatesCancellation() async throws {
+        await #expect(throws: CancellationError.self) {
+            try await GroupChangeAdvisoryRetry.perform(
+                { throw MarmotKitError.GroupCatchingUp(groupIdHex: "g1") },
+                catchUp: { throw CancellationError() },
+                consent: { _ in
+                    Issue.record("Cancellation during catch-up must not prompt for consent")
+                    return false
+                },
+                acknowledge: { _ in
+                    Issue.record("Cancellation during catch-up must not acknowledge")
+                }
+            )
+        }
+    }
+
+    @Test func handoffSkipsSecondCatchUpOnceCatchingUpConsentWasGranted() async throws {
+        let (runtime, state) = try await Self.leavableState(isLastAdmin: true)
+        let chat = try #require(state.activeChats.first)
+        runtime.groupChangeAdvisoryRefusals[chat.id] = .GroupCatchingUp(groupIdHex: chat.id)
+        runtime.catchUpGroupOutcome = .timedOut
+        let prompter = GroupChangeAdvisoryPrompter()
+        let answerer = PromptAnswerer(prompter, approve: true)
+
+        await state.prepareChatLeave(for: chat)
+        let handoff = try #require(state.chatPendingAdminHandoff)
+        await state.confirmChatAdminHandoff(
+            handoff, successor: try #require(handoff.candidates.first), advisory: prompter)
+        answerer.stop()
+
+        #expect(runtime.catchUpGroupCalls == [CatchUpGroupCall(groupIdHex: chat.id, maxWaitMs: nil)])
+        #expect(answerer.answered.count == 1)
+        #expect(runtime.leftGroupIdHex == chat.id)
+    }
+
     // MARK: - Invites
 
     @Test func consentedInviteIsAcknowledgedOnceAndCommitted() async throws {

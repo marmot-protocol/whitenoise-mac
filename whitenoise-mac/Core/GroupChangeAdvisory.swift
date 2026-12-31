@@ -78,15 +78,25 @@ nonisolated struct GroupChangeAdvisoryDeclined: LocalizedError, Equatable {
 }
 
 nonisolated enum GroupChangeAdvisoryRetry {
-    /// Runs `change`; after an advisory refusal, asks for consent, acknowledges and retries. A
-    /// change can need both acknowledgements, and each kind is asked at most once per call, so a
-    /// refusal that recurs after its acknowledgement is thrown.
+    private enum CatchUpResult {
+        case retry
+        case fallThroughToConsent
+        case withdrawn
+    }
+
+    /// Runs `change`; on `.catchingUp`, runs `catchUp` at most once first and retries automatically
+    /// if the group catches up. Otherwise asks for consent, acknowledges and retries. A change can
+    /// need both acknowledgements, and each kind is asked at most once per call, so a refusal that
+    /// recurs after its acknowledgement is thrown.
     static func perform<Result>(
         _ change: () async throws -> Result,
+        catchUp: (() async throws -> GroupCatchUpOutcomeFfi)? = nil,
+        isStillWanted: () -> Bool = { true },
         consent: (GroupChangeAdvisory) async -> Bool,
         acknowledge: (GroupChangeAdvisory) async throws -> Void
     ) async throws -> Result {
         var acknowledged: Set<GroupChangeAdvisory> = []
+        var attemptedCatchUp = false
         while true {
             do {
                 return try await change()
@@ -94,11 +104,40 @@ nonisolated enum GroupChangeAdvisoryRetry {
                 guard let advisory = GroupChangeAdvisory(error: error), !acknowledged.contains(advisory) else {
                     throw error
                 }
-                guard await consent(advisory) else { throw GroupChangeAdvisoryDeclined(advisory: advisory) }
+                if advisory == .catchingUp, !attemptedCatchUp, let catchUp {
+                    attemptedCatchUp = true
+                    switch try await tryCatchUp(catchUp, isStillWanted: isStillWanted) {
+                    case .retry: continue
+                    case .fallThroughToConsent: break
+                    case .withdrawn: throw GroupChangeAdvisoryDeclined(advisory: advisory)
+                    }
+                }
+                guard isStillWanted(), await consent(advisory) else {
+                    throw GroupChangeAdvisoryDeclined(advisory: advisory)
+                }
                 try Task.checkCancellation()
+                guard isStillWanted() else { throw GroupChangeAdvisoryDeclined(advisory: advisory) }
                 try await acknowledge(advisory)
                 acknowledged.insert(advisory)
             }
+        }
+    }
+
+    private static func tryCatchUp(
+        _ catchUp: () async throws -> GroupCatchUpOutcomeFfi,
+        isStillWanted: () -> Bool
+    ) async throws -> CatchUpResult {
+        guard isStillWanted() else { return .withdrawn }
+        do {
+            let outcome = try await catchUp()
+            try Task.checkCancellation()
+            if !isStillWanted() || outcome == .cancelled { return .withdrawn }
+            return (outcome == .caughtUp || outcome == .notBehind) ? .retry : .fallThroughToConsent
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try Task.checkCancellation()
+            return isStillWanted() ? .fallThroughToConsent : .withdrawn
         }
     }
 
@@ -119,6 +158,10 @@ nonisolated enum GroupChangeAdvisoryRetry {
     ) async throws -> Result {
         try await perform(
             change,
+            catchUp: consents?.granted.contains(.catchingUp) == true
+                ? nil
+                : { try await runtime.catchUpGroup(accountRef: accountRef, groupIdHex: groupIdHex, maxWaitMs: nil) },
+            isStillWanted: { prompter?.isClosed != true },
             consent: { advisory in
                 if consents?.granted.contains(advisory) == true { return true }
                 guard let prompter else { return false }
@@ -161,7 +204,7 @@ final class GroupChangeAdvisoryPrompter {
     private(set) var prompt: Prompt?
     @ObservationIgnored private var continuation: CheckedContinuation<Bool, Never>?
     /// Its alert host is gone for good, so nothing could ever answer a new prompt.
-    @ObservationIgnored private var isClosed = false
+    @ObservationIgnored fileprivate(set) var isClosed = false
 
     func requestConsent(for advisory: GroupChangeAdvisory, isInvite: Bool) async -> Bool {
         // An already-cancelled caller would otherwise show the alert and decline it a moment later.

@@ -533,7 +533,7 @@ final class AccountScope {
         releaseCancellation(owned.cancellation)
         owned.model.stop()
         releaseAttachments(groupIdHex: groupIdHex)
-        groupSafety[groupIdHex] = nil
+        groupSafety.removeValue(forKey: groupIdHex)?.stop()
         groupDisband[groupIdHex] = nil
         groupAccountDevices[groupIdHex] = nil
     }
@@ -558,12 +558,14 @@ final class AccountScope {
         if let existing = groupSafety[groupIdHex] { return existing }
         let model = GroupSafetyViewModel(
             accountRef: account.accountRef,
+            accountIdHex: account.accountIdHex,
             groupIdHex: groupIdHex,
             runtime: runtime,
             historyNotices: historyNotices,
             moderation: moderationReporter,
             chatWasDeleted: chatWasDeleted
         )
+        addCancellation { [weak model] in model?.stop() }
         groupSafety[groupIdHex] = model
         return model
     }
