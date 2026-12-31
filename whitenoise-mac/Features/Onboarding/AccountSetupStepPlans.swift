@@ -299,13 +299,13 @@ struct AccountSetupRelayPlan: Equatable {
             return retryFailed ? "Couldn’t Finish Publishing" : "Your Relay Update Didn’t Finish"
         }
         if proposal != nil { return "Review Your Relay Changes" }
-        if !checkFailed {
-            if primaryAction == .useDefaults {
-                return isInbox ? "No Usable Inbox Relays Found" : "No Usable Relay List Found"
-            }
-            if canEdit { return isInbox ? "Your Inbox Relays Need Attention" : "Your Relays Need Attention" }
+        // A finding can report unfinished publishing even without a retained proposal.
+        if hasPublicationFailure { return "Your Relay Update Didn’t Finish" }
+        if checkFailed { return isInbox ? "Couldn’t Check Your Inbox Relays" : "Couldn’t Check Your Relays" }
+        if primaryAction == .useDefaults {
+            return isInbox ? "No Usable Inbox Relays Found" : "No Usable Relay List Found"
         }
-        return isInbox ? "Couldn’t Check Your Inbox Relays" : "Couldn’t Check Your Relays"
+        return isInbox ? "Your Inbox Relays Need Attention" : "Your Relays Need Attention"
     }
 
     private static let signerIssues: [OnboardingIssueFfi] = [.signerUnavailable, .signerRejected]

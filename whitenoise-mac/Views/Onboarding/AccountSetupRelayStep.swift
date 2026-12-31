@@ -159,7 +159,7 @@ private struct AccountSetupRelayOverview: View {
             AccountSetupStepTitle(step: step, headingKey: plan.headingKey(isBusy: model.isBusy, active: active))
         } content: {
             if showSettledDetails, issues.details.count > 1 {
-                issueWarning(issues.details)
+                issueWarning(issues.details, titleKey: context.statusTitleKey)
             } else if showSettledDetails, issues.details.count == 1 {
                 AccountSetupRelayIssues(issues: issues.details)
                     // The step column supplies 16 pt of the 24 pt gap before guidance.
@@ -204,7 +204,7 @@ private struct AccountSetupRelayOverview: View {
         }
     }
 
-    private func issueWarning(_ issues: AccountSetupRelayPlan.Issues) -> some View {
+    private func issueWarning(_ issues: AccountSetupRelayPlan.Issues, titleKey: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let status = issues.publicationStatusKey {
                 Text(L10n.string(status, locale: locale))
@@ -231,15 +231,14 @@ private struct AccountSetupRelayOverview: View {
             }
         }
         .sheet(isPresented: $showsIssues) {
-            issueSheet(issues)
+            issueSheet(issues, titleKey: titleKey)
                 .environment(\.locale, locale)
         }
     }
 
-    private func issueSheet(_ issues: AccountSetupRelayPlan.Issues) -> some View {
-        let title = step == .inboxRelays ? "Your Inbox Relays Need Attention" : "Your Relays Need Attention"
-        return VStack(alignment: .leading, spacing: 0) {
-            Text(L10n.string(title, locale: locale))
+    private func issueSheet(_ issues: AccountSetupRelayPlan.Issues, titleKey: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(L10n.string(titleKey, locale: locale))
                 .font(.title3.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
                 .padding([.horizontal, .top], OnboardingLayout.cardEdgeInset)
@@ -366,6 +365,8 @@ private struct AccountSetupRelayIssues: View {
             if let endpoint = group.endpoint {
                 Text(verbatim: endpoint)
                     .font(issues.count > 1 ? .subheadline.weight(.semibold) : .caption)
+                    .lineLimit(issues.count == 1 ? 1 : nil)
+                    .truncationMode(.middle)
                     .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                     .textSelection(.enabled)
             }

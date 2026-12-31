@@ -335,6 +335,23 @@ import Testing
         }
     }
 
+    @Test func findingsWithoutAnEditActionDoNotImplyTheCheckFailed() {
+        let findings: [OnboardingFindingFfi] = [
+            .preview(issue: .paymentRequired, endpoint: "wss://first.example"),
+            .preview(issue: .noUsableRoute, endpoint: "wss://second.example"),
+        ]
+        for step in [OnboardingStepFfi.relays, .inboxRelays] {
+            let title = step == .inboxRelays ? "Your Inbox Relays Need Attention" : "Your Relays Need Attention"
+            let choices: [[OnboardingActionFfi]] = [[], [.retry], [.editDiscoveryRelays], [.reconnectSigner]]
+            for actions in choices {
+                let state = F.step(step, .needsInput, findings: findings, actions: actions)
+                let plan = AccountSetupRelayPlan(snapshot: F.snapshot(steps: [state]), step: step)
+                #expect(plan.issueLists.details.count == 2)
+                #expect(plan.statusTitleKey == title)
+            }
+        }
+    }
+
     @Test func aFailedCheckWithSeveralIssuesOnlyPromptsForAnAvailableRetry() {
         let findings: [OnboardingFindingFfi] = [
             .preview(issue: .rateLimited, endpoint: "wss://first.example"),
@@ -349,6 +366,8 @@ import Testing
                 #expect(plan.issueLists.details.groups.first?.reasons == ["A relay is limiting requests."])
                 let change = canRetry ? AccountSetupGuide.issueKey(.recordChanged) : "The published settings changed."
                 #expect(plan.issueLists.details.groups.last?.reasons.first == change)
+                let title = step == .inboxRelays ? "Couldn’t Check Your Inbox Relays" : "Couldn’t Check Your Relays"
+                #expect(plan.statusTitleKey == title)
                 #expect(plan.issueLists.details.count == 2)
                 #expect(plan.issueLists.cause.count == 0)
                 #expect(plan.showsFailureNotice == canRetry)
@@ -457,6 +476,7 @@ import Testing
             let inlineReason = status == .retryableFailure ? "A relay is limiting requests." : timing
             #expect(initial.issueLists.details.groups.first?.reasons.first == inlineReason)
             #expect(initial.checkHintKey == (status == .retryableFailure ? timing : nil))
+            #expect(initial.statusTitleKey == "Your Relay Update Didn’t Finish")
             #expect(initial.issueLists.details.publicationStatusKey == saved)
 
             runtime.onboardingState = nil
@@ -588,6 +608,7 @@ import Testing
         let failed = AccountSetupRelayPlan(model: model, step: .inboxRelays)
         let issues = failed.issueLists.details
         #expect(failed.proposal == snapshot.proposal)
+        #expect(failed.statusTitleKey == "Couldn’t Finish Publishing")
         #expect(failed.error != nil && failed.messageKeys.isEmpty)
         #expect(issues.publicationStatusKey == saved)
         #expect(issues.count == 2)
