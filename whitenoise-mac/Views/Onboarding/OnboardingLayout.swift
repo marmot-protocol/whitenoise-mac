@@ -116,8 +116,8 @@ enum OnboardingLayout {
     /// bottom: the inset Xcode's welcome card gives its ✕.
     static let cardEdgeInset: CGFloat = 20
 
-    /// Between the header row and the hero under it.
-    static let cardHeaderToHeroSpacing: CGFloat = 8
+    /// Keep the first item as far from the header as the last action is from the bottom.
+    static let cardHeaderToHeroSpacing = cardBottomInset
 
     /// Under the last action, to the card's bottom edge.
     static let cardBottomInset: CGFloat = 40

@@ -175,7 +175,7 @@ import Testing
 
         let emptyHeight = height(showsContent: false)
         let populatedHeight = height(showsContent: true)
-        let insets: CGFloat = 8 + 40
+        let insets: CGFloat = 40 + 40
         let expectedEmptyHeight: CGFloat = insets + 20 + 24 + 40
         // The two 16 pt sections keep their original 16 pt gap.
         let expectedPopulatedHeight: CGFloat = insets + 20 + 24 + 16 + 16 + 16 + 24 + 40
@@ -193,7 +193,7 @@ import Testing
             Color.clear.frame(height: 40)
         }
         let geometry = try #require(F.scrollGeometry(pane, size: CGSize(width: 480, height: 400)))
-        let expectedHeight: CGFloat = 8 + 340 + 24 + 40 + 40
+        let expectedHeight: CGFloat = 40 + 340 + 24 + 40 + 40
         #expect(abs(geometry.documentHeight - expectedHeight) <= 1)
     }
 
@@ -216,13 +216,13 @@ import Testing
         host.rootView = step(expanded: false)
         host.layoutSubtreeIfNeeded()
         let height = host.intrinsicContentSize.height
-        let naturalHeight: CGFloat = 8 + 40 + 24 + 60 + 24 + 40 + 40
+        let naturalHeight: CGFloat = 40 + 40 + 24 + 60 + 24 + 40 + 40
         #expect(height == naturalHeight)
     }
 
     /// A short status message sits halfway between the header and the action group. Without
     /// actions the message gets the whole viewport, including the space reserved for buttons.
-    @Test(arguments: [(true, 60), (false, 60), (false, 336)])
+    @Test(arguments: [(true, 60), (false, 60), (false, 320)])
     func shortStepCentresItsMessageAboveTheActions(_ hasActions: Bool, _ messageHeight: Int) async throws {
         var message: CGRect?
         var footer: CGRect?
@@ -260,6 +260,40 @@ import Testing
         } else {
             #expect(abs(body.midY - size.height / 2) <= 1)
         }
+    }
+
+    @Test func hidingCancelDuringSetupKeepsTheHeaderHeight() {
+        func headerHeight(exit: OnboardingExitControl?) -> CGFloat {
+            F.hostedSize(
+                OnboardingCardHeader(exit: exit, topInset: OnboardingLayout.cardEdgeInset)
+                    .environment(\.onboardingReservesExit, true)
+                    .frame(width: 480)
+            ).height
+        }
+        let idle = headerHeight(exit: .cancelSignIn {})
+        #expect(idle > 0)
+        #expect(headerHeight(exit: nil) == idle)
+    }
+
+    @Test func aStatusWithoutNavigationOrActionsIsCentredInTheWholeCard() async throws {
+        var middle: CGFloat?
+        let pane = OnboardingScaffold {
+            Color.clear.frame(height: 64)
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.frame(in: .named("card")).midY
+                } action: {
+                    middle = $0
+                }
+        } content: {
+            EmptyView()
+        } actions: {
+            EmptyView()
+        }
+        let host = HostedViewWindow(pane.coordinateSpace(name: "card"), size: CGSize(width: 480, height: 400))
+        defer { host.close() }
+        _ = try #require(await host.steadyDrawing())
+        let position = try #require(middle)
+        #expect(abs(position - 200) <= 1)
     }
 
     /// A relay screen can stack four of the biggest buttons under its content. In every language

@@ -35,8 +35,13 @@ struct OnboardingCardHeader: View {
     let exit: OnboardingExitControl?
     var isExitEnabled = true
     var title: String?
+    var topInset: CGFloat = 0
+    @Environment(\.onboardingReservesExit) private var reservesExit
 
     var body: some View {
+        // Status-only panes such as Cancelling have no navigation row to centre under.
+        // Keep the offline notice below the usual row even when there is no way out.
+        let showsRow = exit != nil || title != nil || isOffline || reservesExit
         VStack(spacing: 0) {
             HStack {
                 if let exit {
@@ -47,7 +52,7 @@ struct OnboardingCardHeader: View {
                 }
                 Spacer(minLength: 0)
             }
-            .frame(height: MessagesLayout.circleControlSize)
+            .frame(height: showsRow ? MessagesLayout.circleControlSize : 0)
             .overlay {
                 if let title {
                     Text(title)
@@ -56,6 +61,7 @@ struct OnboardingCardHeader: View {
                         .accessibilityAddTraits(.isHeader)
                 }
             }
+            .padding(.top, showsRow ? topInset : 0)
 
             if isOffline { OfflineNoticeBubble(ground: .card) }
         }
