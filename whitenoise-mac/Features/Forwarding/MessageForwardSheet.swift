@@ -93,14 +93,13 @@ struct MessageForwardSheet: View {
 
             HStack {
                 Spacer()
-                Button(L10n.string("Cancel")) {
-                    guard !model.isSending else { return }
-                    model.cancel()
+                // Once messages are going out, closing the sheet does not stop them.
+                Button(model.isSending ? L10n.string("Close") : L10n.string("Cancel")) {
+                    model.close()
                     onClose()
                 }
                 .wnSecondaryButtonStyle()
                 .keyboardShortcut(.cancelAction)
-                .disabled(model.isSending)
             }
             .wnSheetFooterButtons()
             .padding(.horizontal, 20)
@@ -108,7 +107,6 @@ struct MessageForwardSheet: View {
         }
         .frame(width: 420, height: 520)
         .opensWithoutFieldFocus()
-        .interactiveDismissDisabled(model.isSending)
         .onChange(of: model.selectionChange, initial: true) { _, change in
             if change != nil { model.refreshPresentedSelection() }
         }

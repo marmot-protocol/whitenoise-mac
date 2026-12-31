@@ -22,10 +22,12 @@ final class HostedConversation {
     /// Opens the chat, runs `body` and closes the chat again, also when `body` throws.
     static func with(
         _ row: ChatListRowFfi, showing snapshot: ConversationWindowSnapshotFfi,
-        size: CGSize = CGSize(width: 1000, height: 640),
+        size: CGSize = CGSize(width: 1000, height: 640), otherAccounts: [AccountSummaryFfi] = [],
+        listing groups: [AppGroupRecordFfi] = [],
         _ body: @MainActor (HostedConversation) async throws -> Void
     ) async throws {
-        let chat = try await HostedConversation(row, showing: snapshot, size: size)
+        let chat = try await HostedConversation(
+            row, showing: snapshot, size: size, otherAccounts: otherAccounts, listing: groups)
         do {
             try await body(chat)
         } catch {
@@ -36,14 +38,17 @@ final class HostedConversation {
     }
 
     private init(
-        _ row: ChatListRowFfi, showing snapshot: ConversationWindowSnapshotFfi, size: CGSize
+        _ row: ChatListRowFfi, showing snapshot: ConversationWindowSnapshotFfi, size: CGSize,
+        otherAccounts: [AccountSummaryFfi], listing groups: [AppGroupRecordFfi]
     ) async throws {
-        runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        runtime = FakeMarmotRuntime(accounts: [desktopAccount()] + otherAccounts)
         runtime.conversationWindowInitialSnapshots[row.groupIdHex] = snapshot
         workspace = WorkspaceState(clientFactory: { [runtime] in runtime })
         await workspace.bootstrap()
         guard let account = workspace.activeAccount else { throw NotOpened() }
         await workspace.applyChatRows([row], account: account)
+        // The scope's own list, which the forward sheet draws, is read when the session opens.
+        if !groups.isEmpty { runtime.installGroups(groups) }
         workspace.selection = .chat(row.groupIdHex)
         await session.activate(account: account, runtime: runtime, connectivityAvailable: true)
         await projection.synchronize(scope: session.accountScope, workspace: workspace)

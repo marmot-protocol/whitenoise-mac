@@ -718,6 +718,8 @@ extension WorkspaceState {
                 // removed it), so it is gone: finish the removal here rather than restore it.
                 alreadyGone = true
             }
+            // Off the list before its messages are cleared, so that nothing new is sent for it.
+            if outcome != nil || alreadyGone { accountRoster.markRemoved(accountId: removedAccountId) }
             removeChatRestorationTarget(forOwnerAccountIdHex: removedAccountIdHex)
             clearComposerDrafts(forAccountId: removedAccountId)
             purgeHiddenMessages(accountId: removedAccountId)

@@ -10,6 +10,7 @@ import AppKit
 import Foundation
 import MarmotKit
 import Observation
+import Synchronization
 import Testing
 
 @testable import whitenoise_mac
@@ -309,8 +310,8 @@ struct ForwardingTests {
         source.rows = [eligible, failed(deleted: false)]
         var sent: [String] = []
         var dependencies = MessageForwardDependencies.inert
-        dependencies.send = { message, _ in
-            sent.append(message.text)
+        dependencies.send = { messages, _ in
+            sent += messages.map(\.text)
             return true
         }
         let model = MessageForwardViewModel(
@@ -344,8 +345,8 @@ struct ForwardingTests {
         let selected = ForwardSourceMessage(message())
         var sent: [String] = []
         var dependencies = MessageForwardDependencies.inert
-        dependencies.send = { message, _ in
-            sent.append(message.text)
+        dependencies.send = { messages, _ in
+            sent += messages.map(\.text)
             return true
         }
         let model = MessageForwardViewModel(
@@ -384,8 +385,8 @@ struct ForwardingTests {
             messages: current, currentSelection: { current },
             dependencies: MessageForwardDependencies(
                 fetchAttachment: { _, _ in nil },
-                send: { message, _ in
-                    sent.append(message.text)
+                send: { messages, _ in
+                    sent += messages.map(\.text)
                     return true
                 },
                 finish: {}, openChat: { _ in }
@@ -407,12 +408,15 @@ struct ForwardingTests {
     }
 
     /// A photo and a line of text, forwarded together from the chat they came in.
-    private func openForwardOfAPhotoAndAText(textFirst: Bool = false) async throws -> (
+    private func openForwardOfAPhotoAndAText(
+        textFirst: Bool = false, otherAccounts: [AccountSummaryFfi] = []
+    ) async throws -> (
         model: MessageForwardViewModel, state: WorkspaceState, runtime: FakeMarmotRuntime
     ) {
         let fixture = await mediaDownloadFixture(
             attachments: [(fileName: "photo.jpg", mediaType: "image/jpeg", data: Data([0x01]), isAvailable: true)],
-            destination: FakeMediaDownloadDestination(storedURL: nil)
+            destination: FakeMediaDownloadDestination(storedURL: nil),
+            otherAccounts: otherAccounts
         )
         let text = MessageItem(
             id: "text-message", senderName: "Alice", body: "See you there",
@@ -463,7 +467,8 @@ struct ForwardingTests {
         #expect(openChat == .chat(photoIsRefused ? target.id : "group"))
     }
 
-    /// Texts and attachments are queued apart in a chat, so a forward has to wait for each one.
+    /// Texts and attachments are queued apart in a chat, so a forward has to keep them in order itself.
+    /// The one still waiting is in the chat already.
     @Test func aForwardKeepsTheOrderOfATextAndTheFileAfterIt() async throws {
         let (model, state, runtime) = try await openForwardOfAPhotoAndAText(textFirst: true)
         runtime.messageActionGateEnabled = true
@@ -472,35 +477,212 @@ struct ForwardingTests {
         await runtime.messageActionGate.waitUntilReached()
         #expect(runtime.sentTextClientTokens.count == 1)
         let onTheirWay = state.outgoingMessages.byChat.values.joined().map(\.attachments.count)
-        #expect(onTheirWay == [0])
+        #expect(onTheirWay == [0, 1])
+        #expect(runtime.tokenizedMediaSubmissions.isEmpty)
 
         runtime.releaseMessageActionGate()
         await model.waitUntilIdle()
         #expect(runtime.tokenizedMediaSubmissions.count == 1)
     }
 
-    /// Signing out in Settings, which is a window of its own, can end a profile in the middle of a
-    /// forward: it is signed out first and closed a moment later. What is left of the forward must
-    /// not be parked for it, or tried in its name.
-    @Test(arguments: [true, false])
-    func aForwardStopsWhenItsProfileIsSignedOutOrLeft(isSignedOut: Bool) async throws {
+    enum Ending: CaseIterable {
+        case signedOut, unlinked, removed, chatDeleted
+    }
+
+    /// The chat can be deleted while its forward goes out, and Settings, a window of its own, can end the
+    /// profile. What is left of the forward must not be tried, nor stay where the user cannot reach it.
+    @Test(arguments: Ending.allCases)
+    func aForwardStopsWhenItsProfileOrItsChatIsGone(_ ending: Ending) async throws {
         let (model, state, runtime) = try await openForwardOfAPhotoAndAText(textFirst: true)
-        let accountId = try #require(state.activeAccountId)
+        let account = try #require(state.activeAccount)
+        // Saving it is what an unlinked profile waits for before its messages are cleared.
+        state.draftText = "Unfinished"
         runtime.messageActionGateEnabled = true
+        defer { runtime.releaseMessageActionGate() }
 
         model.forward(to: target)
         await runtime.messageActionGate.waitUntilReached()
-        if isSignedOut {
-            state.accountRoster.markSignedOut(accountId: accountId)
-        } else {
-            state.activeAccountId = nil
+        model.close()
+        // The send that was held returns as soon as the first sign of the ending is there, while the rest
+        // of it is still going on.
+        withObservationTracking {
+            _ = state.outgoingMessages.byChat
+            _ = state.accounts
+        } onChange: {
+            runtime.releaseMessageActionGate()
         }
-        runtime.releaseMessageActionGate()
+        switch ending {
+        case .signedOut: await state.signOutAccount(account)
+        case .unlinked:
+            runtime.unlinkFromAnotherDevice(accountRef: account.accountRef)
+            await AccountExit.leaveSignedOutAccount(accountIdHex: account.accountIdHex, in: state)
+        case .removed: _ = await state.removeAccountResult(account)
+        case .chatDeleted: await ChatDeletion.cleanUp(after: target.id, accountId: account.id, in: state)
+        }
         await model.waitUntilIdle()
 
         #expect(runtime.tokenizedMediaSubmissions.isEmpty)
-        let parkedPhotos = state.outgoingMessages.byChat
-        #expect(parkedPhotos.isEmpty)
+        let parked = state.outgoingMessages.byChat
+        #expect(parked.isEmpty)
+    }
+
+    /// A forward still fetching its files asks the account list whether it may send.
+    @Test func aWipedProfileIsOffTheListBeforeItsMessagesAreCleared() async throws {
+        let (model, state, runtime) = try await openForwardOfAPhotoAndAText()
+        let account = try #require(state.activeAccount)
+        runtime.messageActionGateEnabled = true
+        defer { runtime.releaseMessageActionGate() }
+        model.forward(to: target)
+        await runtime.messageActionGate.waitUntilReached()
+
+        let listed = Mutex<Bool?>(nil)
+        withObservationTracking {
+            _ = state.outgoingMessages.byChat
+        } onChange: {
+            let isListed = MainActor.assumeIsolated { state.accounts.contains { $0.id == account.id } }
+            listed.withLock { $0 = isListed }
+        }
+        _ = await state.removeAccountResult(account)
+
+        #expect(listed.withLock { $0 } == false)
+    }
+
+    /// A send can be up to 512 MiB, so the sheet must not hold the user until it is through.
+    @Test func closingTheSheetDuringASlowUploadLetsTheWholeForwardGoOut() async throws {
+        let (model, state, runtime) = try await openForwardOfAPhotoAndAText()
+        runtime.messageActionGateEnabled = true
+        defer { runtime.releaseMessageActionGate() }
+
+        model.forward(to: target)
+        await runtime.messageActionGate.waitUntilReached()
+        #expect(model.isSending)
+        let forward = try #require(model.activeTask)
+
+        // The conversation closes the model a second time when the presentation state clears.
+        model.close()
+        model.close()
+        let sheetIsOpen = state.isForwardPickerPresented
+        #expect(!sheetIsOpen)
+        let selected = state.selectedTimelineMessageIds
+        #expect(selected.isEmpty)
+        #expect(!forward.isCancelled)
+        #expect(runtime.sentTextClientTokens.isEmpty)
+
+        // What the user does meanwhile is not undone when the forward ends.
+        let next = try #require(state.transcript.messages.last)
+        state.beginMessageSelection(next)
+        state.startForwarding([next])
+        runtime.releaseMessageActionGate()
+        await forward.value
+
+        #expect(runtime.tokenizedMediaSubmissions.count == 1)
+        #expect(runtime.publishedTexts.map(\.text) == ["See you there"])
+        let nextSheetIsOpen = state.isForwardPickerPresented
+        #expect(nextSheetIsOpen)
+        let nextSelection = state.selectedTimelineMessageIds
+        #expect(nextSelection == [next.id])
+    }
+
+    @Test func aRefusedUploadAfterTheSheetClosedWaitsInItsChat() async throws {
+        let (model, state, runtime) = try await openForwardOfAPhotoAndAText()
+        runtime.sendMediaAttachmentsError = MarmotKitError.NoUsableRelay
+        runtime.messageActionGateEnabled = true
+        defer { runtime.releaseMessageActionGate() }
+
+        model.forward(to: target)
+        await runtime.messageActionGate.waitUntilReached()
+        model.close()
+        runtime.releaseMessageActionGate()
+        await model.waitUntilIdle()
+
+        let key = WorkspaceState.ComposerDraftKey(accountId: try #require(state.activeAccountId), chatId: target.id)
+        let waiting = (state.outgoingMessages.byChat[key] ?? []).filter(\.isFailed)
+        #expect(waiting.map(\.attachments.count) == [1])
+        #expect(runtime.publishedTexts.map(\.text) == ["See you there"])
+        #expect(model.phase == .choosing)
+    }
+
+    /// With the sheet closed the user can switch profiles before the forward is through.
+    @Test func aClosedForwardGoesOnAfterSwitchingProfiles() async throws {
+        let other = AccountSummaryFfi(
+            label: "Other", accountIdHex: String(repeating: "c", count: 64), localSigning: true,
+            externalSigning: false, signedOut: false, running: false, unlinked: false)
+        let (model, state, runtime) = try await openForwardOfAPhotoAndAText(otherAccounts: [other])
+        let sender = try #require(state.activeAccountId)
+        let otherAccount = try #require(state.accounts.first { $0.id != sender })
+        runtime.messageActionGateEnabled = true
+        defer { runtime.releaseMessageActionGate() }
+
+        model.forward(to: target)
+        await runtime.messageActionGate.waitUntilReached()
+        model.close()
+        state.selectAccount(otherAccount)
+        let active = state.activeAccountId
+        #expect(active == otherAccount.id)
+        runtime.releaseMessageActionGate()
+        await model.waitUntilIdle()
+
+        #expect(runtime.tokenizedMediaSubmissions.count == 1)
+        #expect(runtime.publishedTexts.map(\.text) == ["See you there"])
+    }
+
+    /// Settings and notifications switch profiles with the sheet open, which takes the conversation away
+    /// without closing the sheet first.
+    @Test(arguments: [true, false])
+    func aForwardWhoseConversationIsGoneLeavesTheNextOneOpen(fromSettings: Bool) async throws {
+        let other = AccountSummaryFfi(
+            label: "Other", accountIdHex: String(repeating: "c", count: 64), localSigning: true,
+            externalSigning: false, signedOut: false, running: false, unlinked: false)
+        var snapshot = ProjectionMigrationTests.conversationSnapshot(sequence: 1, title: "Team")
+        snapshot.messages = (1...2).map { number in
+            ProjectionMigrationTests.conversationMessage(
+                timelineMessage(
+                    id: "message-\(number)", groupIdHex: "group", sender: "a", plaintext: "Message \(number)",
+                    recordedAt: UInt64(number)))
+        }
+        try await HostedConversation.with(
+            chatListRow(groupIdHex: "group", title: "Team", preview: "", sender: "a", timelineAt: 1),
+            showing: snapshot, otherAccounts: [other], listing: [messageGroup()]
+        ) { chat in
+            let state = chat.workspace
+            let runtime = chat.runtime
+            let host = chat.host
+            try #require(await host.settle { state.transcript.messages.count == 2 })
+            let messages = state.transcript.messages
+            runtime.messageActionGateEnabled = true
+            defer { runtime.releaseMessageActionGate() }
+
+            state.beginMessageSelection(messages[0])
+            state.startForwarding(messages)
+            // The one row of the sheet, below its search field. It takes no second click once it is sending.
+            try #require(
+                await host.settle {
+                    guard let sheet = host.window.attachedSheet else { return false }
+                    host.click(at: CGPoint(x: 210, y: 117), in: sheet)
+                    return runtime.messageActionGate.didReach
+                })
+
+            // The other profile has no chat to open.
+            runtime.installGroups([])
+            let otherAccount = try #require(state.accounts.first { $0.id == other.label })
+            if fromSettings {
+                state.selectAccountFromSettings(otherAccount)
+            } else {
+                state.selectAccount(otherAccount)
+            }
+            try #require(await host.settle { host.window.attachedSheet == nil })
+            state.beginMessageSelection(messages[1])
+            state.startForwarding([messages[1]])
+            runtime.releaseMessageActionGate()
+
+            #expect(await waitFor { runtime.publishedTexts.map(\.text) == ["Message 1", "Message 2"] })
+            #expect(await waitFor { state.outgoingMessages.byChat.isEmpty })
+            _ = await host.steadyDrawing()
+            let nextSheetIsOpen = state.isForwardPickerPresented
+            #expect(nextSheetIsOpen)
+            let nextSelection = state.selectedTimelineMessageIds
+            #expect(nextSelection == [messages[1].id])
+        }
     }
 
     /// The chat can be replaced by its successor while a forward is on its way into it.

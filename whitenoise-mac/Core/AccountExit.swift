@@ -47,6 +47,8 @@ enum AccountExit {
         // MDK has signed it out already, so the app follows even if the next read fails. The event
         // fires once; restoring the old session on a failed read would leave its chats showing.
         workspace.accountRoster.markSignedOut(accountId: account.id, unlinked: true)
+        // Before the first await, or a message still waiting could be tried for it.
+        workspace.outgoingMessages.remove { chat, _ in chat.accountId == account.id }
         // Off screen before the first await: its chats and transcript go now, and nothing captured
         // here can later stop the work of a profile the user switches to meanwhile. Recovery after
         // the reload picks what to show next.

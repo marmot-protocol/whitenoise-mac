@@ -931,6 +931,8 @@ struct ConversationView: View {
         .onDisappear {
             model.voicePlayback.stop()
             mediaViewer?.dismiss()
+            // A profile switch can take this view away before `onChange` sees the forward end.
+            forwardModel?.close()
         }
         .sheet(
             item: Binding(
@@ -952,7 +954,7 @@ struct ConversationView: View {
             )
         }
         .onChange(of: workspace.isForwardPickerPresented, initial: true) { _, isPresented in
-            forwardModel?.cancel()
+            forwardModel?.close()
             forwardModel = isPresented ? MessageForwardViewModel.live(workspace: workspace) : nil
             // Nothing left to forward (the messages scrolled out of the window, or the account
             // went away): close the forward rather than leave it open with no sheet.

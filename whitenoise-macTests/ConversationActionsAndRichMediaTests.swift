@@ -306,7 +306,7 @@ struct ConversationActionsAndRichMediaTests {
         #expect(sendCount == 0)
     }
 
-    @Test func forwardSheetDisablesCancelWhileSending() async throws {
+    @Test func escapeClosesTheForwardSheetWhileSendingAndTheRestStillGoesOut() async throws {
         let sendGate = AsyncFfiGate()
         sendGate.isEnabled = true
         let firstMessage = MessageItem(
@@ -330,11 +330,9 @@ struct ConversationActionsAndRichMediaTests {
             messages: [firstMessage, secondMessage],
             dependencies: MessageForwardDependencies(
                 fetchAttachment: { _, _ in nil },
-                send: { message, _ in
-                    if message.text == "First" {
-                        await sendGate.passIfArmed()
-                    }
-                    sentBodies.append(message.text)
+                send: { messages, _ in
+                    await sendGate.passIfArmed()
+                    sentBodies = messages.map(\.text)
                     return true
                 },
                 finish: { finished = true },
@@ -369,13 +367,14 @@ struct ConversationActionsAndRichMediaTests {
                 keyCode: 53
             )
         )
-        _ = host.window.performKeyEquivalent(with: escapeEvent)
-        #expect(!closed)
+        #expect(host.window.performKeyEquivalent(with: escapeEvent))
+        #expect(await host.settle { closed })
+        #expect(finished)
+        #expect(sentBodies.isEmpty)
 
         sendGate.release()
         await model.waitUntilIdle()
         #expect(sentBodies == ["First", "Second"])
-        #expect(finished)
     }
 
     @Test func reportSheetReturnDoesNotAccidentallySubmitReport() async throws {

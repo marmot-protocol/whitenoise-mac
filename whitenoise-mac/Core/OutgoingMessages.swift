@@ -37,10 +37,31 @@ final class OutgoingMessages {
     func send(
         _ message: PendingOutgoingMessage, to chatId: String, from account: AccountItem, client: any MarmotRuntime
     ) -> Task<Void, Never> {
+        send(message, after: nil, to: chatId, from: account, client: client)
+    }
+
+    /// Adds messages that belong together, each sent after the one before it, whatever their kinds. Returns
+    /// once none of them is on its way any more.
+    func send(
+        inOrder messages: [PendingOutgoingMessage], to chatId: String, from account: AccountItem,
+        client: any MarmotRuntime
+    ) async {
+        var last: Task<Void, Never>?
+        for message in messages {
+            last = send(message, after: last, to: chatId, from: account, client: client)
+        }
+        await last?.value
+    }
+
+    private func send(
+        _ message: PendingOutgoingMessage, after previous: Task<Void, Never>?, to chatId: String,
+        from account: AccountItem, client: any MarmotRuntime
+    ) -> Task<Void, Never> {
         let chat = Chat(accountId: account.id, chatId: chatId)
-        let earlier = (byChat[chat] ?? []).filter { $0.attachments.isEmpty == message.attachments.isEmpty }
+        let sameKind = (byChat[chat] ?? []).filter { $0.attachments.isEmpty == message.attachments.isEmpty }
+        let earlier = sameKind.compactMap { attempts[$0.id] } + [previous].compactMap(\.self)
         byChat[chat, default: []].append(message)
-        return attempt(message.id, after: earlier.compactMap { attempts[$0.id] }, from: account, client: client)
+        return attempt(message.id, after: earlier, from: account, client: client)
     }
 
     /// Sends a failed message again. It does not wait for the messages sent since, which stand below it.

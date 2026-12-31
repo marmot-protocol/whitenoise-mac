@@ -5,7 +5,8 @@
 //  One open "Forward To" sheet. Fetches every attachment the forwarded messages carry before
 //  anything is sent, asks before leaving any unavailable file behind, then sends each message to
 //  the chosen chat the way that chat's own composer would. What is refused waits there as not
-//  delivered: that chat owns the retry, and the sheet only says so.
+//  delivered: that chat owns the retry, and the sheet only says so. Closing the sheet while messages
+//  are going out does not stop them.
 //
 
 import Foundation
@@ -17,9 +18,9 @@ import Observation
 struct MessageForwardDependencies {
     /// The decrypted bytes for one attachment of a source message, or nil when they cannot be had.
     var fetchAttachment: @MainActor (MessageMediaAttachment, MessageItem) async -> MessageMediaDownload?
-    /// Sends one message through `chat`'s ordinary send and waits for the core to accept or refuse
-    /// it. False when it was refused, which leaves it in `chat` as not delivered, with Retry.
-    var send: @MainActor (_ message: ForwardedMessage, _ chat: ChatItem) async -> Bool
+    /// Sends the messages in order through `chat`'s ordinary send and waits for the core to accept or
+    /// refuse each. False when any was refused, which leaves it in `chat` as not delivered, with Retry.
+    var send: @MainActor (_ messages: [ForwardedMessage], _ chat: ChatItem) async -> Bool
     /// Closes the sheet and ends the message selection.
     var finish: @MainActor () -> Void
     /// Shows `chat` in the window.
@@ -90,10 +91,10 @@ final class MessageForwardViewModel: Identifiable {
     private let requested: [SkippedMessage]
     @ObservationIgnored private let currentSelection: () -> [MessageItem]?
     @ObservationIgnored private let dependencies: MessageForwardDependencies
-    /// The one forward in flight. The sheet blocks user dismissal while `.sending` so a batch is
-    /// not abandoned half-delivered; `cancel()` still stops before the next send if the host tears
-    /// down the sheet (for example on an account switch).
+    /// The one forward in flight. It keeps the model alive, so it can outlast the sheet.
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// The sheet closed while messages were going out: there is nothing left to close or to alert from.
+    @ObservationIgnored private var finishesInBackground = false
 
     init(
         messages: [MessageItem], currentSelection: (() -> [MessageItem]?)? = nil,
@@ -229,8 +230,15 @@ final class MessageForwardViewModel: Identifiable {
         if openingChat { dependencies.openChat(chat) }
     }
 
-    /// The sheet is closing.
-    func cancel() {
+    /// The sheet is closing. Messages already going out all go on, because an upload can take minutes
+    /// and stopping between two of them would leave a batch half sent. Before that, nothing is sent.
+    func close() {
+        guard !finishesInBackground else { return }
+        if isSending {
+            finishesInBackground = true
+            dependencies.finish()
+            return
+        }
         task?.cancel()
         task = nil
     }
@@ -273,13 +281,13 @@ final class MessageForwardViewModel: Identifiable {
             return
         }
         phase = .sending(chatId: chat.id)
-        // One message at a time, in transcript order: each send is settled before the next
-        // starts, so the forwarded copies keep the order the originals had.
-        var sentEverything = true
-        for message in plan.messages {
-            let sent = await dependencies.send(message, chat)
-            guard !Task.isCancelled else { return }
-            if !sent { sentEverything = false }
+        let sentEverything = await dependencies.send(plan.messages, chat)
+        guard !Task.isCancelled else { return }
+        // By now the user may have another selection or forward open, which `finish` would end. What was
+        // refused waits in its chat as not delivered.
+        guard !finishesInBackground else {
+            phase = .choosing
+            return
         }
         guard sentEverything else {
             phase = .partlySent(to: chat)
@@ -323,14 +331,14 @@ extension MessageForwardDependencies {
             fetchAttachment: { [weak workspace] attachment, message in
                 await workspace?.resolvedMediaDownload(attachment, for: message, accountId: account.id)
             },
-            send: { [weak workspace] message, chat in
-                // A profile switched away or signed out takes its unsent messages with it. It is
-                // marked signed out a moment before it stops being the active one.
-                guard let workspace, let active = workspace.activeAccount, active.id == account.id, !active.signedOut
+            send: { [weak workspace] messages, chat in
+                // The profile can go while the attachments are fetched. From here on `OutgoingMessages` has
+                // the whole forward, and ends it with its chat or its profile.
+                guard let workspace, workspace.accounts.contains(where: { $0.id == account.id && !$0.signedOut })
                 else { return false }
-                let pending = PendingOutgoingMessage(text: message.text, attachments: message.attachments)
-                await workspace.outgoingMessages.send(pending, to: chat.id, from: account, client: client).value
-                return workspace.outgoingMessages.message(pending.id)?.isFailed != true
+                let pending = messages.map { PendingOutgoingMessage(text: $0.text, attachments: $0.attachments) }
+                await workspace.outgoingMessages.send(inOrder: pending, to: chat.id, from: account, client: client)
+                return !pending.contains { workspace.outgoingMessages.message($0.id)?.isFailed == true }
             },
             finish: { [weak workspace] in
                 workspace?.cancelForwarding()
