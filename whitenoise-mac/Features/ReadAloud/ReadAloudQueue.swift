@@ -17,6 +17,7 @@ nonisolated struct ReadAloudWindow: Equatable, Sendable {
     /// The first message MarmotKit reports unread, nil when none is.
     var firstUnreadMessageId: String?
     var hasMoreBefore = false
+    var hasMoreAfter = false
 }
 
 /// The messages waiting to be read after the current one, for the one chat Auto-Read follows.

@@ -5,8 +5,7 @@ import Testing
 
 @testable import whitenoise_mac
 
-/// A pending invitation's pictures (its group image, the inviter's and members' profile pictures)
-/// are chosen by whoever sent it, so they are neither decoded nor requested until the user clicks.
+/// The Mac keeps local presentation holds separate from MDK’s per-target avatar policy.
 @MainActor
 struct InviteImageHoldTests: WorkspaceTestSupport {
     @Test func onlyAPendingInvitationThatWasNotLoadedIsHeld() {
@@ -73,30 +72,81 @@ struct InviteImageHoldTests: WorkspaceTestSupport {
         #expect(reveals.revealedChatIDs == ["invite"])
     }
 
+    private static func encryptedInvitation(_ asset: AvatarAssetFfi) -> ChatAvatarAsset {
+        let image = ChatListAvatarFfi(
+            imageHashHex: "hash", imageKeyHex: "key", imageNonceHex: "nonce", imageUploadKeyHex: "upload",
+            mediaType: "image/png")
+        return ChatAvatarAsset(asset, selected: .encryptedGroupImage(image: image, cacheKey: "key"), pending: true)
+    }
+
+    @Test func retainedEncryptedInvitationPictureRequiresItsOwnRevealWithoutFetching() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let store = AvatarAssetStore(accountRef: "account", runtime: runtime)
+        let ready = try Self.readyAvatar(Self.missingAsset(target: "encrypted"), runtime: runtime)
+        let payload = try #require(AvatarAssetReads.drawablePayload(runtime.avatarBytes.first))
+        func host(_ target: String) -> HostedViewWindow {
+            var asset = ready
+            asset.target = target
+            return HostedViewWindow(
+                ProfileImageAvatarView(
+                    seed: "invite", initials: "Group", sanitizedPictureURL: nil, localImagePayload: payload,
+                    asset: Self.encryptedInvitation(asset), size: 80, isSelected: false
+                )
+                .environment(\.avatarAssetStore, store),
+                size: CGSize(width: 80, height: 80))
+        }
+
+        let first = host(ready.target)
+        defer { first.close() }
+        let held = try #require(await first.steadyDrawing())
+        #expect(DrawnPixels.fixturePixels(in: held) == 0)
+        first.click(at: CGPoint(x: 40, y: 40))
+        #expect(await first.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 } != nil)
+
+        let second = host(ready.target)
+        defer { second.close() }
+        #expect(await second.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 } != nil)
+        let unrelated = host("another-target")
+        defer { unrelated.close() }
+        let stillHeld = try #require(await unrelated.steadyDrawing())
+        #expect(DrawnPixels.fixturePixels(in: stillHeld) == 0)
+        #expect(runtime.requestedAvatarTargetBatches.isEmpty)
+        #expect(runtime.explicitAvatarRequests.isEmpty)
+    }
+
     @Test func theHandAnswersTheClickInsideTheHeadersOwnButton() async throws {
         // The header avatar sits inside the button that opens Chat Info: a click on the hand loads
         // the invitation's pictures rather than only opening Chat Info.
-        let reveals = InviteImageReveals()
-        let invite = ChatItem(
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let store = AvatarAssetStore(accountRef: "account", runtime: runtime)
+        var invite = ChatItem(
             id: "invite", title: "Book club", subtitle: "", preview: "", updatedAt: nil,
             avatarSeed: "invite", pictureURL: nil, unreadCount: 0)
+        let asset = Self.missingAsset(target: "encrypted-target")
+        invite.avatarAsset = Self.encryptedInvitation(asset)
+        runtime.avatarAssets = [Self.withAcquisition(asset, .queued)]
         let side = MessagesLayout.conversationHeaderAvatarSize
         let host = HostedViewWindow(
             Button(action: {}) { ConversationToolbarHeaderLabel(chat: invite, subtitle: "3 members") }
                 .buttonStyle(.plain)
                 .holdingInviteImages(chatID: invite.id, isPendingInvitation: true)
                 .frame(width: 300, height: side, alignment: .leading)
-                .environment(\.inviteImageReveals, reveals),
+                .environment(\.avatarAssetStore, store),
             size: CGSize(width: 300, height: side))
         defer { host.close() }
         _ = await host.steadyDrawing()
 
         // The title opens Chat Info only.
         host.click(at: CGPoint(x: side + 60, y: side / 2))
-        #expect(reveals.revealedChatIDs.isEmpty)
+        #expect(runtime.requestedAvatarTargetBatches.isEmpty)
+        #expect(runtime.explicitAvatarRequests.isEmpty)
 
         host.click(at: CGPoint(x: side / 2, y: side / 2))
-        #expect(reveals.revealedChatIDs == ["invite"])
+        #expect(await host.settle { store.current(asset).acquisition == .queued })
+        let ready = try Self.readyAvatar(asset, runtime: runtime)
+        await store.load(assets: [ready])
+        #expect(await host.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 } != nil)
+        #expect(runtime.explicitAvatarRequests.map(\.targets) == [[asset.target]])
     }
 
     @Test func aBlockedPersonsPictureIsNeverFetched() async throws {
@@ -207,41 +257,154 @@ struct InviteImageHoldTests: WorkspaceTestSupport {
         #expect(store.bytesByReference["ready-ref"]?.bytes == Data([1]))
     }
 
-    @Test func loadingAnInvitationsPicturesAsksMDKForItsAvatar() async {
+    @Test func visiblePeerUsesAutomaticDemandAndNeverFallsBackToItsURL() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
-        var invite = Self.presentedRow(groupIdHex: "invite", pendingConfirmation: true)
-        invite.avatarAsset = Self.missingAsset(target: "invite-avatar")
-        var blockedInvite = Self.presentedRow(groupIdHex: "blocked-invite", pendingConfirmation: true)
-        blockedInvite.presentation.avatarSource = .peerProfile
-        blockedInvite.presentation.peerId = "B10C"
-        blockedInvite.avatarAsset = Self.missingAsset(target: "blocked-invite-avatar")
-        runtime.blockedUsers = [BlockedUserFfi(publicKey: "b10c", isPrivate: true, createdAtMs: 1)]
-        runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
-            rows: [invite, blockedInvite],
-            presentationVersion: PresentationVersionFfi(accountStoreEpoch: Data(repeating: 1, count: 16), revision: 1)
-        )
-        let scope = AccountScope(account: AccountItem.samples[0], runtime: runtime)
-        scope.chatListModel.start()
-        scope.blockedUsers.start()
-        defer {
-            scope.chatListModel.stop()
-            scope.blockedUsers.stop()
-        }
-        await Self.waitUntil {
-            scope.chatListModel.presentedRow(groupIdHex: "blocked-invite") != nil
-                && scope.blockedUsers.blockedAccountIDs == ["b10c"]
-        }
+        let store = AvatarAssetStore(accountRef: "account", runtime: runtime)
+        let idle = Self.missingAsset(target: "opaque-dm-target")
+        let ready = try Self.readyAvatar(idle, runtime: runtime)
+        runtime.avatarAssets = [ready]
+        let downloads = AtomicCounter()
+        let loader = ProfileImageLoader(
+            accountRef: "account",
+            download: { _, _, _, _ in
+                downloads.increment()
+                return Data()
+            })
+        let host = Self.host(idle, store: store, loader: loader)
+        defer { host.close() }
+        #expect(await host.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 } != nil)
+        #expect(runtime.requestedAvatarTargetBatches == [[idle.target]])
+        #expect(runtime.explicitAvatarRequests.isEmpty)
+        #expect(downloads.value == 0)
+    }
 
-        // MDK leaves a pending invitation's avatar alone until asked, so the click has to ask:
-        // lifting the hold alone would leave the initials.
-        scope.inviteImageReveals.reveal(chatID: "invite")
-        await Self.waitUntil { !runtime.requestedAvatarTargetBatches.isEmpty }
-        #expect(runtime.requestedAvatarTargetBatches == [["invite-avatar"]])
+    @Test func oneClickLoadsOnlyTheHeldTargetAndThePictureSurvivesANewStore() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let store = AvatarAssetStore(accountRef: "account-a", runtime: runtime)
+        let idle = Self.missingAsset(target: "opaque-inviter")
+        let held = Self.withAcquisition(idle, .heldForPolicy)
+        let queued = Self.withAcquisition(idle, .queued)
+        let ready = try Self.readyAvatar(idle, runtime: runtime)
+        runtime.avatarAssets = [held]
+        runtime.requestExplicitAvatarAssetsHandler = { _, _ in [queued] }
 
-        // A blocked person's picture stays unfetched even in an invitation whose pictures were loaded.
-        scope.inviteImageReveals.reveal(chatID: "blocked-invite")
-        await Self.waitUntil { scope.avatarAssets.assetsByTarget["blocked-invite-avatar"] != nil }
-        #expect(runtime.requestedAvatarTargetBatches == [["invite-avatar"]])
+        // A visible remote image can be held by the reply before any subscription update.
+        let host = Self.host(idle, store: store, pending: true)
+        defer { host.close() }
+        try #require(await host.settle { store.current(idle) == held })
+        #expect(runtime.explicitAvatarRequests.isEmpty)
+        _ = await host.steadyDrawing()
+        host.click(at: CGPoint(x: 40, y: 40))
+        try #require(await host.settle { store.current(idle) == queued })
+        let second = Self.host(held, store: store)
+        defer { second.close() }
+        _ = await second.steadyDrawing()
+        second.click(at: CGPoint(x: 40, y: 40))
+
+        // The live conversation projection brings the reference, not the click's reply.
+        await store.load(assets: [ready])
+        #expect(await host.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 } != nil)
+        #expect(await second.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 } != nil)
+        #expect(runtime.explicitAvatarRequests.map(\.accountRef) == ["account-a"])
+        #expect(runtime.explicitAvatarRequests.map(\.targets) == [[idle.target]])
+
+        // No local reveal survives. MDK supplies the retained reference on the next launch.
+        let reopened = AvatarAssetStore(accountRef: "account-a", runtime: runtime)
+        let revisit = Self.host(ready, store: reopened, pending: true)
+        defer { revisit.close() }
+        #expect(await revisit.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 } != nil)
+        #expect(runtime.readAvatarReferenceBatches == [["retained-ref"], ["retained-ref"]])
+        #expect(runtime.explicitAvatarRequests.count == 1)
+
+        let other = AvatarAssetStore(accountRef: "account-b", runtime: runtime)
+        let isolated = Self.host(held, store: other)
+        defer { isolated.close() }
+        let drawing = try #require(await isolated.steadyDrawing())
+        #expect(DrawnPixels.fixturePixels(in: drawing) == 0)
+        isolated.click(at: CGPoint(x: 40, y: 40))
+        #expect(await isolated.settle { other.current(held) == queued })
+        #expect(runtime.explicitAvatarRequests.map(\.accountRef) == ["account-a", "account-b"])
+    }
+
+    @Test func heldAgainAllowsRetryAndReadsAnImmediatelyReadyReply() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let store = AvatarAssetStore(accountRef: "account", runtime: runtime)
+        let held = Self.withAcquisition(Self.missingAsset(target: "member-target"), .heldForPolicy)
+        let fetching = Self.withAcquisition(held, .fetching)
+        let ready = try Self.readyAvatar(held, runtime: runtime)
+        runtime.avatarAssets = [fetching]
+        let host = Self.host(held, store: store)
+        defer { host.close() }
+        _ = await host.steadyDrawing()
+        host.click(at: CGPoint(x: 40, y: 40))
+        try #require(await host.settle { store.current(held) == fetching })
+        await store.load(assets: [held])
+        runtime.avatarAssets = [ready]
+        _ = await host.steadyDrawing()
+        host.click(at: CGPoint(x: 40, y: 40))
+        #expect(await host.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 } != nil)
+        #expect(runtime.explicitAvatarRequests.map(\.targets) == [[held.target], [held.target]])
+    }
+
+    @Test func blockedPeerNeverOffersAnExplicitRequest() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let store = AvatarAssetStore(accountRef: "account", runtime: runtime)
+        let idle = Self.missingAsset(target: "opaque-peer")
+        let blocked = Self.withAcquisition(idle, .heldForBlockedAccount)
+        runtime.avatarAssets = [blocked]
+        let host = Self.host(idle, store: store, pending: true)
+        defer { host.close() }
+        try #require(await host.settle { store.current(idle) == blocked })
+        _ = await host.steadyDrawing()
+        host.click(at: CGPoint(x: 40, y: 40))
+
+        let known = Self.host(
+            Self.withAcquisition(idle, .heldForPolicy), store: AvatarAssetStore(accountRef: "b", runtime: runtime),
+            policy: MediaAutoDownloadPolicy(blockedAccountIDs: ["peer"]))
+        defer { known.close() }
+        _ = await known.steadyDrawing()
+        known.click(at: CGPoint(x: 40, y: 40))
+        #expect(runtime.requestedAvatarTargetBatches == [[idle.target]])
+        #expect(runtime.explicitAvatarRequests.isEmpty)
+    }
+
+    private static func host(
+        _ asset: AvatarAssetFfi, store: AvatarAssetStore, pending: Bool = false,
+        policy: MediaAutoDownloadPolicy = .unrestricted, loader: ProfileImageLoader = .shared
+    ) -> HostedViewWindow {
+        let url = "https://pictures.example/avatar.png"
+        return HostedViewWindow(
+            ProfileImageAvatarView(
+                seed: "peer", initials: "Person", sanitizedPictureURL: URL(string: url),
+                asset: ChatAvatarAsset(
+                    asset, selected: .remoteImage(url: url, cacheKey: "cache-key"), pending: pending),
+                size: 80, isSelected: false, loader: loader
+            )
+            .holdingInviteImages(chatID: "chat", isPendingInvitation: pending)
+            .environment(\.mediaAutoDownloadPolicy, policy)
+            .environment(\.avatarAssetStore, store)
+            .environment(\.inviteImageReveals, InviteImageReveals()),
+            size: CGSize(width: 80, height: 80))
+    }
+
+    private static func withAcquisition(
+        _ asset: AvatarAssetFfi, _ acquisition: AvatarAcquisitionStateFfi
+    ) -> AvatarAssetFfi {
+        var result = asset
+        result.acquisition = acquisition
+        return result
+    }
+
+    private static func readyAvatar(_ asset: AvatarAssetFfi, runtime: FakeMarmotRuntime) throws -> AvatarAssetFfi {
+        let png = try #require(DrawnPixels.fixturePNG(side: 64))
+        runtime.avatarBytes = [
+            AvatarBytesFfi(
+                reference: "retained-ref", availability: .ready, contentRevision: 1, byteCount: UInt64(png.count),
+                deferred: false, bytes: png, mediaType: "image/png", width: 64, height: 64)
+        ]
+        return AvatarAssetFfi(
+            target: asset.target, reference: "retained-ref", availability: .ready,
+            acquisition: .idle, contentRevision: 1, byteCount: UInt64(png.count))
     }
 
     @Test func aConversationAsksForNoBlockedPersonsAvatar() {
@@ -310,30 +473,6 @@ struct InviteImageHoldTests: WorkspaceTestSupport {
             accountIdHex: accountIdHex, displayName: accountIdHex,
             avatar: .placeholder(stableSeed: accountIdHex, source: .peerFallback),
             hasCachedProfile: true, avatarAsset: missingAsset(target: target)
-        )
-    }
-
-    private static func presentedRow(groupIdHex: String, pendingConfirmation: Bool) -> PresentedChatRowFfi {
-        PresentedChatRowFfi(
-            draftVersion: nil,
-            preview: .message,
-            actions: ChatListRowActionsFfi(
-                canMarkRead: false, canMarkUnread: true, canPin: true, canUnpin: false,
-                canMute: true, canUnmute: false, canArchive: true, canRestore: false,
-                canStartLeave: true, canDeleteLocal: false
-            ),
-            row: chatListRow(
-                groupIdHex: groupIdHex, title: groupIdHex, preview: "", sender: "s", timelineAt: 1,
-                pendingConfirmation: pendingConfirmation),
-            presentation: ConversationPresentationFfi(
-                title: .literal(text: groupIdHex),
-                avatar: .placeholder(stableSeed: groupIdHex, source: .group),
-                titleSource: .group,
-                avatarSource: .group,
-                peerId: nil,
-                resolution: .cached
-            ),
-            avatarAsset: nil
         )
     }
 }

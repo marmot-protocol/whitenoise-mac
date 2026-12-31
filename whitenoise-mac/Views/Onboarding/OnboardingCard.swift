@@ -8,22 +8,70 @@
 import AppKit
 import SwiftUI
 
-/// The onboarding card (M-108): one fixed portrait size on the window background, as Xcode's
-/// welcome card is.
+/// The onboarding card (M-108), on the window background.
 ///
 /// It stands in one of two places, and looks the same in both:
 /// - **as the window**, when no other profile is signed in (a first launch, or after the last
 ///   profile signed out): the main window takes the card's size, with no title bar or traffic
 ///   lights and the system's own corners and shadow, and its ✕ closes the window. See
 ///   `OnboardingCardWindowStyle`.
-/// - **as the Add Profile sheet** over a signed-in window, with the sheet's own backdrop.
+/// - **as a native sheet** for Add Profile or Reconnect Signer, with the sheet's own backdrop.
 struct OnboardingCard<Content: View>: View {
+    @Environment(\.isStandaloneOnboarding) private var isStandalone
+    @Environment(\.onboardingWindowHeight) private var windowHeight
+    @State private var sheetHeight: CGFloat = 0
     @ViewBuilder var content: Content
 
     var body: some View {
-        content
-            .frame(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
-            .background(Color(nsColor: .windowBackgroundColor))
+        let card = OnboardingWindowLayout(windowHeight: isStandalone ? windowHeight : nil) { content }
+        Group {
+            if isStandalone {
+                card
+            } else {
+                // Fit the visible viewport from the top, even when the sheet or overlay has
+                // less room than the pane. Observe the full height inside that constraint so
+                // an already-presented sheet can grow or shrink with the next step.
+                FittedHeightLayout(maximumHeight: OnboardingLayout.cardHeight) {
+                    card
+                        .onGeometryChange(for: CGFloat.self) {
+                            $0.size.height
+                        } action: {
+                            sheetHeight = $0
+                        }
+                }
+                .frame(width: OnboardingLayout.cardWidth)
+                .background(SheetWindowRefitter(contentHeight: sheetHeight, reduceMotion: true))
+            }
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+}
+
+/// Ask the whole pane, including its header and insets, how tall it wants to be at the card
+/// width. An unspecified height measures the scroll view's document even when the current
+/// window is shorter. Only placement gives the scroll view its bounded viewport.
+private struct OnboardingWindowLayout: Layout {
+    let windowHeight: CGFloat?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = OnboardingLayout.cardWidth
+        let ideal = ProposedViewSize(width: width, height: nil)
+        var height = OnboardingLayout.minimumCardHeight
+        // During a crossfade, give any overlapping panes the same top edge and room for both.
+        for pane in subviews {
+            height = max(height, pane.sizeThatFits(ideal).height)
+        }
+        return CGSize(width: width, height: min(height.rounded(.up), OnboardingLayout.cardHeight))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        // After a drag the window can shrink while the card still gets its ideal proposal.
+        // Constrain only the scroll viewport so the same document can grow again.
+        let height = min(bounds.height, windowHeight ?? proposal.height ?? bounds.height)
+        let viewport = ProposedViewSize(width: bounds.width, height: height)
+        for pane in subviews {
+            pane.place(at: bounds.origin, proposal: viewport)
+        }
     }
 }
 
@@ -31,12 +79,19 @@ struct OnboardingCard<Content: View>: View {
 /// edge, where the window's close button would be, and the pane's title centred on the same line.
 /// Offline, the notice goes under the row, never above it: the way out keeps its corner.
 struct OnboardingCardHeader: View {
+    @Environment(\.onboardingStatusBanner) private var statusBanner
     @Environment(\.onboardingCardIsOffline) private var isOffline
+    @Environment(\.onboardingHeaderChatLink) private var chatLink
     let exit: OnboardingExitControl?
     var isExitEnabled = true
     var title: String?
+    var topInset: CGFloat = 0
+    @Environment(\.onboardingReservesExit) private var reservesExit
 
     var body: some View {
+        // Status-only panes such as Cancelling have no navigation row to centre under.
+        // Keep the offline notice below the usual row even when there is no way out.
+        let showsRow = exit != nil || title != nil || isOffline || reservesExit
         VStack(spacing: 0) {
             HStack {
                 if let exit {
@@ -47,7 +102,7 @@ struct OnboardingCardHeader: View {
                 }
                 Spacer(minLength: 0)
             }
-            .frame(height: MessagesLayout.circleControlSize)
+            .frame(height: showsRow ? MessagesLayout.circleControlSize : 0)
             .overlay {
                 if let title {
                     Text(title)
@@ -56,8 +111,19 @@ struct OnboardingCardHeader: View {
                         .accessibilityAddTraits(.isHeader)
                 }
             }
+            .padding(.top, showsRow ? topInset : 0)
 
+            if let statusBanner {
+                statusBanner
+                    .environment(\.wnNoteFill, WNColor.fillSecondary)
+                    .frame(width: OnboardingLayout.contentWidth)
+            }
             if isOffline { OfflineNoticeBubble(ground: .card) }
+
+            if let chatLink {
+                chatLink
+                    .padding(.top, isOffline ? 8 : OnboardingLayout.cardEdgeInset)
+            }
         }
     }
 
@@ -74,21 +140,53 @@ struct OnboardingCardHeader: View {
 }
 
 extension EnvironmentValues {
+    /// Only the standalone card sizes the window and lays out status messages in its header.
+    @Entry var isStandaloneOnboarding = false
+
+    @Entry fileprivate var onboardingWindowHeight: CGFloat?
+
+    /// The standalone window measures its banner below Close or Back so it cannot cover the mark.
+    @Entry var onboardingStatusBanner: BackgroundStatusBanner?
+
     /// Whether the card's header says the network is down. Set only by a card that covers whatever
     /// else would say so; see `OnboardingNoticeCard`.
     @Entry var onboardingCardIsOffline = false
+
+    /// Welcome keeps its notice with the mark. Later panes reserve space under the header row.
+    @Entry var onboardingHeaderChatLink: OnboardingChatLinkNotice?
+}
+
+struct OnboardingChatLinkNotice: View {
+    var title: String?
+    let message: String
+    let dismiss: WNCalloutAction
+
+    var body: some View {
+        WNInlineCallout(
+            title: title, message: message, intent: .primary, systemImage: "link",
+            dismiss: dismiss, alignment: title == nil ? .center : .top
+        )
+        .controlSize(.regular)
+        .padding(OnboardingLayout.actionSpacing)
+        .frame(width: OnboardingLayout.contentWidth)
+        .background(
+            WNColor.fillSecondary,
+            in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
+        )
+    }
 }
 
 /// The header's ✕ or ‹: a clear glass circle, the secondary control Xcode's welcome card closes
 /// with, rather than an ink disc. Bordered before macOS 26.
 private struct OnboardingCardHeaderButton: View {
+    @Environment(\.isEnabled) private var isEnabled
     let exit: OnboardingExitControl
 
     var body: some View {
         let button = Button(action: exit.action) {
             Image(systemName: exit.symbol)
                 .font(.title3)
-                .foregroundStyle(WNColor.textPrimary)
+                .foregroundStyle(isEnabled ? WNColor.textPrimary : WNColor.fillContentDisabled)
                 .frame(width: 22, height: 22)
         }
         .buttonBorderShape(.circle)
@@ -128,28 +226,56 @@ extension View {
     /// bar, toolbar or traffic lights, the system's corners and shadow, movable by its background,
     /// sized to the card and not resizable. The window gets its usual chrome, size and position
     /// back when the view goes away.
-    func onboardingCardWindow() -> some View {
-        modifier(OnboardingCardWindowStyle())
+    @ViewBuilder
+    func onboardingCardWindow(isPresented: Bool = true, isStarting: Bool = false, isCovered: Bool = false) -> some View
+    {
+        if isPresented {
+            modifier(OnboardingCardWindowStyle(isStarting: isStarting, isCovered: isCovered))
+        } else {
+            self
+        }
     }
 }
 
 private struct OnboardingCardWindowStyle: ViewModifier {
+    let isStarting: Bool
+    let isCovered: Bool
+    @State private var showsSlowLaunch = false
     @State private var cardSize: CGSize = .zero
+    @State private var windowHeight: CGFloat?
     @State private var titlebarInset: CGFloat = 0
 
     func body(content: Content) -> some View {
-        content
+        // Keep the chooser's size under Add Profile. After App Lock recreates the shell,
+        // start compact instead of measuring the sheet's temporary clear backing.
+        let initial = CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.minimumCardHeight)
+        let heldSize = isCovered ? (cardSize == .zero ? initial : cardSize) : nil
+        // Keep a single host (and saved messenger frame) across changes to the detail pane.
+        return ZStack(alignment: .top) { content }
+            .environment(\.isStandaloneOnboarding, true)
+            .environment(\.onboardingWindowHeight, windowHeight)
             .onGeometryChange(for: CGSize.self) {
-                $0.size
+                heldSize ?? $0.size
             } action: {
                 cardSize = $0
+            }
+            // A messenger already in Full Screen stays there. Centre the original 680 pt
+            // area in that space and keep Back at its top as panes change. In a shorter
+            // window the same area stops at the bottom of the window.
+            .frame(minHeight: .zero, maxHeight: OnboardingLayout.cardHeight, alignment: .top)
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.height
+            } action: {
+                windowHeight = $0
             }
             // Under the hidden title bar: the card starts at the window's top edge, with no strip
             // of title bar above it. Pulled up by the title bar's safe area rather than ignoring
             // it, because SwiftUI sizes the window as the content plus that inset, and the window
             // has to come out the card's size.
             .padding(.top, -titlebarInset)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // The scene uses contentMinSize. Don't let a taller pane resize the window from
+            // SwiftUI before AppKit can keep its top edge in place.
+            .frame(minWidth: .zero, maxWidth: .infinity, minHeight: .zero, maxHeight: .infinity)
             .onGeometryChange(for: CGFloat.self) {
                 $0.safeAreaInsets.top
             } action: {
@@ -160,7 +286,18 @@ private struct OnboardingCardWindowStyle: ViewModifier {
             // Hiding the toolbar's items still left its background and hairline drawn over the
             // card's top edge: a white strip across the ✕.
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-            .background { OnboardingCardWindowAccessor(cardSize: cardSize) }
+            .background {
+                OnboardingCardWindowAccessor(cardSize: cardSize, isStarting: isStarting && !showsSlowLaunch)
+            }
+            // Quitting at the profile chooser also leaves no saved account ID. Give the
+            // roster a chance to restore Chats, but keep a slow launch visible.
+            .task(id: isStarting) {
+                guard isStarting else { return }
+                do {
+                    try await Task.sleep(for: .seconds(1))
+                    showsSlowLaunch = true
+                } catch {}
+            }
     }
 }
 
@@ -168,10 +305,16 @@ private struct OnboardingCardWindowStyle: ViewModifier {
 /// a whole scene's and this window is the messenger's too once a profile is in.
 private struct OnboardingCardWindowAccessor: NSViewRepresentable {
     let cardSize: CGSize
+    let isStarting: Bool
 
-    func makeNSView(context: Context) -> WindowView { WindowView() }
+    func makeNSView(context: Context) -> WindowView {
+        let view = WindowView()
+        view.isLaunching = isStarting
+        return view
+    }
 
     func updateNSView(_ view: WindowView, context: Context) {
+        view.isLaunching = isStarting
         view.cardSize = cardSize
     }
 
@@ -180,12 +323,17 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
     }
 
     final class WindowView: NSView {
-        var cardSize: CGSize = .zero {
-            didSet { if cardSize != oldValue { fitWindow() } }
+        var isLaunching = false {
+            didSet { if oldValue && !isLaunching { scheduleFit() } }
         }
+        private var launchAlpha: CGFloat?
+        var cardSize: CGSize = .zero {
+            didSet { if cardSize != oldValue { scheduleFit() } }
+        }
+        private var fitScheduled = false
         private var saved: Saved?
-        /// The window's frame as the card last set it.
-        private var cardFrame = NSRect.zero
+        /// Keep the original anchor so changing panes after a drag doesn't erase the move.
+        private var initialCardFrame: NSRect?
         private weak var observedWindow: NSWindow?
 
         private struct Saved {
@@ -208,10 +356,22 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             observedWindow = window
             let center = NotificationCenter.default
             center.addObserver(
-                self, selector: #selector(refitIfResized(_:)), name: NSWindow.didResizeNotification, object: window)
+                self, selector: #selector(scheduleFit(_:)), name: NSWindow.didResizeNotification, object: window)
+            center.addObserver(
+                self, selector: #selector(scheduleFit(_:)), name: NSWindow.didMoveNotification, object: window)
+            center.addObserver(
+                self, selector: #selector(scheduleFit(_:)), name: NSWindow.didChangeScreenNotification, object: window)
+            center.addObserver(
+                self, selector: #selector(scheduleFit(_:)), name: NSApplication.didChangeScreenParametersNotification,
+                object: nil)
             center.addObserver(
                 self, selector: #selector(applyWindowStyle(_:)), name: NSWindow.didExitFullScreenNotification,
                 object: window)
+            // Hide the restored frame until the roster settles or the slow splash is due.
+            if isLaunching && !window.styleMask.contains(.fullScreen) {
+                launchAlpha = window.alphaValue
+                window.alphaValue = 0
+            }
             applyWindowStyle()
         }
 
@@ -239,7 +399,7 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             window.titlebarSeparatorStyle = .none
             window.isMovableByWindowBackground = true
             setTrafficLightsHidden(true, in: window)
-            fitWindow()
+            scheduleFit()
         }
 
         /// Refits on the next turn of the run loop, never inside the resize that triggered it. When
@@ -248,38 +408,58 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
         /// there shrank it back in the same pass, SwiftUI grew it again, and AppKit ended the loop
         /// by terminating the app. Deferred, a card that has gone by then has detached and does
         /// nothing.
-        @objc private func refitIfResized(_ notification: Notification? = nil) {
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.saved != nil, let window = self.window, self.cardSize.width > 0,
-                    window.frame.size != self.cardSize
-                else { return }
-                self.fitWindow()
+        @objc private func scheduleFit(_ notification: Notification? = nil) {
+            guard !fitScheduled, saved != nil else { return }
+            fitScheduled = true
+            // Let a background drag finish before constraining the card to its new display.
+            RunLoop.main.perform(inModes: [.default]) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.fitScheduled = false
+                    self.fitWindow()
+                }
             }
         }
 
-        /// The window takes the card's size, keeping its centre where it was. The frame is the
-        /// card's own size: with a full-size content view the card runs under the hidden title bar,
-        /// so no title bar height is added.
+        /// The card runs under the hidden title bar, so the frame needs no extra height.
         private func fitWindow() {
-            guard saved != nil, let window, !window.styleMask.contains(.fullScreen),
-                cardSize.width > 0, cardSize.height > 0
-            else { return }
+            guard let saved, let window else { return }
+            // AppKit may finish restoring Full Screen between attachment and this deferred fit.
+            if window.styleMask.contains(.fullScreen) {
+                revealLaunchWindow(window)
+                return
+            }
+            guard !isLaunching, cardSize.width > 0, cardSize.height > 0 else { return }
             // On every fit: SwiftUI makes the window resizable again when its content's size limits
             // change, and a tiling window manager would then fight the card over its size.
-            window.styleMask.remove(.resizable)
-            let old = window.frame
-            let origin = NSPoint(x: old.midX - cardSize.width / 2, y: old.midY - cardSize.height / 2)
-            window.setFrame(NSRect(origin: origin, size: cardSize), display: true, animate: false)
-            cardFrame = window.frame
-            window.invalidateShadow()
+            if window.styleMask.contains(.resizable) { window.styleMask.remove(.resizable) }
+            let isInitial = initialCardFrame == nil
+            let frame = OnboardingLayout.windowFrame(
+                for: cardSize, in: window.screen?.visibleFrame, from: isInitial ? saved.frame : window.frame,
+                isInitial: isInitial)
+            if frame != window.frame {
+                window.setFrame(frame, display: true, animate: false)
+                window.invalidateShadow()
+            }
+            if isInitial { initialCardFrame = window.frame }
+            revealLaunchWindow(window)
+        }
+
+        private func revealLaunchWindow(_ window: NSWindow) {
+            guard let launchAlpha else { return }
+            window.alphaValue = launchAlpha
+            self.launchAlpha = nil
         }
 
         func detach() {
             if let observedWindow {
-                NotificationCenter.default.removeObserver(self, name: nil, object: observedWindow)
+                let center = NotificationCenter.default
+                center.removeObserver(self, name: nil, object: observedWindow)
+                center.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification, object: nil)
             }
             observedWindow = nil
             restore()
+            initialCardFrame = nil
         }
 
         // Only windowed cards opt out of Full Screen. A messenger already in Full Screen stays there.
@@ -305,6 +485,7 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             if !window.styleMask.contains(.fullScreen) {
                 window.setFrame(frame, display: true, animate: false)
             }
+            revealLaunchWindow(window)
             window.invalidateShadow()
         }
 
@@ -312,7 +493,8 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
         /// top-left corner if the user or a window manager has moved the card and it fits there.
         private func messengerFrame(in window: NSWindow, before old: NSRect) -> NSRect {
             let card = window.frame
-            if card.minX == cardFrame.minX, card.maxY == cardFrame.maxY { return old }
+            guard let initialCardFrame else { return old }
+            if card.minX == initialCardFrame.minX, card.maxY == initialCardFrame.maxY { return old }
             let moved = NSRect(x: card.minX, y: card.maxY - old.height, width: old.width, height: old.height)
             return window.screen?.visibleFrame.contains(moved) == true ? moved : old
         }

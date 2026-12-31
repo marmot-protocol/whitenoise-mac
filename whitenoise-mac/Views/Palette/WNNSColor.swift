@@ -29,6 +29,11 @@ nonisolated enum WNNSColor {
 
     /// Native primary text on reading and window surfaces.
     static let textPrimary = NSColor.labelColor
+    /// Always change selected glyphs and the selection together, including secure field bullets.
+    static let textSelectionBackground = NSColor.wnDynamic(
+        "wn.textSelectionBackground", light: WNColorRamp.black, dark: WNColorRamp.white)
+    static let textSelectionForeground = NSColor.wnDynamic(
+        "wn.textSelectionForeground", light: WNColorRamp.white, dark: WNColorRamp.black)
     /// Semantic error / destructive status tint.
     static let statusError = NSColor.systemRed
 

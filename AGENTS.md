@@ -399,11 +399,12 @@ build.
   databases and encrypted `media/` files there, and a restored copy is unreadable.
 - Group changes (invite, remove, admin, profile, image, retention, and the admin step-down before
   a leave) can fail with the advisory `GroupCatchingUp` or `GroupCommitUndelivered`. Run them
-  through `GroupChangeAdvisoryRetry` (`Core/GroupChangeAdvisory.swift`): ask, acknowledge only
-  after consent, retry once. Acknowledgements admit one attempt and are not persisted; choosing
-  Wait is a note, not an error. Each `GroupChangeAdvisoryPrompter` has exactly one alert host —
-  the account's shared one (`AccountScope.groupChangeAdvisory`) is hosted in `ContentView` for
-  pane changes, and a sheet that makes a change owns and hosts its own, because a window cannot
+  through `GroupChangeAdvisoryRetry` (`Core/GroupChangeAdvisory.swift`): on `GroupCatchingUp`, run
+  one bounded `catchUpGroup` and retry once unprompted if it catches up; otherwise ask, acknowledge
+  only after consent, and retry once. Acknowledgements admit one attempt and are not persisted;
+  choosing Wait is a note, not an error. Each `GroupChangeAdvisoryPrompter` has exactly one alert
+  host — the account's shared one (`AccountScope.groupChangeAdvisory`) is hosted in `ContentView`
+  for pane changes, and a sheet that makes a change owns and hosts its own, because a window cannot
   alert from under a sheet and an unanswered prompt holds the change open.
 - Group reports (`reportMessage`) are visible to the group's members, so a direct chat has none.
   Report (in groups *and* direct chats) and Block and Report also send a private copy to the White
@@ -481,22 +482,23 @@ build.
   by URL (`ProfileImageAvatarView` fetches none of a blocked person's; `ContentView` and the
   Settings window, a scene of its own, set `BlockedUsersViewModel.mediaPolicy`). Until the block list has loaded anyone may be blocked,
   so all of these hold everyone else's content (`MediaAutoDownloadPolicy.isBlockListKnown`,
-  `BlockedUsersViewModel.knownBlockedAccountIDs`); never read an unloaded list as empty. A pending
-  invitation's avatars (its chat row, header, Chat Info and transcript) draw
-  a hand on the initials disc and are neither decoded nor requested until clicked
-  (`holdingInviteImages`, `InviteImageReveals` on `AccountScope`); the click itself requests them
-  (`AccountScope.loadInvitationPictures`), since an MDK that holds them fetches nothing until asked.
-  Requesting an avatar is what makes MDK fetch it and keep it fresh, so decide every request through
-  `AvatarDemand`: a blocked person's picture (a blocked member, a blocked peer's chat avatar) is
-  read if MDK already holds it but never requested. Until MDK's own hold ships, MDK still acquires
-  the chat-row avatar itself, which no host setting prevents. A received file opens in another app only after `AttachmentOpenSafety` passes
+  `BlockedUsersViewModel.knownBlockedAccountIDs`); never read an unloaded list as empty. For avatars, read retained bytes
+  even for blocked people, but never request their pictures. Hold bulk demand for pending invitations
+  and Lockdown Mode (`AvatarDemand`). Encrypted invitation images still wait for a click. An
+  invitation reveal for a URL-only picture never authorizes other retained targets.
+  A received file opens in another app only after `AttachmentOpenSafety` passes
   (otherwise the user confirms, told the kind macOS will open it as), its card labels the type by
   extension, and every file handed off or saved is quarantined through `FileQuarantine`. Links
   from message Markdown stay behind `MarkdownLinkPolicy` and `handleMessageLinkOpen`; there is no
   WebView, and adding one needs a security review first.
 - Avatars come from MDK only. Where a snapshot carries an avatar asset (chat rows, the conversation
-  header, identity sidecars) draw its bytes through `AvatarAssetStore` / `AvatarAssetReads`. Where
-  only a kind:0 `picture` URL exists, `ProfileImageAvatarView` fetches it through
+  header, identity sidecars) draw its bytes through `AvatarAssetStore` / `AvatarAssetReads`.
+  Passive visibility uses `requestAvatarAssets`, including for remote profiles in invitations.
+  MDK decides which owners, chats and networks allow automatic loading. Only an intentional click
+  on a held picture calls `requestExplicitAvatarAssets` for that account and single opaque target.
+  Use the returned state and subsequent chat-list or conversation updates. MDK owns durable approval,
+  blocking and refresh. Never grant attachment trust or fall back to a URL for a retained asset.
+  Where only a kind:0 `picture` URL exists, `ProfileImageAvatarView` fetches it through
   `downloadProfileImage` (`Core/ProfileImageLoader.swift`, runtime installed by the app shell) and
   decodes on the host; when MDK cannot serve it, the initials stay. Never add a URLSession or
   `RemoteImageLoader` fallback for a profile picture: that loader is for Giphy, link previews and

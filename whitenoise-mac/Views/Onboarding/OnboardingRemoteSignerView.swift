@@ -9,14 +9,6 @@ import AppKit
 import MarmotKit
 import SwiftUI
 
-@MainActor
-private var isRepeatedSignerClick: Bool {
-    guard let event = NSApp.currentEvent,
-        event.type == .leftMouseDown || event.type == .leftMouseUp
-    else { return false }
-    return event.clickCount > 1
-}
-
 /// Pairs a remote signer using a `bunker://` link, reviews and approves MDK's exact permission
 /// snapshot, handles `https://` `auth_url` challenges, and adopts the verified account through
 /// `beginNip46Onboarding` (falling back to `nip46Login` when checkpoints are unavailable).
@@ -205,10 +197,8 @@ struct RemoteSignerFlowPane: View {
                     let font = NSFont.preferredFont(forTextStyle: .subheadline)
                     let keyWidth = (key as NSString).size(withAttributes: [.font: font]).width
                     VStack(spacing: WNInputMetrics.labelSpacing) {
-                        if !isSettingsSheet {
-                            Text(L10n.string("Public Key", locale: locale))
-                                .font(.subheadline.weight(.semibold))
-                        }
+                        Text(L10n.string("Public Key", locale: locale))
+                            .font(.subheadline.weight(.semibold))
                         Text(verbatim: key)
                             // Mark the key as nonlinguistic so line wrapping doesn’t add hyphens.
                             .typesettingLanguage(Locale.Language(identifier: "zxx"))
@@ -309,18 +299,10 @@ struct RemoteSignerFlowPane: View {
 
         case .adopting:
             let title = L10n.string("Signer Connected", locale: locale)
-            if isSettingsSheet {
-                Text(title)
-                    .font(OnboardingLayout.paneHeadingFont)
-                    .accessibilityAddTraits(.isHeader)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                WNEmptyStateView(title: title, systemImage: "checkmark.circle")
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityAddTraits(.isHeader)
-            }
+            WNEmptyStateView(title: title, systemImage: "checkmark.circle")
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+                .accessibilityAddTraits(.isHeader)
 
         case .failed(let message):
             HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -363,7 +345,7 @@ struct RemoteSignerFlowPane: View {
             OnboardingActionButton(
                 title: L10n.string("Approve and Connect", locale: locale),
                 tier: .primary,
-                action: approveReviewedPermissions
+                action: onApproveAndConnect
             )
             .keyboardShortcut(.defaultAction)
             .disabled(isBusy || isOffline)
@@ -381,7 +363,6 @@ struct RemoteSignerFlowPane: View {
                     .id(challenge.requestId)
             }
             OnboardingActionButton(title: L10n.string("Cancel", locale: locale), tier: .secondary) {
-                guard !isRepeatedSignerClick else { return }
                 model.cancelInFlightConnection()
             }
             .keyboardShortcut(.cancelAction)
@@ -405,13 +386,6 @@ struct RemoteSignerFlowPane: View {
             .keyboardShortcut(.defaultAction)
             .accessibilityIdentifier("onboarding.bunker-retry")
         }
-    }
-
-    private func approveReviewedPermissions() {
-        // Continue and Approve can occupy the same spot. Approval needs a fresh click or key press.
-        guard !isRepeatedSignerClick else { return }
-        if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return }
-        onApproveAndConnect()
     }
 
     private func submitLink() {

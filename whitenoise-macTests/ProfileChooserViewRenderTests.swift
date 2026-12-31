@@ -25,16 +25,37 @@ import Testing
 
     @Test func itAsksForAProfileAndListsEverySignedInOne() async throws {
         let accounts = Array(AccountItem.samples.prefix(2))
-        let host = HostedViewWindow(Self.chooser(accounts), size: Self.size)
+        let chooser = Self.chooser(accounts)
+        let host = HostedViewWindow(chooser, size: Self.size)
         defer { host.close() }
 
         let drawn = try #require(await host.steadyDrawing())
 
         #expect(DrawnText.contains("Choose a profile", in: drawn))
-        #expect(DrawnText.contains("Add Profile", in: drawn))
         for account in accounts {
             #expect(DrawnText.contains(account.displayName, in: drawn), "\(account.displayName) has no row")
         }
+
+        // HostedViewWindow hides glass layers, including the button label. Render the same
+        // chooser at the same size through SwiftUI to read the label on those systems.
+        let buttonDrawing: NSBitmapImageRep
+        if #available(macOS 26.0, *) {
+            let renderer = ImageRenderer(
+                content:
+                    chooser
+                    .frame(width: Self.size.width, height: Self.size.height)
+                    .background(WNColor.backgroundPrimary)
+                    .environment(\.colorScheme, .light))
+            renderer.scale = HostedViewWindow.scale
+            var image: CGImage?
+            host.window.effectiveAppearance.performAsCurrentDrawingAppearance {
+                image = renderer.cgImage
+            }
+            buttonDrawing = NSBitmapImageRep(cgImage: try #require(image))
+        } else {
+            buttonDrawing = drawn
+        }
+        #expect(DrawnText.contains("Add Profile", in: buttonDrawing))
     }
 
     @Test func eachSignedInProfileAddsARow() async throws {

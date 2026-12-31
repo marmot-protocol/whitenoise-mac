@@ -15,6 +15,9 @@ final class AddProfileSheetModel {
     private var originAccountID: String?
     private var setupAccountID: String?
 
+    /// The sheet keeps the chooser's compact parent even after sign-in changes the active account.
+    var openedFromChooser: Bool { presentationID != nil && originAccountID == nil }
+
     /// The one way into Add Profile from a signed-in workspace: the profile switcher, the profile
     /// chooser and Settings all come through here.
     func begin(in workspace: WorkspaceState) {

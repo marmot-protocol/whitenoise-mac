@@ -178,7 +178,7 @@ import Testing
             conversationWindowVisibilityProvider: { false }
         )
         let hosted = HostedViewWindow(
-            OnboardingView(model: nil)
+            OnboardingView(model: nil, chatLinkNotice: ChatLinkNoticeViewModel())
                 .environment(\.onboardingPresentation, presentation)
                 .environment(\.locale, Locale(identifier: "en"))
                 .environment(workspace)
@@ -208,7 +208,7 @@ import Testing
         workspace.authenticationMode = mode
         workspace.isOffline = true
         try await Self.expectNoticeUnderHeaderRow(
-            OnboardingView(model: nil)
+            OnboardingView(model: nil, chatLinkNotice: ChatLinkNoticeViewModel())
                 .environment(\.onboardingPresentation, .sheet)
                 .environment(workspace)
                 .environment(SessionState())
@@ -249,10 +249,8 @@ import Testing
     }
 
     private static func expectNoticeUnderHeaderRow(_ card: some View) async throws {
-        let hosted = HostedViewWindow(
-            card.environment(\.locale, Locale(identifier: "en")),
-            size: CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
-        )
+        let localized = card.environment(\.locale, Locale(identifier: "en"))
+        let hosted = HostedViewWindow(localized, size: OnboardingFixtures.hostedSize(localized))
         defer { hosted.close() }
 
         var noticeCenter: CGPoint?
