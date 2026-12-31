@@ -693,7 +693,10 @@ import Testing
                 .padding(.vertical, OnboardingLayout.actionSpacing)
                 .background(Color(nsColor: .windowBackgroundColor))
         }
-        for phrase in ["name, photo, and About", "public", "Photos may stay online", "after removal"] {
+        for phrase in [
+            "name, photo, and About", "public", "other apps", "nickname",
+            "uploaded photos", "stay online", "after removal",
+        ] {
             #expect(DrawnText.contains(phrase, in: form), "Missing privacy information: \(phrase)")
         }
         #expect(!DrawnText.contains("Learn more", in: form))
@@ -711,10 +714,9 @@ import Testing
         #expect(expanded > collapsed + 30, "expanded \(expanded)pt vs collapsed \(collapsed)pt")
 
         let spanish = Locale(identifier: "es")
-        for key in [
-            ProfilePrivacyNote.onboardingSummaryKey, ProfilePrivacyNote.onboardingKey,
-            ProfilePrivacyNote.summaryKey, "Learn more",
-        ] + ProfilePrivacyNote.detailKeys {
+        for key in [ProfilePrivacyNote.onboardingKey, ProfilePrivacyNote.summaryKey, "Learn more"]
+            + ProfilePrivacyNote.detailKeys
+        {
             #expect(L10n.string(key, locale: spanish) != key, "\(key) is not translated")
         }
     }

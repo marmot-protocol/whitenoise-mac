@@ -18,24 +18,19 @@ struct ProfilePrivacyNote: View {
 struct ProfilePrivacyNoteContent: View {
     @Environment(\.locale) private var locale
     @Binding var disclosure: ProfilePrivacyDisclosure
-    /// In onboarding the note aligns with the fields. Settings provides its own section.
+    /// Onboarding supplies the text inset here. Settings provides its own section.
     let showsContainer: Bool
 
     var body: some View {
         if showsContainer {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(L10n.string(ProfilePrivacyNote.onboardingSummaryKey, locale: locale))
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                Image(systemName: "info.circle")
-                    .font(.body)
-                    .help(L10n.string(ProfilePrivacyNote.onboardingKey, locale: locale))
-            }
-            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-            .padding(.horizontal, WNInputMetrics.horizontalPadding)
-            .accessibilityIdentifier("profile.privacy-summary")
+            // Align with the field text and leave the filled notice for a submission failure.
+            Text(L10n.string(ProfilePrivacyNote.onboardingKey, locale: locale))
+                .font(.callout)
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, WNInputMetrics.horizontalPadding)
+                .accessibilityIdentifier("profile.privacy-summary")
         } else {
             // Settings: the content of a form card of its own, under the fields' group. The eye
             // sits in its own column, and the summary wraps to the available width.
@@ -89,8 +84,6 @@ struct ProfilePrivacyNoteContent: View {
 }
 
 extension ProfilePrivacyNote {
-    static let onboardingSummaryKey =
-        "Your name, photo, and About are public. Photos may stay online after removal."
     static let onboardingKey =
         "Your name, photo, and About are public, even in other apps on this network. You can use a nickname. Uploaded photos may stay online after removal."
 
