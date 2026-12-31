@@ -98,7 +98,6 @@ struct AccountSetupRelayStep: View {
 /// Where the relay step stands, the addresses in play, and the step's actions.
 private struct AccountSetupRelayOverview: View {
     @Environment(\.locale) private var locale
-    @Environment(\.wnNoteFill) private var noteFill
     let model: OnboardingCoordinator
     let step: OnboardingStepFfi
     /// Opens the editor, seeded with the proposal that was withdrawn to edit it, if any.
@@ -206,27 +205,31 @@ private struct AccountSetupRelayOverview: View {
     }
 
     private func issueWarning(_ issues: AccountSetupRelayPlan.Issues) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.body.weight(.semibold))
-                .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 12) {
+            if let status = issues.publicationStatusKey {
+                Text(L10n.string(status, locale: locale))
+                    .font(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
-            VStack(alignment: .leading, spacing: WNInputMetrics.labelSpacing) {
-                if let status = issues.publicationStatusKey {
-                    Text(L10n.string(status, locale: locale))
-                        .font(.subheadline)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Button(L10n.plural("Show %lld issues", Int64(issues.count), locale: locale)) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.subheadline)
+                    .accessibilityHidden(true)
+                Text(L10n.plural("%lld relay issues", Int64(issues.count), locale: locale))
+                    .font(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button(L10n.string("Details…", locale: locale)) {
                     showsIssues = true
                 }
-                .buttonStyle(.link)
+                .wnSecondaryButtonStyle()
+                .wnSettingsRowButton()
+                .fixedSize()
                 .disabled(isWorking)
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(noteFill, in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous))
         .sheet(isPresented: $showsIssues) {
             issueSheet(issues)
                 .environment(\.locale, locale)
