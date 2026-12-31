@@ -201,29 +201,42 @@ import Testing
         workspace.newChatName = "Field Notes"
 
         let size = CGSize(width: 340, height: 520)
+        var timerEnabled: Bool?
         let host = HostedViewWindow(
             NameGroupPanelView(draftPicture: .constant(GroupDraftPicture()))
                 .environment(workspace)
+                .labeledContentStyle(TimerRowProbe { timerEnabled = $0 })
                 .frame(width: size.width, height: size.height),
             size: size
         )
         defer { host.close() }
         let content = try #require(host.window.contentView)
-        func inputs() -> (name: NSTextField?, timer: NSPopUpButton?) {
-            (
-                Self.descendants(of: content, as: NSTextField.self).first { $0.stringValue == "Field Notes" },
-                Self.descendants(of: content, as: NSPopUpButton.self).first
-            )
+        func inputsAreEnabled(_ enabled: Bool) -> Bool {
+            let name = Self.descendants(of: content, as: NSTextField.self).first { $0.stringValue == "Field Notes" }
+            let popup = Self.descendants(of: content, as: NSPopUpButton.self).first
+            return name?.isEnabled == enabled && (popup?.isEnabled ?? timerEnabled) == enabled
         }
 
-        #expect(await host.settle { inputs().name?.isEnabled == true && inputs().timer?.isEnabled == true })
+        #expect(await host.settle { inputsAreEnabled(true) })
 
         workspace.isCreatingChat = true
-        #expect(await host.settle { inputs().name?.isEnabled == false && inputs().timer?.isEnabled == false })
+        #expect(await host.settle { inputsAreEnabled(false) })
 
         workspace.isCreatingChat = false
-        #expect(await host.settle { inputs().name?.isEnabled == true && inputs().timer?.isEnabled == true })
+        #expect(await host.settle { inputsAreEnabled(true) })
         #expect(workspace.newChatName == "Field Notes")
+    }
+
+    /// On macOS 27 SwiftUI draws the timer without an NSPopUpButton. The picker is the form's
+    /// only labeled row, so read its enabled state from the environment when there is no button.
+    private struct TimerRowProbe: LabeledContentStyle {
+        @Environment(\.isEnabled) var isEnabled
+        let report: (Bool) -> Void
+
+        func makeBody(configuration: Configuration) -> some View {
+            LabeledContent(configuration)
+                .onChange(of: isEnabled, initial: true) { report(isEnabled) }
+        }
     }
 
     /// Pressing Escape inside `DirectChatChooserSheet` invokes `onCancel` without triggering
