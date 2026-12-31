@@ -137,6 +137,7 @@ nonisolated protocol MarmotRuntime: Sendable {
     func readAttachmentAsset(accountRef: String, reference: String, offset: UInt64, limit: UInt32) async throws
         -> AttachmentLocalBytesFfi
     func requestAvatarAssets(accountRef: String, targets: [String]) async throws -> [AvatarAssetFfi]
+    func requestExplicitAvatarAssets(accountRef: String, targets: [String]) async throws -> [AvatarAssetFfi]
     func readAvatarAssets(accountRef: String, references: [String], maxBytes: UInt64) async throws -> [AvatarBytesFfi]
     func clearAvatarCache(accountRef: String) async throws
     /// Fetches one untrusted kind:0 `picture` URL under MDK's dial-safe HTTPS policy, address
@@ -702,9 +703,7 @@ nonisolated final class MarmotClient: Marmot, MarmotRuntime, @unchecked Sendable
             attachmentAcquisitionMode: .hostManaged,
             // Kept on, as on iOS: MDK's background acquisition of public avatar URLs is what
             // fills the retained assets chat rows, the conversation header and identity sidecars
-            // draw (`AvatarAssetStore`). Turning it off would leave those empty and push every
-            // avatar onto on-demand `downloadProfileImage`. The app has no "load remote images"
-            // preference for it to follow; if one returns, it maps here.
+            // draw (`AvatarAssetStore`). An asset never falls back to a URL download.
             disablePublicAvatarAcquisition: false,
             // White Noise's deployment keeps the keychain service existing installs
             // already use (`com.marmot.whitenoise`); never substitute the neutral one.

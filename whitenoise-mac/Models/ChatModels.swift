@@ -1,6 +1,22 @@
 import Foundation
 import MarmotKit
 
+/// MDK applies remote-image policy to profiles. An encrypted invitation image still
+/// needs the Mac's local hold before it can have any visible demand.
+nonisolated struct ChatAvatarAsset: Hashable {
+    let metadata: AvatarAssetFfi
+    let holdsEncryptedImage: Bool
+
+    init(_ asset: AvatarAssetFfi, selected: SelectedAvatarFfi, pending: Bool) {
+        metadata = asset
+        if case .encryptedGroupImage = selected {
+            holdsEncryptedImage = pending
+        } else {
+            holdsEncryptedImage = false
+        }
+    }
+}
+
 /// Whether the local account is still a member of a group, and if not, whether it
 /// left voluntarily or was removed. Mirrors the FFI's `SelfMembershipFfi`: ended
 /// chats stay in the list so the history remains readable, but the core rejects
@@ -119,6 +135,8 @@ nonisolated struct ChatItem: Identifiable, Hashable {
     /// selected, which for a direct chat is the peer's picture. The payload id is the asset
     /// reference, so decoded-image caching invalidates when the image is replaced.
     private(set) var groupImagePayload: DownloadedMediaPayload?
+    /// The opaque target belongs to this exact selected picture, even before MDK has its bytes.
+    var avatarAsset: ChatAvatarAsset?
     let groupImageHashHex: String?
     let unreadCount: Int
     /// Includes ordinary unread messages and the user's durable manual-unread reminder.
@@ -415,6 +433,9 @@ extension ChatItem {
             nicknames: nicknames
         )
 
+        if !presented.hasOnlyPeersPictureForNamedChat, let asset = presented.avatarAsset {
+            avatarAsset = ChatAvatarAsset(asset, selected: presented.presentation.avatar, pending: pendingConfirmation)
+        }
         title = nickname ?? selectedTitle
         publishedTitle = nickname == nil ? nil : selectedTitle
         hasPlaceholderTitle = selectedName == nil

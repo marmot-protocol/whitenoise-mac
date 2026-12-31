@@ -37,6 +37,7 @@ struct ContactIdentitySection: View {
                 initials: contact.title,
                 sanitizedPictureURL: contact.sanitizedPictureURL,
                 localImagePayload: contact.imagePayload,
+                profileID: contact.accountIdHex,
                 size: MessagesLayout.groupDetailsAvatarSize,
                 isSelected: false
             )

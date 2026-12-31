@@ -186,6 +186,7 @@ private struct MessageForwardTargetRow: View {
                     initials: chat.title,
                     sanitizedPictureURL: chat.sanitizedPictureURL,
                     localImagePayload: chat.groupImagePayload,
+                    asset: chat.avatarAsset,
                     size: 32,
                     isSelected: false
                 )

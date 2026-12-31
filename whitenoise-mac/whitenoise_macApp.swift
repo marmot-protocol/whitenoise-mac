@@ -609,23 +609,18 @@ final class ConversationProjectionCoordinator {
         let runtime = scope.runtime
         let avatarAssets = scope.avatarAssets
         let blockedUsers = scope.blockedUsers
-        let inviteImageReveals = scope.inviteImageReveals
         let presenter = ConversationSnapshotPresenter(
             account: account,
             groupIdHex: model.groupIdHex,
             runtime: runtime,
             workspace: workspace,
             loadAvatarAssets: {
-                [weak avatarAssets, weak inviteImageReveals, weak workspace, weak blockedUsers] snapshot in
-                // Asking MDK for a missing avatar fetches it, so an invitation whose pictures wait
-                // for a click (`InviteImageReveals`) and anyone blocked are only read from what MDK
-                // already holds (`AvatarDemand`). Decided at each snapshot, so accepting, loading
-                // the pictures or unblocking takes effect on the next one.
+                [weak avatarAssets, weak workspace, weak blockedUsers] snapshot in
+                // Do not request an entire invitation or roster on a tap. Visible
+                // profiles register their own automatic demand through the avatar view.
                 let current = workspace?.selectedChat?.id == chat.id ? workspace?.selectedChat : chat
                 let isPending = current?.pendingConfirmation ?? chat.pendingConfirmation
-                let isHeld =
-                    LockdownModeMonitor.shared.isEnabled
-                    || (inviteImageReveals?.holdsImages(chatID: chat.id, isPendingInvitation: isPending) ?? isPending)
+                let isHeld = LockdownModeMonitor.shared.isEnabled || isPending
                 await avatarAssets?.load(
                     .conversation(
                         snapshot,

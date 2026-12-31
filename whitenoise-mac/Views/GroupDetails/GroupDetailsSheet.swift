@@ -442,6 +442,7 @@ struct GroupDetailsSheet: View {
                     initials: chat.title,
                     sanitizedPictureURL: chat.sanitizedPictureURL,
                     localImagePayload: chat.groupImagePayload,
+                    asset: chat.avatarAsset,
                     size: size,
                     isSelected: false
                 )
