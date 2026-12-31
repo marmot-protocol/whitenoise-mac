@@ -17,7 +17,7 @@ struct OnboardingEntryCard: ViewModifier {
                         // The profile chooser owns the scroll view containing its rows and Add Profile.
                         content
                     } else {
-                        OnboardingCardScroll {
+                        OnboardingCardScroll { _ in
                             content
                                 .frame(width: OnboardingLayout.contentWidth)
                                 .padding(.vertical, OnboardingLayout.cardBottomInset)

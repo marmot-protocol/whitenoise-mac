@@ -119,7 +119,7 @@ import Testing
     func theWindowFitsThePaneWithinItsHeightRange(documentHeight: Int, windowHeight: Int) async throws {
         let window = Self.window(
             hosting: OnboardingCard {
-                OnboardingCardScroll { Color.clear.frame(height: CGFloat(documentHeight)) }
+                OnboardingCardScroll { _ in Color.clear.frame(height: CGFloat(documentHeight)) }
             }.onboardingCardWindow())
         defer { window.close() }
         try #require(
@@ -216,7 +216,7 @@ import Testing
                     } action: {
                         header = $0
                     }
-                OnboardingCardScroll { Color.clear.frame(height: 900) }
+                OnboardingCardScroll { _ in Color.clear.frame(height: 900) }
             }
         }
         let size = CGSize(width: 480, height: 520)
@@ -685,7 +685,7 @@ import Testing
     private static func cardWindow(autosaveName: String = "") async throws -> NSWindow {
         let window = window(
             hosting: OnboardingCard {
-                OnboardingCardScroll { Color.clear.frame(height: 2 * OnboardingLayout.cardHeight) }
+                OnboardingCardScroll { _ in Color.clear.frame(height: 2 * OnboardingLayout.cardHeight) }
             }.onboardingCardWindow(),
             autosaveName: autosaveName)
         let fitted = await waitFor(attempts: 500) { window.frame.size == fittedSize(in: window) }
