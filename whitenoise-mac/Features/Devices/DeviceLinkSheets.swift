@@ -120,15 +120,15 @@ private struct NewDeviceLinkFooter: View {
         switch state {
         case .comparing:
             Button(L10n.string("They Don’t Match")) {
-                Task { await model.cancelLink() }
+                Task { await model.reportMismatch() }
             }
             .wnSecondaryButtonStyle()
-            .disabled(model.isBusy(.cancelLink))
+            .disabled(model.isBusy(.reportMismatch) || model.isBusy(.confirmMatch))
             Button(L10n.string("They Match")) {
                 Task { await model.confirmMatch() }
             }
             .wnPrimaryButtonStyle()
-            .disabled(model.isBusy(.confirmMatch))
+            .disabled(model.isBusy(.confirmMatch) || model.isBusy(.reportMismatch))
         case .waitingForAnswer, .waitingForOtherDevice, .joining:
             Button(L10n.string("Cancel Linking")) {
                 Task { await model.cancelLink() }
@@ -606,9 +606,12 @@ private struct DeviceLinkPromptFooter: View {
 
     var body: some View {
         let declineAction = DeviceLinkingViewModel.Action.decline(promptId: prompt.promptId)
+        let mismatchAction = DeviceLinkingViewModel.Action.reportPromptMismatch(promptId: prompt.promptId)
+        let linkAction = DeviceLinkingViewModel.Action.link(promptId: prompt.promptId)
         let rejectAction = DeviceLinkingViewModel.Action.reportUnrecognizedLink(promptId: prompt.promptId)
         let authAction = DeviceLinkingViewModel.Action.authenticatePrompt(promptId: prompt.promptId)
         let busyPreConfirm = model.isBusy(declineAction) || model.isBusy(rejectAction) || model.isBusy(authAction)
+        let busyComparing = model.isBusy(declineAction) || model.isBusy(mismatchAction) || model.isBusy(linkAction)
 
         switch prompt.state {
         case .comparing:
@@ -618,10 +621,15 @@ private struct DeviceLinkPromptFooter: View {
                 }
                 .wnSecondaryButtonStyle()
                 .keyboardShortcut(.cancelAction)
-                .disabled(model.isBusy(declineAction))
+                .disabled(busyComparing)
+                Button(L10n.string("They Don’t Match")) {
+                    Task { await model.reportPromptMismatch(promptId: prompt.promptId) }
+                }
+                .wnSecondaryButtonStyle()
+                .disabled(busyComparing)
                 Button(L10n.string("Link Device")) { onLink() }
                     .wnPrimaryButtonStyle()
-                    .disabled(!canLink || model.isBusy(.link(promptId: prompt.promptId)))
+                    .disabled(!canLink || busyComparing)
                     .accessibilityIdentifier("deviceLinkPrompt.linkDevice")
             } else {
                 Button(L10n.string("Not Now")) {
