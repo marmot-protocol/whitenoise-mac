@@ -17,7 +17,7 @@ final class WorkspaceState {
         case bootstrapping
         case onboarding
         case ready
-        case failed(String)
+        case failed(UserFacingError.StartupFailure)
     }
 
     enum AuthenticationMode: Equatable {
@@ -153,9 +153,10 @@ final class WorkspaceState {
     @ObservationIgnored var connectivityMonitorTask: Task<Void, Never>?
 
     /// Profile reference from a marmot:// deep link that arrived before the workspace
-    /// reached `.ready` (cold start or signed out). Never read by a view body; flushed
-    /// by `flushPendingDeepLinkIfReady()` from `activateReadyState()`.
-    @ObservationIgnored var pendingDeepLinkProfileReference: String?
+    /// reached `.ready` (cold start or signed out). Welcome observes whether a link is
+    /// pending because a new link can reuse the same status text after the last one opened.
+    /// Flushed by `flushPendingDeepLinkIfReady()` from `activateReadyState()`.
+    var pendingDeepLink: PendingProfileLink?
 
     var activeAccountId: String? {
         didSet {

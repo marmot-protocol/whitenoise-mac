@@ -148,8 +148,8 @@ struct whitenoise_macApp: App {
                     ConversationWindowIdentity.coveredByViewer.remove(window)
                 }
             },
-            onReplayDeepLink: { [weak workspace] url in
-                workspace?.handleDeepLinkURL(url)
+            onReplayDeepLink: { [weak workspace, weak session] url in
+                workspace?.handleDeepLinkURL(url) { session?.chatLinkNotice.present() }
             },
             onReplayNotificationResponse: { [weak notificationResponses] userInfo in
                 notificationResponses?.route(userInfo)

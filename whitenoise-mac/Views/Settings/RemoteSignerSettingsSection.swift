@@ -138,6 +138,7 @@ struct RemoteSignerSettingsSection: View {
                     model: model.reconnectModel,
                     titleKey: "Reconnect Signer",
                     showsWelcomeHero: false,
+                    isSettingsSheet: true,
                     isExternalBusy: model.isBusy,
                     runtimeProvider: { model.runtime },
                     onExitFlow: { model.dismissReconnectSheet() },

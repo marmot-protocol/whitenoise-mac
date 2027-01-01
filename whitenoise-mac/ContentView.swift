@@ -45,7 +45,7 @@ struct ContentView: View {
     }
 
     private var isCardWindow: Bool {
-        OnboardingView.isCardWindow(workspace, coveredByAddProfile: showsAddProfileSheet)
+        !isAppLocked && OnboardingView.isCardWindow(workspace, addProfile: addProfile)
     }
 
     /// Chat Info has been asked to close but its pane may still be on its way out: the minimum
@@ -258,8 +258,11 @@ struct ContentView: View {
         .modifier(DeviceUnlinkAlertHost(isEnabled: !isAppLocked && !showsAddProfileSheet))
         // Driven by the onboarding state alone: Cancel and finishing both end it there.
         .sheet(isPresented: .constant(!isAppLocked && showsAddProfileSheet)) {
-            AddProfileSheet(addProfile: addProfile, onboarding: currentAccountScope?.onboarding)
-                .environment(\.locale, workspace.preferredLocale)
+            AddProfileSheet(
+                addProfile: addProfile, onboarding: currentAccountScope?.onboarding,
+                chatLinkNotice: session.chatLinkNotice
+            )
+            .environment(\.locale, workspace.preferredLocale)
         }
         .accountWipeReportAlert(session, isEnabled: !isAppLocked && !showsAddProfileSheet)
     }
@@ -329,9 +332,11 @@ struct ContentView: View {
             // and switches apply dark-safe `.tint(WNColor.switchOnTint)`.
             .onOpenURL { url in
                 if let appLock {
-                    appLock.enqueueOrRouteDeepLink(url) { workspace.handleDeepLinkURL($0) }
+                    appLock.enqueueOrRouteDeepLink(url) {
+                        workspace.handleDeepLinkURL($0, onQueued: session.chatLinkNotice.present)
+                    }
                 } else {
-                    workspace.handleDeepLinkURL(url)
+                    workspace.handleDeepLinkURL(url, onQueued: session.chatLinkNotice.present)
                 }
             }
     }
@@ -405,19 +410,23 @@ private struct AddProfileSheet: View {
     @Environment(WorkspaceState.self) private var workspace
     let addProfile: AddProfileSheetModel
     let onboarding: OnboardingCoordinator?
+    let chatLinkNotice: ChatLinkNoticeViewModel
 
     var body: some View {
-        OnboardingView(model: addProfile.showsNewProfileSetup(in: workspace) ? onboarding : nil, addProfile: addProfile)
-            .environment(\.onboardingPresentation, .sheet)
-            .modifier(DeviceUnlinkAlertHost(isEnabled: true))
-            .modifier(AccountWipeReportAlertHost())
-            .presentationSizing(.fitted)
-            .interactiveDismissDisabled()
+        OnboardingView(
+            model: addProfile.showsNewProfileSetup(in: workspace) ? onboarding : nil,
+            chatLinkNotice: chatLinkNotice, addProfile: addProfile
+        )
+        .environment(\.onboardingPresentation, .sheet)
+        .modifier(DeviceUnlinkAlertHost(isEnabled: true))
+        .modifier(AccountWipeReportAlertHost())
+        .presentationSizing(.fitted)
+        .interactiveDismissDisabled()
     }
 }
 
 #Preview("Add Profile sheet") {
-    AddProfileSheet(addProfile: AddProfileSheetModel(), onboarding: nil)
+    AddProfileSheet(addProfile: AddProfileSheetModel(), onboarding: nil, chatLinkNotice: ChatLinkNoticeViewModel())
         .environment(WorkspaceState.preview())
         .environment(SessionState())
 }

@@ -12,6 +12,64 @@ import MarmotKit
 /// here until someone decides what the user should read. Wording is shared with iOS where iOS has
 /// it, so the two apps say the same thing and reuse the same translations.
 nonisolated enum UserFacingError {
+    /// Keep the launch cause alongside the sanitized message used by lastError.
+    /// The startup screen can then name the problem without parsing localized text.
+    nonisolated struct StartupFailure: Equatable {
+        nonisolated enum Cause { case keychain, storageFull, other }
+
+        let cause: Cause
+        let message: String
+    }
+
+    /// Startup has no Retry button. Give the recovery step once, even when it
+    /// differs from the advice for the same error in a running app.
+    static func startupFailure(for error: Error) -> StartupFailure {
+        func failure(_ detail: String, cause: StartupFailure.Cause = .other) -> StartupFailure {
+            let recovery = L10n.string("Quit and reopen White Noise.")
+            return StartupFailure(cause: cause, message: detail.isEmpty ? recovery : "\(detail) \(recovery)")
+        }
+
+        // FileManager can run out of space creating the store before MarmotKit opens it.
+        switch error as? MarmotStorageRootError {
+        case .applicationSupportUnavailable(let underlying), .createDirectoryFailed(_, let underlying):
+            let isFull =
+                (underlying as? CocoaError)?.code == .fileWriteOutOfSpace
+                || (underlying as? POSIXError)?.code == .ENOSPC
+            return failure(message(for: error), cause: isFull ? .storageFull : .other)
+        case .rootIsNotDirectory:
+            // The localized description ends with a bare file path.
+            let fullStop = AppLanguage.currentLocale.language.languageCode?.identifier == "zh" ? "。" : "."
+            return failure(message(for: error) + fullStop)
+        case nil:
+            break
+        }
+
+        switch error as? MarmotKitError {
+        case .KeystoreUnavailable:
+            return failure(
+                L10n.string("White Noise can’t access your keychain. Check that it’s unlocked."), cause: .keychain)
+        case .StorageFull:
+            return failure(L10n.string("This Mac is out of storage. Free up some space."), cause: .storageFull)
+        case .StorageBusy:
+            return failure(L10n.string("White Noise is busy saving. Wait a moment."))
+        case .StorageClosed, .RuntimeStopping:
+            return failure(L10n.string("White Noise is shutting down."))
+        case .Io:
+            return failure(L10n.string("White Noise couldn’t read or write a file on this Mac."))
+        case .TransportClosed:
+            return failure(L10n.string("A relay could not be reached."))
+        case .RuntimeBusy:
+            return StartupFailure(
+                cause: .other,
+                message: L10n.string(
+                    "Another copy of White Noise is using this data. Quit all copies, then reopen White Noise."))
+        default:
+            // Suppress the generic retry fallback for core and binding errors.
+            // Keep the specific, sanitized description of a macOS failure.
+            return failure(message(for: error, fallback: isMarmotKitError(error) ? "" : nil))
+        }
+    }
+
     static func message(for error: Error) -> String {
         message(for: error, fallback: nil)
     }
@@ -26,12 +84,16 @@ nonisolated enum UserFacingError {
         // Any other MarmotKit error is a binding fault (a Rust panic, a malformed buffer) whose
         // description is diagnostic English — a panic's message verbatim. Since 0.16.0 the generated
         // subscription receives throw these, so they reach the same surfaces core errors do.
-        if String(reflecting: type(of: error)).hasPrefix("MarmotKit.") {
+        if isMarmotKitError(error) {
             return fallback ?? L10n.string("Something went wrong. Please try again.")
         }
         if let fallback { return fallback }
         let text = sanitized(error.localizedDescription)
         return text.isEmpty ? L10n.string("Please try again.") : text
+    }
+
+    private static func isMarmotKitError(_ error: Error) -> Bool {
+        String(reflecting: type(of: error)).hasPrefix("MarmotKit.")
     }
 
     static func message(for error: MarmotKitError) -> String {
@@ -79,7 +141,7 @@ nonisolated enum UserFacingError {
             L10n.string("This account isn’t signed in on this Mac.")
         case .AccountUnlinked:
             L10n.string(
-                "Your other devices removed this device from the account. Remove this profile here, then link this device again."
+                "Your other devices removed this Mac from the account. Remove this profile here, then link this Mac again."
             )
         case .AccountSetupRecoveryRequired:
             L10n.string("Incomplete identity setup needs approval to recover.")

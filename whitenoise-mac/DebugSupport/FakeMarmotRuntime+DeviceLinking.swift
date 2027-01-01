@@ -59,6 +59,9 @@
         private(set) var deviceReadCount = 0
         private(set) var linkCalls: [(promptId: String, label: String, addToAllChats: Bool, bringHistory: Bool)] = []
         private(set) var declinedPromptIds: [String] = []
+        private(set) var mismatchCallCount = 0
+        private(set) var mismatchedPromptIds: [String] = []
+        private(set) var cancelLinkCallCount = 0
         private(set) var renames: [(slotIdHex: String, label: String)] = []
         private(set) var settingsUpdates:
             [(slotIdHex: String, addToAllChats: Bool?, bringHistory: Bool?, keepWhileInactive: Bool?)] = []
@@ -87,6 +90,9 @@
         fileprivate func countDeviceRead() { deviceReadCount += 1 }
         fileprivate func recordLink(_ call: (String, String, Bool, Bool)) { linkCalls.append(call) }
         fileprivate func recordDecline(_ promptId: String) { declinedPromptIds.append(promptId) }
+        fileprivate func recordMismatch() { mismatchCallCount += 1 }
+        fileprivate func recordPromptMismatch(_ promptId: String) { mismatchedPromptIds.append(promptId) }
+        fileprivate func recordCancelLink() { cancelLinkCallCount += 1 }
         fileprivate func recordRename(_ call: (String, String)) { renames.append(call) }
         fileprivate func recordSettings(_ call: (String, Bool?, Bool?, Bool?)) { settingsUpdates.append(call) }
         fileprivate func recordRemoval(_ slot: String) { removedSlots.append(slot) }
@@ -166,9 +172,17 @@
             return updateDeviceLink(for: accountRef) { $0.newDevice = .waitingForOtherDevice }
         }
 
+        func reportDeviceLinkMismatch(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
+            await deviceLinking.deviceActionGate.passIfArmed()
+            try deviceLinking.act()
+            deviceLinking.recordMismatch()
+            return updateDeviceLink(for: accountRef) { $0.newDevice = .ended(reason: .codesDiffer) }
+        }
+
         func cancelDeviceLink(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
             await deviceLinking.deviceActionGate.passIfArmed()
             try deviceLinking.act()
+            deviceLinking.recordCancelLink()
             return updateDeviceLink(for: accountRef) { $0.newDevice = .ended(reason: .cancelled) }
         }
 
@@ -184,6 +198,18 @@
             }
             await deviceLinking.linkReplyGate.passIfArmed()
             return reply
+        }
+
+        func reportDeviceLinkPromptMismatch(accountRef: String, promptId: String) async throws
+            -> DeviceLinkSnapshotFfi
+        {
+            await deviceLinking.deviceActionGate.passIfArmed()
+            try deviceLinking.act()
+            deviceLinking.recordPromptMismatch(promptId)
+            return updateDeviceLink(for: accountRef) { snapshot in
+                guard let index = snapshot.prompts.firstIndex(where: { $0.promptId == promptId }) else { return }
+                snapshot.prompts[index].state = .ended(reason: .codesDiffer)
+            }
         }
 
         func declineDeviceLink(accountRef: String, promptId: String) async throws -> DeviceLinkSnapshotFfi {

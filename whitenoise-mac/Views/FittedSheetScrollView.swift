@@ -44,7 +44,7 @@ struct FittedSheetScrollView<Content: View>: View {
 
 /// Resizes the sheet window around it to the sheet's ideal height whenever `contentHeight` changes,
 /// keeping the top edge in place. Outside a sheet (a preview) it does nothing.
-private struct SheetWindowRefitter: NSViewRepresentable {
+struct SheetWindowRefitter: NSViewRepresentable {
     let contentHeight: CGFloat
     let reduceMotion: Bool
 
@@ -93,7 +93,7 @@ private struct SheetWindowRefitter: NSViewRepresentable {
 
 /// Sizes its one subview to the subview's ideal height, capped at `maximumHeight` and at the height
 /// the container offers. A `ScrollView`'s ideal height is the height of its content.
-private struct FittedHeightLayout: Layout {
+struct FittedHeightLayout: Layout {
     let maximumHeight: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

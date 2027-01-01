@@ -399,11 +399,12 @@ build.
   databases and encrypted `media/` files there, and a restored copy is unreadable.
 - Group changes (invite, remove, admin, profile, image, retention, and the admin step-down before
   a leave) can fail with the advisory `GroupCatchingUp` or `GroupCommitUndelivered`. Run them
-  through `GroupChangeAdvisoryRetry` (`Core/GroupChangeAdvisory.swift`): ask, acknowledge only
-  after consent, retry once. Acknowledgements admit one attempt and are not persisted; choosing
-  Wait is a note, not an error. Each `GroupChangeAdvisoryPrompter` has exactly one alert host —
-  the account's shared one (`AccountScope.groupChangeAdvisory`) is hosted in `ContentView` for
-  pane changes, and a sheet that makes a change owns and hosts its own, because a window cannot
+  through `GroupChangeAdvisoryRetry` (`Core/GroupChangeAdvisory.swift`): on `GroupCatchingUp`, run
+  one bounded `catchUpGroup` and retry once unprompted if it catches up; otherwise ask, acknowledge
+  only after consent, and retry once. Acknowledgements admit one attempt and are not persisted;
+  choosing Wait is a note, not an error. Each `GroupChangeAdvisoryPrompter` has exactly one alert
+  host — the account's shared one (`AccountScope.groupChangeAdvisory`) is hosted in `ContentView`
+  for pane changes, and a sheet that makes a change owns and hosts its own, because a window cannot
   alert from under a sheet and an unanswered prompt holds the change open.
 - Group reports (`reportMessage`) are visible to the group's members, so a direct chat has none.
   Report (in groups *and* direct chats) and Block and Report also send a private copy to the White

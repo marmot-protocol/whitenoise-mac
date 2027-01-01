@@ -17,6 +17,7 @@ final class SessionState {
     @ObservationIgnored private var queuedWipeReports: [AccountWipeReport] = []
     /// Link requests for signed-in profiles other than the active one.
     let linkRequests = ProfileLinkRequestsMonitor()
+    let chatLinkNotice = ChatLinkNoticeViewModel()
     /// "This Mac was unlinked", for any profile on this Mac. Here rather than on the shell so the
     /// sign-in pane can raise it when a key it was given belongs to an unlinked profile.
     let deviceUnlinks = DeviceUnlinkMonitor()

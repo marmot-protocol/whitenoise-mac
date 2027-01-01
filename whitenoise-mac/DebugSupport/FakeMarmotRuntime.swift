@@ -270,6 +270,12 @@
         var groupRecoveryStatuses: [String: GroupRecoveryStatusFfi] = [:]
         /// Parks `dismissHistoryNotice`.
         let dismissHistoryGate = AsyncFfiGate()
+        var groupRecoveryStatusError: Error?
+        var requestSiblingChatResyncHandler: (@Sendable (String, String) async throws -> GroupRecoveryStatusFfi)?
+        var requestSiblingChatResyncError: Error?
+        var requestSiblingChatResyncCalls: [String] = []
+        var contentReportsError: Error?
+        var contentReportsHandler: (@Sendable () throws -> ContentReportPageFfi)?
         /// The account's "history may be incomplete" notices. `dismissHistoryNotice` removes by id and
         /// answers `false` for an id it no longer holds, as the core does for a re-armed occurrence.
         var historyNoticeRecords: [HistoryNoticeFfi] = []
@@ -450,6 +456,7 @@
         var acknowledgeSingleDeviceError: Error?
         /// Armed, parks `runOnboarding` until released — a check MarmotKit is still working on.
         let onboardingRunGate = AsyncFfiGate()
+        let onboardingRetryGate = AsyncFfiGate()
         /// Next session returned by `nip46New(configJson:)`. When `nil`, a fresh `FakeNip46SessionHandle`
         /// is created automatically.
         var nextNip46Session: FakeNip46SessionHandle?
@@ -843,6 +850,16 @@
         var admittedGroupChangeAttempts: [String: Int] = [:]
         /// `catchingUp:` / `commitUndelivered:` plus the group, in acknowledgement order.
         var groupChangeAdvisoryAcknowledgements: [String] = []
+        /// Outcome returned by `catchUpGroup`; defaults to `.stillBehind` so tests simulating a
+        /// stuck `GroupCatchingUp` refusal still reach the consent prompt unless they opt in.
+        var catchUpGroupOutcome: GroupCatchUpOutcomeFfi = .stillBehind
+        var catchUpGroupError: Error?
+        /// When `catchUpGroupOutcome` is `.caughtUp` or `.notBehind`, clears a standing
+        /// `.GroupCatchingUp` refusal for that group unless a test sets this to `false` to model
+        /// a group that falls behind again immediately after catch-up.
+        var catchUpGroupClearsRefusal = true
+        var catchUpGroupCalls: [CatchUpGroupCall] = []
+        var catchUpGroupGate = AsyncFfiGate()
         var updatedGroupProfile: UpdatedGroupProfile?
         var updateGroupProfileCallCount = 0
         /// Thrown by `updateGroupProfile` after the call is counted and any advisory refusal is

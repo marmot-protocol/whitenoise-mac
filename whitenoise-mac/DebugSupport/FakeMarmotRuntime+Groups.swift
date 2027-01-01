@@ -131,6 +131,7 @@
         }
         func groupRecoveryStatus(accountRef: String, groupIdHex: String) async throws -> GroupRecoveryStatusFfi {
             if let recoveryReadError { throw recoveryReadError }
+            if let groupRecoveryStatusError { throw groupRecoveryStatusError }
             return groupRecoveryStatuses[groupIdHex]
                 ?? GroupRecoveryStatusFfi(
                     groupIdHex: groupIdHex,
@@ -139,6 +140,37 @@
                     failedReinvites: 0,
                     rejoinInvitations: []
                 )
+        }
+        func requestSiblingChatResync(accountRef: String, groupIdHex: String) async throws -> GroupRecoveryStatusFfi {
+            requestSiblingChatResyncCalls.append(groupIdHex)
+            if let requestSiblingChatResyncHandler {
+                let updated = try await requestSiblingChatResyncHandler(accountRef, groupIdHex)
+                groupRecoveryStatuses[groupIdHex] = updated
+                return updated
+            }
+            if let requestSiblingChatResyncError { throw requestSiblingChatResyncError }
+            var status =
+                groupRecoveryStatuses[groupIdHex]
+                ?? GroupRecoveryStatusFfi(
+                    groupIdHex: groupIdHex,
+                    automaticRecoveryFailed: false,
+                    pendingReinvites: 0,
+                    failedReinvites: 0,
+                    rejoinInvitations: []
+                )
+            if status.siblingRecovery == nil {
+                status.siblingRecovery = SiblingChatRecoveryStatusFfi(
+                    state: .probing,
+                    trigger: .manual,
+                    startedAt: 1,
+                    updatedAt: 1,
+                    confirmedMissingOwnMessageIds: [],
+                    deliveryUnverified: false,
+                    requiresAdminResync: false
+                )
+            }
+            groupRecoveryStatuses[groupIdHex] = status
+            return status
         }
         func historyNotices(accountRef: String) async throws -> [HistoryNoticeFfi] {
             historyNoticesCallCount += 1
@@ -235,6 +267,8 @@
         ) throws -> ContentReportPageFfi {
             if after != nil { nextReportsGate?.passIfArmed() }
             contentReportRequests.append((groupIdHex, messageId, after))
+            if let contentReportsHandler { return try contentReportsHandler() }
+            if let contentReportsError { throw contentReportsError }
             return contentReportPage
         }
         func dismissReports(
@@ -947,6 +981,20 @@
 
             return SendSummaryFfi(published: 1, messageIds: ["group-profile"])
         }
+        func catchUpGroup(accountRef: String, groupIdHex: String, maxWaitMs: UInt32?) async throws
+            -> GroupCatchUpOutcomeFfi
+        {
+            catchUpGroupCalls.append(CatchUpGroupCall(groupIdHex: groupIdHex, maxWaitMs: maxWaitMs))
+            await catchUpGroupGate.passIfArmed()
+            if let catchUpGroupError { throw catchUpGroupError }
+            if catchUpGroupClearsRefusal,
+                catchUpGroupOutcome == .caughtUp || catchUpGroupOutcome == .notBehind,
+                case .GroupCatchingUp = groupChangeAdvisoryRefusals[groupIdHex]
+            {
+                groupChangeAdvisoryRefusals.removeValue(forKey: groupIdHex)
+            }
+            return catchUpGroupOutcome
+        }
         func acknowledgeGroupCatchingUp(accountRef: String, groupIdHex: String) async throws -> Bool {
             acknowledgeGroupChangeAdvisory(kind: "catchingUp", groupIdHex: groupIdHex) {
                 if case .GroupCatchingUp = $0 { true } else { false }
@@ -1086,6 +1134,10 @@
         }
     }
 
+    nonisolated struct CatchUpGroupCall: Equatable, Sendable {
+        let groupIdHex: String
+        let maxWaitMs: UInt32?
+    }
     struct UpdatedGroupAvatar: Equatable {
         let groupIdHex: String
         let url: String?
