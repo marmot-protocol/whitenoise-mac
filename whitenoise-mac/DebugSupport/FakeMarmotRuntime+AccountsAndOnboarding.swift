@@ -537,6 +537,7 @@
             onboardingState = nil
         }
         func recoverOnboarding(accountRef: String, acknowledgeLatestOnlyEvidence: Bool) async throws -> String {
+            recordedStateLock.withLock { _recoveryCalls.append((accountRef, acknowledgeLatestOnlyEvidence)) }
             guard let epoch = onboardingState?.recoveryEpoch else { throw FakeMarmotRuntimeError.unused }
             return epoch
         }

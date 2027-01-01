@@ -447,8 +447,17 @@ import Testing
             let replay = try #require(await host.steadyDrawing())
             #expect(DrawnText.contains(failure, in: replay))
 
+            // A successful response advances the revision. Check the original checkpoint
+            // while the new attempt is still in flight, before that response can hide the error.
             runtime.onboardingState = checkpoint
-            await retry()
+            runtime.onboardingRetryGate.isEnabled = true
+            let attempt = Task { await retry() }
+            await runtime.onboardingRetryGate.waitUntilReached()
+            let pending = await host.steadyDrawing()
+            runtime.onboardingRetryGate.release()
+            await attempt.value
+            let progress = try #require(pending)
+            #expect(!DrawnText.contains(failure, in: progress))
             let updated = try #require(await host.steadyDrawing())
             #expect(!DrawnText.contains(failure, in: updated))
         }

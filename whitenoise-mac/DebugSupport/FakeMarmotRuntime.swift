@@ -401,6 +401,10 @@
         /// is reported.
         var beginOnboardingError: Error?
         var onboardingDiscoveryRelayUpdates: [[String]] = []
+        var _recoveryCalls: [(accountRef: String, acknowledged: Bool)] = []
+        var recoveryCalls: [(accountRef: String, acknowledged: Bool)] {
+            recordedStateLock.withLock { _recoveryCalls }
+        }
         var cancelOnboardingCallCount = 0
         var beforeOnboardingCancel: (@Sendable () async throws -> Void)?
         var runOnboardingCallCount = 0
