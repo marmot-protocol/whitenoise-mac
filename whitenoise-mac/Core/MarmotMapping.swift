@@ -1533,3 +1533,79 @@ nonisolated extension MessageReaction {
         }
     }
 }
+
+/// Per-chat notification mode backed by MDK's `ChatNotificationModeFfi`.
+nonisolated enum ChatNotificationMode: String, CaseIterable, Identifiable, Sendable, Equatable, Hashable {
+    case all
+    case directMentionsOnly
+
+    var id: String { rawValue }
+
+    init(ffi: ChatNotificationModeFfi) {
+        switch ffi {
+        case .all:
+            self = .all
+        case .directMentionsOnly:
+            self = .directMentionsOnly
+        }
+    }
+
+    var ffi: ChatNotificationModeFfi {
+        switch self {
+        case .all:
+            .all
+        case .directMentionsOnly:
+            .directMentionsOnly
+        }
+    }
+
+    var titleKey: String {
+        switch self {
+        case .all:
+            "All Messages"
+        case .directMentionsOnly:
+            "Only Direct Mentions"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .all:
+            "bell"
+        case .directMentionsOnly:
+            "at"
+        }
+    }
+
+    /// Whether the UI exposes per-chat notification mode controls (`All Messages` /
+    /// `Only Direct Mentions`) for `chat`.
+    ///
+    /// Restricted to group conversations: in 1:1 direct messages peers rarely `@mention` each
+    /// other, so DMs keep ordinary Mute/Unmute controls while MDK's generic per-chat API and
+    /// any existing persisted preferences remain untouched.
+    nonisolated static func isSupported(for chat: ChatItem) -> Bool {
+        !chat.isDirect
+    }
+}
+
+/// Value projection of MDK's `ChatNotificationSettingsFfi` for one chat.
+nonisolated struct ChatNotificationSettings: Equatable, Sendable {
+    let groupIdHex: String
+    let muted: Bool
+    let mutedUntilMs: Int64?
+    let mode: ChatNotificationMode
+
+    init(groupIdHex: String, muted: Bool, mutedUntilMs: Int64?, mode: ChatNotificationMode) {
+        self.groupIdHex = groupIdHex
+        self.muted = muted
+        self.mutedUntilMs = mutedUntilMs
+        self.mode = mode
+    }
+
+    init(ffi: ChatNotificationSettingsFfi) {
+        self.groupIdHex = ffi.groupIdHex
+        self.muted = ffi.muted
+        self.mutedUntilMs = ffi.mutedUntilMs
+        self.mode = ChatNotificationMode(ffi: ffi.mode)
+    }
+}

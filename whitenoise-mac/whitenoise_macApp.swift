@@ -536,6 +536,18 @@ struct whitenoise_macApp: App {
                 guard let workspace else { return false }
                 return workspace.isRecordingVoiceMessage || workspace.isPreparingVoiceRecording
             },
+            chatNotificationsMuteDidChange: { [weak workspace] in
+                guard let workspace, let accountID = activatingAccountID,
+                    workspace.activeAccountId == accountID
+                else { return }
+                await workspace.reloadChats(forceFreshSnapshot: true)
+            },
+            chatNotificationsErrorDidOccur: { [weak workspace] message in
+                guard let workspace, let accountID = activatingAccountID,
+                    workspace.activeAccountId == accountID
+                else { return }
+                workspace.setBackgroundStatus(message)
+            },
             // Auto-Read starts by itself only in the chat the person has in front of them.
             isConversationVisible: { [weak workspace, weak appLock] groupIdHex in
                 guard let workspace, workspace.activeAccountId == activatingAccountID, appLock?.isLocked != true

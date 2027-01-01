@@ -41,8 +41,9 @@ extension WorkspaceState {
         }
     }
 
-    func setChatMuted(_ chat: ChatItem, duration: TimeInterval?) async {
-        guard let client, let activeAccount, !mutatingChatPreferenceIds.contains(chat.id) else { return }
+    @discardableResult
+    func setChatMuted(_ chat: ChatItem, duration: TimeInterval?) async -> ChatNotificationSettings? {
+        guard let client, let activeAccount, !mutatingChatPreferenceIds.contains(chat.id) else { return nil }
         let accountId = activeAccount.id
         let mutedUntilMs = duration.map {
             Int64((Date().timeIntervalSince1970 + $0) * 1_000)
@@ -50,39 +51,46 @@ extension WorkspaceState {
         mutatingChatPreferenceIds.insert(chat.id)
         defer { mutatingChatPreferenceIds.remove(chat.id) }
         do {
-            _ = try await FFIExecutor.run {
+            let updatedFfi = try await FFIExecutor.run {
                 try client.setChatMuted(
                     accountRef: activeAccount.accountRef,
                     groupIdHex: chat.id,
                     mutedUntilMs: mutedUntilMs
                 )
             }
-            guard activeAccountId == accountId else { return }
+            guard activeAccountId == accountId else { return nil }
+            let updated = ChatNotificationSettings(ffi: updatedFfi)
             await reloadChats(forceFreshSnapshot: true)
+            return updated
         } catch {
-            guard activeAccountId == accountId else { return }
+            guard activeAccountId == accountId else { return nil }
             let message = UserFacingError.message(for: error)
             lastError = message
             setBackgroundStatus(message)
+            return nil
         }
     }
 
-    func clearChatMuted(_ chat: ChatItem) async {
-        guard let client, let activeAccount, !mutatingChatPreferenceIds.contains(chat.id) else { return }
+    @discardableResult
+    func clearChatMuted(_ chat: ChatItem) async -> ChatNotificationSettings? {
+        guard let client, let activeAccount, !mutatingChatPreferenceIds.contains(chat.id) else { return nil }
         let accountId = activeAccount.id
         mutatingChatPreferenceIds.insert(chat.id)
         defer { mutatingChatPreferenceIds.remove(chat.id) }
         do {
-            _ = try await FFIExecutor.run {
+            let updatedFfi = try await FFIExecutor.run {
                 try client.clearChatMuted(accountRef: activeAccount.accountRef, groupIdHex: chat.id)
             }
-            guard activeAccountId == accountId else { return }
+            guard activeAccountId == accountId else { return nil }
+            let updated = ChatNotificationSettings(ffi: updatedFfi)
             await reloadChats(forceFreshSnapshot: true)
+            return updated
         } catch {
-            guard activeAccountId == accountId else { return }
+            guard activeAccountId == accountId else { return nil }
             let message = UserFacingError.message(for: error)
             lastError = message
             setBackgroundStatus(message)
+            return nil
         }
     }
 

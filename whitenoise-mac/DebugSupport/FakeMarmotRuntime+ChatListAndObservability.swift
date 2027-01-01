@@ -588,45 +588,163 @@
             if let setChatManuallyUnreadError { throw setChatManuallyUnreadError }
             return nil
         }
-        func chatNotificationSettings(accountRef: String, groupIdHex: String) throws -> ChatNotificationSettingsFfi {
-            ChatNotificationSettingsFfi(
-                accountRef: accountRef,
-                accountIdHex: accountRef,
-                groupIdHex: groupIdHex,
-                muted: false,
-                mutedUntilMs: nil,
-                updatedAtMs: 0,
-                mode: .all
-            )
+        private func chatNotificationSettingsKey(accountRef: String, groupIdHex: String) -> String {
+            "\(accountRef)\u{1F}\(groupIdHex.lowercased())"
         }
+
+        private func accountIdHex(forAccountRef accountRef: String) -> String {
+            storedAccounts.first { $0.label == accountRef || $0.accountIdHex == accountRef }?.accountIdHex
+                ?? accountRef
+        }
+
+        private func currentChatNotificationNowMs() -> Int64 {
+            chatNotificationNowMs?() ?? Int64(Date().timeIntervalSince1970 * 1_000)
+        }
+
+        func installChatNotificationSettings(
+            accountRef: String,
+            groupIdHex: String,
+            muted: Bool = false,
+            mutedUntilMs: Int64? = nil,
+            mode: ChatNotificationModeFfi = .all,
+            updatedAtMs: Int64 = 0
+        ) {
+            let key = chatNotificationSettingsKey(accountRef: accountRef, groupIdHex: groupIdHex)
+            let record = ChatNotificationSettingsFfi(
+                accountRef: accountRef,
+                accountIdHex: accountIdHex(forAccountRef: accountRef),
+                groupIdHex: groupIdHex,
+                muted: muted,
+                mutedUntilMs: muted ? mutedUntilMs : nil,
+                updatedAtMs: updatedAtMs,
+                mode: mode
+            )
+            recordedStateLock.withLock {
+                chatNotificationSettingsByKey[key] = record
+            }
+        }
+
+        func chatNotificationSettings(accountRef: String, groupIdHex: String) throws -> ChatNotificationSettingsFfi {
+            let hook = recordedStateLock.withLock { () -> (@Sendable (String, String) -> Void)? in
+                chatNotificationSettingsCallCount += 1
+                return onChatNotificationSettingsRead
+            }
+            hook?(accountRef, groupIdHex)
+            if let chatNotificationSettingsError { throw chatNotificationSettingsError }
+            let key = chatNotificationSettingsKey(accountRef: accountRef, groupIdHex: groupIdHex)
+            let nowMs = currentChatNotificationNowMs()
+            return recordedStateLock.withLock {
+                guard var stored = chatNotificationSettingsByKey[key] else {
+                    return ChatNotificationSettingsFfi(
+                        accountRef: accountRef,
+                        accountIdHex: accountIdHex(forAccountRef: accountRef),
+                        groupIdHex: groupIdHex,
+                        muted: false,
+                        mutedUntilMs: nil,
+                        updatedAtMs: 0,
+                        mode: .all
+                    )
+                }
+                // Mirror MDK timed-mute expiry: once `mutedUntilMs` passes, mute clears while
+                // keeping the saved `mode` intact.
+                if stored.muted, let untilMs = stored.mutedUntilMs, nowMs >= untilMs {
+                    stored = ChatNotificationSettingsFfi(
+                        accountRef: stored.accountRef,
+                        accountIdHex: stored.accountIdHex,
+                        groupIdHex: stored.groupIdHex,
+                        muted: false,
+                        mutedUntilMs: nil,
+                        updatedAtMs: stored.updatedAtMs,
+                        mode: stored.mode
+                    )
+                    chatNotificationSettingsByKey[key] = stored
+                }
+                return stored
+            }
+        }
+
         func setChatMuted(accountRef: String, groupIdHex: String, mutedUntilMs: Int64?) throws
             -> ChatNotificationSettingsFfi
         {
-            setChatMutedCallCount += 1
-            lastMutedUntilMs = mutedUntilMs
+            recordedStateLock.withLock {
+                setChatMutedCallCount += 1
+                lastMutedUntilMs = mutedUntilMs
+            }
             if let setChatMutedError { throw setChatMutedError }
-            return ChatNotificationSettingsFfi(
-                accountRef: accountRef,
-                accountIdHex: accountRef,
-                groupIdHex: groupIdHex,
-                muted: true,
-                mutedUntilMs: mutedUntilMs,
-                updatedAtMs: 0,
-                mode: .all
-            )
+            let key = chatNotificationSettingsKey(accountRef: accountRef, groupIdHex: groupIdHex)
+            let nowMs = currentChatNotificationNowMs()
+            return recordedStateLock.withLock {
+                let existingMode = chatNotificationSettingsByKey[key]?.mode ?? .all
+                let updated = ChatNotificationSettingsFfi(
+                    accountRef: accountRef,
+                    accountIdHex: accountIdHex(forAccountRef: accountRef),
+                    groupIdHex: groupIdHex,
+                    muted: true,
+                    mutedUntilMs: mutedUntilMs,
+                    updatedAtMs: nowMs,
+                    mode: existingMode
+                )
+                chatNotificationSettingsByKey[key] = updated
+                return updated
+            }
         }
+
         func clearChatMuted(accountRef: String, groupIdHex: String) throws -> ChatNotificationSettingsFfi {
-            clearChatMutedCallCount += 1
+            recordedStateLock.withLock {
+                clearChatMutedCallCount += 1
+            }
             if let clearChatMutedError { throw clearChatMutedError }
-            return ChatNotificationSettingsFfi(
-                accountRef: accountRef,
-                accountIdHex: accountRef,
-                groupIdHex: groupIdHex,
-                muted: false,
-                mutedUntilMs: nil,
-                updatedAtMs: 0,
-                mode: .all
-            )
+            let key = chatNotificationSettingsKey(accountRef: accountRef, groupIdHex: groupIdHex)
+            let nowMs = currentChatNotificationNowMs()
+            return recordedStateLock.withLock {
+                let existingMode = chatNotificationSettingsByKey[key]?.mode ?? .all
+                let updated = ChatNotificationSettingsFfi(
+                    accountRef: accountRef,
+                    accountIdHex: accountIdHex(forAccountRef: accountRef),
+                    groupIdHex: groupIdHex,
+                    muted: false,
+                    mutedUntilMs: nil,
+                    updatedAtMs: nowMs,
+                    mode: existingMode
+                )
+                chatNotificationSettingsByKey[key] = updated
+                return updated
+            }
+        }
+
+        func setChatNotificationMode(accountRef: String, groupIdHex: String, mode: ChatNotificationModeFfi) throws
+            -> ChatNotificationSettingsFfi
+        {
+            recordedStateLock.withLock {
+                setChatNotificationModeCallCount += 1
+                setChatNotificationModeCalls.append((accountRef, groupIdHex, mode))
+            }
+            if let setChatNotificationModeError { throw setChatNotificationModeError }
+            let key = chatNotificationSettingsKey(accountRef: accountRef, groupIdHex: groupIdHex)
+            let nowMs = currentChatNotificationNowMs()
+            let updated = recordedStateLock.withLock { () -> ChatNotificationSettingsFfi in
+                let existing = chatNotificationSettingsByKey[key]
+                var muted = existing?.muted ?? false
+                var mutedUntilMs = existing?.mutedUntilMs
+                if muted, let untilMs = mutedUntilMs, nowMs >= untilMs {
+                    muted = false
+                    mutedUntilMs = nil
+                }
+                let updated = ChatNotificationSettingsFfi(
+                    accountRef: accountRef,
+                    accountIdHex: accountIdHex(forAccountRef: accountRef),
+                    groupIdHex: groupIdHex,
+                    muted: muted,
+                    mutedUntilMs: mutedUntilMs,
+                    updatedAtMs: existing?.updatedAtMs ?? 0,
+                    mode: mode
+                )
+                chatNotificationSettingsByKey[key] = updated
+                return updated
+            }
+            let hook = recordedStateLock.withLock { onSetChatNotificationMode }
+            hook?(accountRef, groupIdHex, mode)
+            return updated
         }
         func setChatPinned(accountRef: String, groupIdHex: String, pinned: Bool) throws -> ChatPinStateFfi {
             setChatPinnedCalls.append((accountRef, groupIdHex, pinned))

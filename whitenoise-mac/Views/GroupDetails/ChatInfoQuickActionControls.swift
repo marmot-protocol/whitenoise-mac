@@ -128,11 +128,15 @@ struct ChatInfoGlassMenu<Content: View>: View {
     }
 }
 
-/// The Mute menu: while muted, Off first (the bell, unmuting), then the fixed lengths, each with a
-/// clock, then the mute with no end, with the muted bell (Chat Info's menus carry a symbol on every
-/// item).
+/// The Mute menu: while muted, Off first (the bell, unmuting), optional per-chat notification mode
+/// choices (`All Messages` / `Only Direct Mentions`), then the fixed lengths, each with a clock,
+/// then the mute with no end, with the muted bell (Chat Info's menus carry a symbol on every item).
 struct ChatMuteMenuItems: View {
     @Environment(\.locale) private var locale
+    /// Current unmuted notification mode, if loaded from MDK.
+    var currentMode: ChatNotificationMode? = nil
+    /// Selects `All Messages` or `Only Direct Mentions`.
+    var onSelectMode: ((ChatNotificationMode) -> Void)? = nil
     /// Mutes for the interval, or until turned back on for `nil`.
     let onMute: (TimeInterval?) -> Void
     /// Set while the chat is muted: draws Off, which unmutes (M-172).
@@ -143,6 +147,19 @@ struct ChatMuteMenuItems: View {
         Group {
             if let onUnmute {
                 Button(L10n.string("Off", locale: locale), systemImage: "bell", action: onUnmute)
+                Divider()
+            }
+
+            if let onSelectMode {
+                ForEach(ChatNotificationMode.allCases) { mode in
+                    let isSelected = onUnmute == nil && currentMode == mode
+                    Button(
+                        L10n.string(mode.titleKey, locale: locale),
+                        systemImage: isSelected ? "checkmark" : mode.systemImage
+                    ) {
+                        onSelectMode(mode)
+                    }
+                }
                 Divider()
             }
 

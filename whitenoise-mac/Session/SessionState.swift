@@ -95,6 +95,8 @@ final class SessionState {
         globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
         openAttachmentSource: (@MainActor (_ groupIdHex: String, _ messageIdHex: String) async -> Void)? = nil,
         isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false },
+        chatNotificationsMuteDidChange: @escaping @MainActor () async -> Void = {},
+        chatNotificationsErrorDidOccur: @escaping @MainActor (String) -> Void = { _ in },
         isConversationVisible: @escaping @MainActor (_ groupIdHex: String) -> Bool = { _ in false },
         isMessageHidden: @escaping @MainActor (_ groupIdHex: String, _ messageId: String) -> Bool = { _, _ in false }
     ) async {
@@ -125,6 +127,8 @@ final class SessionState {
             globalMessageSearchNicknames: globalMessageSearchNicknames,
             openAttachmentSource: openAttachmentSource,
             isRecordingVoiceMessage: isRecordingVoiceMessage,
+            chatNotificationsMuteDidChange: chatNotificationsMuteDidChange,
+            chatNotificationsErrorDidOccur: chatNotificationsErrorDidOccur,
             isConversationVisible: isConversationVisible,
             isMessageHidden: isMessageHidden
         )

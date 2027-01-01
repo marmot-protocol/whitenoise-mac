@@ -44,20 +44,48 @@ struct GroupDetailsQuickActionsRow: View {
         ChatInfoQuickActionsLayout {
             // One native menu either way: the durations, and while muted the pill is filled and the
             // menu leads with Off, which unmutes (M-172).
+            let chatNotifications =
+                ChatNotificationMode.isSupported(for: chat) ? session.accountScope?.chatNotifications : nil
+            let notificationMode = chatNotifications?.mode(for: chat.id)
+            let muteHelp = Self.muteHelp(for: chat, notificationMode: notificationMode, locale: locale)
             ChatInfoQuickAction(caption: L10n.string(chat.muted ? "Unmute" : "Mute", locale: locale)) {
                 ChatInfoGlassMenu(
                     symbol: chat.muted ? "bell.slash" : "bell",
-                    help: L10n.string(chat.muted ? "Unmute" : "Mute", locale: locale),
+                    help: muteHelp,
                     isFilled: chat.muted
                 ) {
                     ChatMuteMenuItems(
-                        onMute: { interval in
-                            Task { await workspace.setChatMuted(chat, duration: interval) }
+                        currentMode: notificationMode,
+                        onSelectMode: chatNotifications.map { controller in
+                            { mode in
+                                Task {
+                                    await controller.setMode(mode, for: chat.id, clearMuteIfNeeded: chat.muted)
+                                }
+                            }
                         },
-                        onUnmute: chat.muted ? { Task { await workspace.clearChatMuted(chat) } } : nil
+                        onMute: { interval in
+                            Task {
+                                let version = chatNotifications?.currentMutationVersion(for: chat.id)
+                                if let updated = await workspace.setChatMuted(chat, duration: interval) {
+                                    chatNotifications?.record(updated, expectedVersion: version)
+                                }
+                            }
+                        },
+                        onUnmute: chat.muted
+                            ? {
+                                Task {
+                                    let version = chatNotifications?.currentMutationVersion(for: chat.id)
+                                    if let updated = await workspace.clearChatMuted(chat) {
+                                        chatNotifications?.record(updated, expectedVersion: version)
+                                    }
+                                }
+                            } : nil
                     )
                 }
-                .disabled(workspace.isMutatingChatPreferences(chat))
+                .disabled(
+                    workspace.isMutatingChatPreferences(chat)
+                        || chatNotifications?.isMutating(groupIdHex: chat.id) == true
+                )
                 .accessibilityIdentifier("inspector.action.mute")
             }
 
@@ -115,6 +143,14 @@ struct GroupDetailsQuickActionsRow: View {
             }
         }
         // Another chat, or Chat Info closing, takes the Custom… panel with it.
+        .task(
+            id: session.accountScope.map {
+                "\($0.chatNotifications.accountId):\(chat.id):\(ChatNotificationMode.isSupported(for: chat))"
+            }
+        ) {
+            guard ChatNotificationMode.isSupported(for: chat) else { return }
+            await session.accountScope?.chatNotifications.loadIfNeeded(groupIdHex: chat.id, expectedMuted: chat.muted)
+        }
         .onDisappear { customDurationPanel.close() }
         .onChange(of: timer.canSet) { _, canSet in
             if !canSet { customDurationPanel.close() }
@@ -137,6 +173,18 @@ struct GroupDetailsQuickActionsRow: View {
                 )
             }
         }
+    }
+
+    // MARK: Mute
+
+    static func muteHelp(for chat: ChatItem, notificationMode: ChatNotificationMode?, locale: Locale) -> String {
+        if chat.muted {
+            return L10n.string("Unmute", locale: locale)
+        }
+        if ChatNotificationMode.isSupported(for: chat), notificationMode == .directMentionsOnly {
+            return L10n.string("Notifications: Only Direct Mentions", locale: locale)
+        }
+        return L10n.string("Mute", locale: locale)
     }
 
     // MARK: Archive
