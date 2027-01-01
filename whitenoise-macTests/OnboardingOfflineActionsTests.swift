@@ -68,34 +68,51 @@ import Testing
     }
 
     private func expectOfflineHold(pressing press: Press, starts hasStarted: () -> Bool) async {
+        let initialMode = workspace.authenticationMode
+        var card = CGRect.zero
         let hosted = HostedViewWindow(
-            OnboardingView(model: nil)
+            OnboardingView(model: nil, chatLinkNotice: ChatLinkNoticeViewModel())
                 .environment(\.onboardingPresentation, .sheet)
                 .environment(\.locale, Locale(identifier: "en"))
                 .environment(workspace)
-                .environment(SessionState()),
+                .environment(SessionState())
+                .onGeometryChange(for: CGRect.self) {
+                    $0.frame(in: .global)
+                } action: {
+                    card = $0
+                },
             size: CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
         )
         defer { hosted.close() }
 
+        // Stop the click sweep even if a different button answered, such as Sign Up on Welcome.
+        func didAct() -> Bool { hasStarted() || workspace.authenticationMode != initialMode }
         #expect(await hosted.steadyDrawing() != nil)
-        #expect(await perform(press, in: hosted, until: hasStarted))
-        let startedOffline = await hosted.settle(timeout: .milliseconds(500), until: hasStarted)
-        #expect(!startedOffline, "the action ran offline")
+        let offlineCard = card
+        #expect(await perform(press, in: hosted, card: offlineCard, until: didAct))
+        let startedOffline = await hosted.settle(timeout: .milliseconds(500), until: didAct)
+        #expect(!startedOffline, "Offline card \(offlineCard) reached \(workspace.authenticationMode)")
+        guard !startedOffline else { return }
 
         workspace.isOffline = false
         #expect(await hosted.steadyDrawing() != nil)
-        #expect(await perform(press, in: hosted, until: hasStarted))
+        #expect(!didAct(), "Reconnecting started the action without a press")
+        let onlineCard = card
+        #expect(await perform(press, in: hosted, card: onlineCard, until: didAct))
         let startedOnline = await hosted.settle(until: hasStarted)
-        #expect(startedOnline, "the action did not run once online")
+        #expect(
+            startedOnline, "Online card \(onlineCard) did not start the action, mode \(workspace.authenticationMode)")
     }
 
-    private func perform(_ press: Press, in hosted: HostedViewWindow, until hasStarted: () -> Bool) async -> Bool {
+    private func perform(
+        _ press: Press, in hosted: HostedViewWindow, card: CGRect, until hasStarted: () -> Bool
+    ) async -> Bool {
         switch press {
         case .firstEnabledAction:
-            let size = CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
-            for y in stride(from: size.height / 2, to: size.height, by: 12) {
-                hosted.click(at: CGPoint(x: size.width / 2, y: y))
+            // The sheet hugs its contents, and removing the offline pill can move both buttons.
+            guard !card.isEmpty else { return false }
+            for y in stride(from: card.midY, to: card.maxY, by: 12) {
+                hosted.click(at: CGPoint(x: card.midX, y: y))
                 if await hosted.settle(timeout: .milliseconds(50), until: hasStarted) { break }
             }
             return true

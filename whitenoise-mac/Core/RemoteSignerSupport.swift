@@ -302,48 +302,77 @@ final class RemoteSignerClipboardScrubber {
 /// Context-specific copy for NIP-46 pairing errors so declined, timed-out, offline,
 /// invalid/expired, and mismatched attempts each give clear next steps.
 nonisolated enum RemoteSignerErrorCopy {
+    nonisolated enum Context: Sendable {
+        case general, linkEntry, signIn, reconnect
+
+        /// Only a failed pairing attempt returns to an empty field. Link checks keep the input.
+        var needsLinkReentry: Bool { self == .signIn || self == .reconnect }
+    }
+
     static func message(for error: Error, locale: Locale = .current) -> String {
+        message(for: error, context: .general, locale: locale)
+    }
+
+    static func message(for error: Error, context: Context, locale: Locale = AppLanguage.currentLocale) -> String {
         if let nip46Error = error as? Nip46ErrorFfi {
-            return nip46Message(nip46Error, locale: locale)
+            return nip46Message(nip46Error, context: context, locale: locale)
         }
         if let marmotError = error as? MarmotKitError {
             switch marmotError {
             case .Nip46(let reason):
-                return nip46Message(reason, locale: locale)
+                return nip46Message(reason, context: context, locale: locale)
             case .AccountUnlinked:
                 return L10n.string(
                     "This Mac was unlinked from your profile. Delete the local profile to start over.",
                     locale: locale
                 )
             default:
-                return UserFacingError.message(for: error)
+                break
             }
         }
-        return UserFacingError.message(for: error)
+        let fallback = context.needsLinkReentry ? pairingFallback(locale: locale) : nil
+        return UserFacingError.message(for: error, fallback: fallback)
     }
 
-    private static func nip46Message(_ reason: Nip46ErrorFfi, locale: Locale) -> String {
+    private static func pairingFallback(locale: Locale) -> String {
+        L10n.string("White Noise couldn’t finish connecting. Enter a bunker link to try again.", locale: locale)
+    }
+
+    private static func nip46Message(_ reason: Nip46ErrorFfi, context: Context, locale: Locale) -> String {
         switch reason {
         case .Invalid:
             L10n.string(
-                "This bunker link is invalid or has expired. Create a new link in your signer and try again.",
+                context == .linkEntry
+                    ? "This bunker link is invalid or expired. Try again or paste a new link from your signer app."
+                    : "This bunker link is invalid or has expired. Create a new link in your signer and try again.",
                 locale: locale
             )
         case .Rejected:
-            L10n.string("Your signer declined the connection request.", locale: locale)
+            L10n.string(
+                context.needsLinkReentry
+                    ? "Your signer declined the request. To try again, enter a bunker link from your signer app."
+                    : "Your signer declined the connection request.",
+                locale: locale
+            )
         case .Timeout:
             L10n.string(
-                "Your signer didn’t answer in time. Open your signer, check its connection, and try again.",
+                context.needsLinkReentry
+                    ? "Your signer didn’t answer in time. Check that it’s open and online, then enter a bunker link."
+                    : "Your signer didn’t answer in time. Open your signer, check its connection, and try again.",
                 locale: locale
             )
         case .Unavailable, .RelayPublish, .Disconnected, .Busy:
             L10n.string(
-                "Couldn’t reach your signer. Check that it’s online and try again.",
+                context.needsLinkReentry
+                    ? "Couldn’t reach your signer. Check that it’s online, then enter a bunker link."
+                    : "Couldn’t reach your signer. Check that it’s online and try again.",
                 locale: locale
             )
         case .Mismatch:
             L10n.string(
-                "Your signer returned a different account than expected. Check the active account in your signer.",
+                context.needsLinkReentry
+                    ? "Your signer returned a different profile. Check the active profile in your signer app, then enter the correct bunker link."
+                    : "Your signer returned a different account than expected. Check the active account in your signer.",
                 locale: locale
             )
         case .LoggedOut:
@@ -354,19 +383,33 @@ nonisolated enum RemoteSignerErrorCopy {
         case .PermissionApprovalRequired:
             L10n.string("Review and approve the requested permissions to connect.", locale: locale)
         case .AccountBound:
-            L10n.string(
-                "This account is already connected to a remote signer. Replace or disconnect it first.",
-                locale: locale
-            )
+            switch context {
+            case .general, .linkEntry:
+                L10n.string(
+                    "This account is already connected to a remote signer. Replace or disconnect it first.",
+                    locale: locale
+                )
+            case .signIn:
+                L10n.string(
+                    "This profile is already connected to a remote signer. If you meant a different profile, enter its bunker link.",
+                    locale: locale
+                )
+            case .reconnect:
+                L10n.string("This profile is already connected to a remote signer.", locale: locale)
+            }
         case .ClientKeyInUse:
             L10n.string(
-                "This remote-signer key is already in use by another connection. Create a new bunker link and try again.",
+                context.needsLinkReentry
+                    ? "This connection key is already in use. Create a new bunker link in your signer app."
+                    : "This remote-signer key is already in use by another connection. Create a new bunker link and try again.",
                 locale: locale
             )
         case .Cancelled:
             L10n.string("Connection cancelled.", locale: locale)
         case .ProxyConfig, .Unsupported, .Storage, .RequestNotFound:
-            L10n.string("Something went wrong with your signer. Please try again.", locale: locale)
+            context.needsLinkReentry
+                ? pairingFallback(locale: locale)
+                : L10n.string("Something went wrong with your signer. Please try again.", locale: locale)
         }
     }
 }

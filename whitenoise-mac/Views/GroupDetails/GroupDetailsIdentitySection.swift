@@ -56,6 +56,7 @@ struct GroupDetailsIdentitySection: View {
                 initials: chat.title,
                 sanitizedPictureURL: GroupDetailsHeaderAvatar.sanitizedURL(snapshot: snapshot, fallback: chat),
                 localImagePayload: chat.groupImagePayload,
+                asset: chat.avatarAsset,
                 size: MessagesLayout.groupDetailsAvatarSize,
                 isSelected: false
             )

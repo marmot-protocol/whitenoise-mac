@@ -793,6 +793,7 @@ private struct MessageReactionReactorRowContent: View {
                 seed: row.reactor.accountIdHex,
                 initials: row.reactor.name,
                 sanitizedPictureURL: row.reactor.sanitizedPictureURL,
+                profileID: row.reactor.accountIdHex,
                 size: 32,
                 isSelected: false
             )

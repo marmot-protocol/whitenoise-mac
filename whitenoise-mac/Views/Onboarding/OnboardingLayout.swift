@@ -31,30 +31,15 @@ enum OnboardingLayout {
     /// rather than a desktop form's.
     static let contentWidth: CGFloat = 360
 
-    /// Between the block above the actions — the sign-in pane's key field, the sign-up pane's form
-    /// — and the actions themselves. Wider than `actionSpacing` so a field and the button that
-    /// submits it do not read as two members of one stack.
-    ///
-    /// 16 rather than the 24 it started at. On both panes the thing directly above the button is
-    /// `OnboardingMessageLine`, whose empty reserved slot is already 32pt of air; 24 on top of that
-    /// put the sign-up pane's Create profile 76pt below the last field it submits, which reads as
-    /// the button having come loose from the form rather than as breathing room. 16 still clears
-    /// `actionSpacing` by the margin this needs to stay a different kind of gap from the one
-    /// between two stacked buttons.
-    static let contentToActionsSpacing: CGFloat = 16
+    /// The hero, content and actions are separate groups. Keep related fields, notices and
+    /// stacked buttons closer together within each group (M-226).
+    static let groupSpacing: CGFloat = 24
+    static let itemSpacing: CGFloat = 12
+    static let contentToActionsSpacing = groupSpacing
+    static let actionSpacing = itemSpacing
+    static let titledHeroToContentSpacing = groupSpacing
 
-    /// Between stacked actions. Flutter's `WnAuthButtonsContainer` puts `Gap(12.h)` between its
-    /// two auth buttons; this is that gap.
-    static let actionSpacing: CGFloat = 12
-
-    /// Between the welcome and sign-in heroes (mark, title, one line) and the column under them.
-    /// Fixed: with a title under the mark the hero and the actions are one stack, centred together
-    /// in the window.
-    static let titledHeroToContentSpacing: CGFloat = 28
-
-    /// The heading under a small mark (Sign In, the account-setup checklist). The welcome pane's
-    /// app name, under the large mark, keeps the larger title: it is the app's name, not a pane
-    /// heading.
+    /// The heading below the compact mark. Welcome and Sign In use a larger title for the app name.
     static let paneHeadingFont: Font = .title2.weight(.semibold)
 
     /// Between the mark and the title under it, and the title and its secondary line.
@@ -69,16 +54,8 @@ enum OnboardingLayout {
     /// is no longer a height budget, only the size the avatar reads well at beside the form.
     static let signUpAvatarSize: CGFloat = 76
 
-    /// Between the sign-up hero and the form under it.
-    ///
-    /// Fixed: this hero is the face the form immediately under it is describing, and the avatar,
-    /// the `Add photo` pill and the notice that says where the photo ends up are one paragraph.
-    ///
-    /// 20, the setup profile step's gap under the same avatar, and the gap the privacy note keeps
-    /// to the Name field below it, so the note sits evenly between the photo control and the form.
-    /// It is well above the 10pt between the avatar and its own pill, so the pill still reads as
-    /// belonging to the avatar rather than to the box under it.
-    static let signUpHeroToContentSpacing: CGFloat = 20
+    /// Between the avatar controls and the profile form.
+    static let signUpHeroToContentSpacing = groupSpacing
 
     /// Between the avatar and the `Add photo` pill under it. `wn-ios-prototype` uses a bare
     /// `.padding(.top)` — the system's 16 on a phone — and the pill here is the smaller of the
@@ -91,10 +68,10 @@ enum OnboardingLayout {
     static let signUpPhotoPillControlSize: ControlSize = .large
 
     /// Between one labelled field and the next.
-    static let fieldSpacing: CGFloat = 16
+    static let fieldSpacing = itemSpacing
 
-    /// Between the sign-up pane's title block and the first field.
-    static let titleToFieldsSpacing: CGFloat = 20
+    /// Between the profile fields and their privacy note.
+    static let titleToFieldsSpacing = WNInputMetrics.labelSpacing
 
     /// How many lines the About field shows before it scrolls. Three, the same as the prototype's
     /// `lineLimit(3...6)` floor — a bio is a sentence or two, and every extra line here is a line
@@ -106,29 +83,42 @@ enum OnboardingLayout {
     /// Also the startup splash's mark, so the splash hands over to Welcome without a size change.
     static let markWidth: CGFloat = 152
 
-    /// The small mark the sign-in and account-setup panes stand under their heading.
-    static let smallMarkWidth: CGFloat = 72
-
-    /// The mark on the account-setup pane. Smaller than the welcome and sign-in panes' mark: that
-    /// pane carries a header, the step tracker and a card above its buttons, and all of it has to
-    /// fit the 620pt window. Still the same mark in the same place, so moving from Sign In to the
-    /// setup reads as the same screen moving on rather than a new one opening.
+    /// The mark above setup and remote signer headings. At 40 pt tall it leaves room for
+    /// the signer approval prompt below the checklist.
+    static let smallMarkWidth: CGFloat = 52
     static let accountSetupMarkWidth: CGFloat = smallMarkWidth
 
-    /// Between the account-setup hero (the mark over its heading) and the checklist under it,
-    /// capped for the same reason as the mark's size: the column under it is tall.
-    static let accountSetupHeroToContentSpacing: CGFloat = 24
+    /// Between the account-setup hero and the checklist under it.
+    static let accountSetupHeroToContentSpacing = groupSpacing
 
     /// Between the account-setup pane's card and message line.
-    static let accountSetupSectionSpacing: CGFloat = 16
+    static let accountSetupSectionSpacing = itemSpacing
 
     // MARK: - The onboarding card (M-108)
 
-    /// The card's one size, the same on every pane and in the Add Profile sheet (M-108): portrait,
-    /// as Xcode's welcome card is. A pane shorter than the card sits in its middle; a taller one
-    /// scrolls inside it.
+    /// The window and native onboarding sheets fit each pane within the same bounds (M-230).
     static let cardWidth: CGFloat = 480
+    static let minimumCardHeight: CGFloat = 400
     static let cardHeight: CGFloat = 680
+
+    /// Centre the first pane in the saved window, leaving room for the tallest pane below
+    /// its header. After a drag, scroll sooner if there's less room below the header.
+    static func windowFrame(for size: CGSize, in visible: CGRect?, from old: CGRect, isInitial: Bool) -> CGRect {
+        var x = isInitial ? (old.midX - size.width / 2).rounded() : old.minX
+        var top = isInitial ? (old.midY + size.height / 2).rounded() : old.maxY
+        var limit = cardHeight
+        if let visible {
+            let room = isInitial ? cardHeight : minimumCardHeight
+            // Respect a user dragging the window across the edge between displays.
+            if isInitial || old.maxX <= visible.minX || old.minX >= visible.maxX {
+                x = max(visible.minX, min(x, visible.maxX - size.width))
+            }
+            top = min(visible.maxY, max(top, visible.minY + room))
+            limit = min(cardHeight, (top - visible.minY).rounded(.down))
+        }
+        let height = min(size.height, limit)
+        return CGRect(x: x, y: top - height, width: size.width, height: height)
+    }
 
     /// The card's corners where it stands over a window rather than being one. As the window or a
     /// sheet, the system draws the corners and the shadow.
@@ -138,8 +128,8 @@ enum OnboardingLayout {
     /// bottom: the inset Xcode's welcome card gives its ✕.
     static let cardEdgeInset: CGFloat = 20
 
-    /// Between the header row and the hero under it.
-    static let cardHeaderToHeroSpacing: CGFloat = 8
+    /// Keep the first item as far from the header as the last action is from the bottom.
+    static let cardHeaderToHeroSpacing = cardBottomInset
 
     /// Under the last action, to the card's bottom edge.
     static let cardBottomInset: CGFloat = 40

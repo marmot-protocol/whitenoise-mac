@@ -2,23 +2,29 @@
 //  OnboardingSignInView.swift
 //  whitenoise-mac
 //
-//  The second onboarding pane: paste a key, get in.
+//  Sign in with a private key or review a remote signer's permissions.
 //
 
 import SwiftUI
 
-/// Sign In keeps the Welcome mark and name above the private-key field. The card header holds
-/// Back and the pane title. A hint or error sits under the field, above the Sign In button.
-///
-/// Like the prototype, the field takes a private key only — `LoginIdentityDraft` decides that,
-/// and an `npub1…` is refused there rather than handed to the core. The QR scanner the prototype
-/// offers beside the field is left out — it exists because a phone cannot be pasted into
-/// from a desktop, and here ⌘V and the field's own paste accessory cover it.
+extension EnvironmentValues {
+    @Entry var submittedPastedLink: Binding<Bool> = .constant(false)
+}
+
+/// The same masked field accepts a private key or a bunker link. A link changes the labels
+/// in place and Continue opens permission review (M-227).
 struct OnboardingSignInView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
+    @Environment(\.submittedPastedLink) private var submittedPastedLink
 
     var addProfile: AddProfileSheetModel?
+    @State private var actionHeight: CGFloat = 0
+    @State private var feedbackHeight = OnboardingMessageLine.singleLineReservedHeight
+
+    private var isCheckingLink: Bool {
+        submittedPastedLink.wrappedValue && workspace.authenticationMode == .remoteSigner
+    }
 
     private var draft: LoginIdentityDraft {
         LoginIdentityDraft(workspace.loginIdentity)
@@ -26,10 +32,6 @@ struct OnboardingSignInView: View {
 
     private var bunkerDraft: BunkerLinkDraft {
         BunkerLinkDraft(workspace.loginIdentity)
-    }
-
-    private var looksLikeBunkerLink: Bool {
-        BunkerLinkDraft.looksLikeBunkerLink(workspace.loginIdentity)
     }
 
     /// Offline, the key can still be pasted, but nothing is sent until the connection is back.
@@ -49,11 +51,12 @@ struct OnboardingSignInView: View {
     /// the replacement key pasted into the empty field it leaves behind would inherit the previous
     /// key's error. `LoginIdentityDraft.showsLastAttemptError` is what decides that the complaint
     /// is no longer about what is in the field.
-    private var message: String? {
-        if looksLikeBunkerLink {
+    private func message(isBunkerLink: Bool) -> String? {
+        if isCheckingLink { return nil }
+        if isBunkerLink {
             return bunkerDraft.isSubmittable
                 ? nil
-                : L10n.string("That bunker link isn’t valid. Check it and try again.")
+                : L10n.string("That bunker link isn’t valid. Copy it again from your signer.")
         }
         if draft == .invalid {
             return L10n.string("That private key isn’t valid. Check it and try again.")
@@ -63,9 +66,19 @@ struct OnboardingSignInView: View {
 
     var body: some View {
         @Bindable var workspace = workspace
+        let isBunkerLink = isCheckingLink || BunkerLinkDraft.looksLikeBunkerLink(workspace.loginIdentity)
+        let hint = isBunkerLink ? "You’ll review permissions before connecting." : "It starts with nsec."
+        let submitTitle = isBunkerLink ? "Continue" : "Sign In"
+        let workingTitle = isCheckingLink ? "Checking Link…" : "Signing In…"
+        let placeholder = isBunkerLink ? "bunker://…" : "nsec1…"
+        let isLoading = isLoggingIn || isCheckingLink
+        // Either error can wrap when editing across the bunker:// prefix. Centre both modes
+        // against the same two-line, two-action form when the card has space for it.
+        let removedAction = isBunkerLink ? actionHeight + OnboardingLayout.actionSpacing : 0
+        let removedHeight = max(0, removedAction + OnboardingMessageLine.reservedHeight - feedbackHeight)
 
         OnboardingScaffold(
-            exit: .back { workspace.cancelLogin() },
+            exit: .back { goBack() },
             // Back would pull the pane away from an attempt that is still running.
             isExitEnabled: !workspace.isAuthenticating,
             // The pane's name in the card's header row, so the hero can stay Welcome's (M-108).
@@ -81,57 +94,100 @@ struct OnboardingSignInView: View {
             // line under it, so the key field and the sign-up fields are one family.
             VStack(alignment: .leading, spacing: WNInputMetrics.labelSpacing) {
                 // The label and the line under the field start where the field's text does.
-                Text(L10n.string("Private Key"))
+                Text(L10n.string(isBunkerLink ? "Bunker Link" : "Private Key"))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(WNColor.textPrimary)
                     .padding(.leading, OnboardingKeyField.textInset)
 
                 OnboardingKeyField(
                     text: $workspace.loginIdentity,
-                    isEnabled: !workspace.isAuthenticating,
+                    isEnabled: !workspace.isAuthenticating && !isCheckingLink,
                     // The pane is opened to paste a key, so typing starts without a click.
                     focusOnAppear: true,
+                    placeholderKey: placeholder,
+                    showLabelKey: isBunkerLink ? "Show bunker link" : "Show private key",
+                    hideLabelKey: isBunkerLink ? "Hide bunker link" : "Hide private key",
                     onSubmit: submit
                 )
+                .transaction { [isCheckingLink] transaction in
+                    // Scrubbing the link swaps Clear for Paste as the controls hide. Skip both
+                    // the pane's crossfade and the eye's own animation for this field update.
+                    guard isCheckingLink else { return }
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
+                }
 
                 OnboardingMessageLine(
-                    message: message,
-                    hint: L10n.string("It starts with nsec."),
+                    message: message(isBunkerLink: isBunkerLink),
+                    hint: L10n.string(hint),
                     minimumHeight: OnboardingMessageLine.singleLineReservedHeight
                 )
                 .padding(.leading, OnboardingKeyField.textInset)
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { feedbackHeight = $0 }
             }
         } actions: {
+            if !isBunkerLink {
+                OnboardingActionButton(title: L10n.string("Use a Remote Signer"), tier: .secondary) {
+                    // A second click on Continue can land here as Sign In fades out and reset the pasted link.
+                    guard workspace.authenticationMode == .login else { return }
+                    submittedPastedLink.wrappedValue = false
+                    workspace.showRemoteSigner()
+                }
+                .disabled(workspace.isAuthenticating || workspace.isOffline)
+                .accessibilityIdentifier("onboarding.use-remote-signer")
+            }
+
             OnboardingActionButton(
-                title: L10n.string(isLoggingIn ? "Signing In…" : "Sign In"),
+                title: L10n.string(isLoading ? workingTitle : submitTitle),
                 tier: .primary,
-                isLoading: isLoggingIn,
+                isLoading: isLoading,
                 action: submit
             )
+            .transaction { [isCheckingLink] transaction in
+                // Show Checking Link immediately so Continue doesn't fade over it.
+                guard isCheckingLink else { return }
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
             .keyboardShortcut(.defaultAction)
             // Enabled while signing in, so it keeps its ink with the spinner on it; it takes no
             // clicks then (see `OnboardingActionButton`).
-            .disabled(!isLoggingIn && (!canSubmit || workspace.isAuthenticating))
+            .disabled(!isLoading && (!canSubmit || workspace.isAuthenticating))
             .accessibilityIdentifier("onboarding.submit-key")
-
-            OnboardingActionButton(
-                title: L10n.string("Use a Remote Signer"),
-                tier: .secondary
-            ) {
-                workspace.showRemoteSigner()
-            }
-            .disabled(workspace.isAuthenticating || workspace.isOffline)
-            .accessibilityIdentifier("onboarding.use-remote-signer")
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { actionHeight = $0 }
         }
-        .onExitCommand {
-            guard !workspace.isAuthenticating else { return }
+        .signInViewport(removedHeight: removedHeight)
+        .background {
+            // While checking, the disabled editor loses focus and no longer receives onExitCommand.
+            if isCheckingLink {
+                Button(L10n.string("Back"), action: goBack)
+                    .keyboardShortcut(.cancelAction)
+                    .focusable(false)
+                    .allowsHitTesting(false)
+                    .opacity(0)
+                    .accessibilityHidden(true)
+            }
+        }
+        .onExitCommand(perform: goBack)
+    }
+
+    private func goBack() {
+        guard !workspace.isAuthenticating else { return }
+        if isCheckingLink {
+            guard workspace.authenticationMode == .remoteSigner, workspace.remoteSignerSignIn.step == .enterLink else {
+                return
+            }
+            submittedPastedLink.wrappedValue = false
+            workspace.cancelRemoteSigner()
+        } else if workspace.authenticationMode == .login {
             workspace.cancelLogin()
         }
     }
 
     private func submit() {
-        guard canSubmit, !workspace.isAuthenticating else { return }
+        guard workspace.authenticationMode == .login, canSubmit, !workspace.isAuthenticating else { return }
         if let validBunkerURI = bunkerDraft.validURI {
+            submittedPastedLink.wrappedValue = true
             workspace.showRemoteSigner(pastedLink: validBunkerURI)
             return
         }
@@ -144,6 +200,30 @@ struct OnboardingSignInView: View {
                 await session.signInFromWindow(in: workspace)
             }
         }
+    }
+}
+
+private extension View {
+    func signInViewport(removedHeight: CGFloat) -> some View {
+        SignInViewport(removedHeight: removedHeight) { self }
+    }
+}
+
+/// Ask for the visible content only. In a larger, centred card, use any surplus to keep the
+/// editor at its two-action position. A fitted or scrolling card needs the entire viewport.
+private struct SignInViewport: Layout {
+    let removedHeight: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews[0].sizeThatFits(proposal)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let pane = subviews[0]
+        let natural = pane.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+        let surplus = max(0, bounds.height - natural.height)
+        let height = bounds.height - min(removedHeight, surplus)
+        pane.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: height))
     }
 }
 

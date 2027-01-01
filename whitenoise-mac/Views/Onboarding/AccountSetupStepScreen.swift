@@ -59,6 +59,7 @@ struct AccountSetupStepBackControl: ViewModifier {
     @Environment(\.locale) private var locale
     let exit: OnboardingExitControl
     let isEnabled: Bool
+    @Environment(\.accountSetupStepProgress) private var progress
 
     func body(content: Content) -> some View {
         VStack(spacing: 0) {
@@ -80,6 +81,20 @@ struct AccountSetupStepBackControl: ViewModifier {
                 }
             }
             .onboardingPaneControls()
+        }
+        .overlayPreferenceValue(ScrolledStepTitle.self, alignment: .top) { title in
+            if let title, let progress {
+                HStack(spacing: OnboardingLayout.itemSpacing) {
+                    Text(title)
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    AccountSetupStepProgress(guide: progress.guide, step: progress.step)
+                        .layoutPriority(1)
+                }
+                .lineLimit(1)
+                .frame(width: OnboardingLayout.contentWidth, height: MessagesLayout.circleControlSize)
+                .allowsHitTesting(false)
+            }
         }
         .padding(.top, OnboardingLayout.cardEdgeInset)
         .onExitCommand(perform: isEnabled ? exit.action : nil)
@@ -127,8 +142,7 @@ struct AccountSetupStepProgress: View {
     }
 }
 
-/// The step and the guide `AccountSetupStepProgress` counts it in, handed from the step screen to
-/// the column that draws the progress over the step's heading.
+/// The step and the guide used to show its progress with both the inline and scrolled title.
 struct AccountSetupStepProgressContext: Equatable {
     let guide: AccountSetupGuide
     let step: OnboardingStepFfi
@@ -140,27 +154,46 @@ extension EnvironmentValues {
     @Entry var setupStepFeedback: AccountSetupStepFeedback?
 }
 
+/// The step supplies its actual heading, which can change when an editor opens.
+private struct ScrolledStepTitle: PreferenceKey {
+    static let defaultValue: String? = nil
+    static func reduce(value: inout String?, nextValue: () -> String?) {
+        value = nextValue() ?? value
+    }
+}
+
 /// The title a step screen stands under, where Sign In has the mark and Sign Up the avatar.
 struct AccountSetupStepTitle: View {
     @Environment(\.locale) private var locale
+    @Environment(\.accountSetupStepProgress) private var progress
+    @Environment(\.onboardingHeaderIsScrolled) private var hasScrolled
     let step: OnboardingStepFfi
     /// A heading other than the step's name, as the profile form's "Add Your Profile".
     var headingKey: String?
 
     var body: some View {
-        Text(L10n.string(headingKey ?? AccountSetupGuide.headingKey(step), locale: locale))
-            .font(.title3.weight(.semibold))
-            .foregroundStyle(Color(nsColor: .labelColor))
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .accessibilityAddTraits(.isHeader)
+        let title = L10n.string(headingKey ?? AccountSetupGuide.headingKey(step), locale: locale)
+        let inHeader = hasScrolled && progress != nil
+        VStack(spacing: AccountSetupStepLayoutMetrics.progressToHeroSpacing) {
+            if let progress {
+                AccountSetupStepProgress(guide: progress.guide, step: progress.step)
+            }
+            Text(title)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(Color(nsColor: .labelColor))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .accessibilityAddTraits(.isHeader)
+        }
+        // Preserve the document height and scroll offset when the title moves beside Back.
+        .opacity(inHeader ? 0 : 1)
+        .allowsHitTesting(!inHeader)
+        .accessibilityHidden(inHeader)
+        .preference(key: ScrolledStepTitle.self, value: inHeader ? title : nil)
     }
 }
 
 enum AccountSetupStepLayoutMetrics {
-    /// Between the hero and the column under it — Sign Up's gap, since the profile screen's hero
-    /// is Sign Up's avatar.
-    static let heroToContentSpacing: CGFloat = 20
     /// Between "Step N of M" and the heading it belongs to: close, so the two read as one label.
     static let progressToHeroSpacing: CGFloat = 4
     static let sectionSpacing: CGFloat = 16
@@ -169,19 +202,18 @@ enum AccountSetupStepLayoutMetrics {
 }
 
 /// A step screen's body: a hero, the step's content and its actions, in the onboarding column,
-/// in the card — Sign Up's layout. The column sits in the middle of the fixed-size card; a column
-/// taller than the card scrolls inside it instead of pushing its actions off the bottom edge.
+/// in the card — Sign Up's layout. The column scrolls when the card reaches its height limit.
 struct AccountSetupStepLayout<Hero: View, Content: View, Actions: View>: View {
     @ViewBuilder var hero: Hero
     @ViewBuilder var content: Content
     @ViewBuilder var actions: Actions
 
     var body: some View {
-        OnboardingCardScroll {
-            AccountSetupStepColumn(hero: { hero }, content: { content }, actions: { actions })
-                .padding(.top, OnboardingLayout.cardHeaderToHeroSpacing)
-                .padding(.bottom, OnboardingLayout.cardBottomInset)
-                .frame(maxWidth: .infinity)
+        OnboardingCardScroll { viewportHeight in
+            AccountSetupStepColumn(
+                viewportHeight: viewportHeight, hero: { hero }, content: { content }, actions: { actions }
+            )
+            .frame(maxWidth: .infinity)
         }
     }
 }
@@ -199,31 +231,21 @@ extension AccountSetupStepLayout where Hero == AccountSetupStepTitle {
 
 /// The column itself, unscrolled, so a test can measure what a step asks of the window.
 struct AccountSetupStepColumn<Hero: View, Content: View, Actions: View>: View {
-    @Environment(\.accountSetupStepProgress) private var progress
+    var viewportHeight: CGFloat = 0
     @ViewBuilder var hero: Hero
     @ViewBuilder var content: Content
     @ViewBuilder var actions: Actions
 
     var body: some View {
-        VStack(spacing: 0) {
-            if let progress {
-                AccountSetupStepProgress(guide: progress.guide, step: progress.step)
-                    .padding(.bottom, AccountSetupStepLayoutMetrics.progressToHeroSpacing)
-            }
-
+        Group {
             hero
-                .padding(.bottom, AccountSetupStepLayoutMetrics.heroToContentSpacing)
 
-            VStack(spacing: OnboardingLayout.contentToActionsSpacing) {
-                VStack(alignment: .leading, spacing: AccountSetupStepLayoutMetrics.sectionSpacing) {
-                    content
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                AccountSetupActionColumn { actions }
+            VStack(alignment: .leading, spacing: AccountSetupStepLayoutMetrics.sectionSpacing) {
+                content
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: OnboardingLayout.contentWidth)
+        .onboardingActions(viewportHeight: viewportHeight) { actions }
     }
 }
 
@@ -262,13 +284,13 @@ struct AccountSetupCallout<Lines: View>: View {
                     ProgressView().controlSize(.small)
                 } else {
                     Image(systemName: isError ? "exclamationmark.circle" : symbol)
-                        .font(.title3)
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(
                             isError ? WNColor.intentionErrorContent : Color(nsColor: .labelColor)
                         )
                 }
             }
-            .frame(width: 20)
+            .frame(width: 22)
             .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 6) {
@@ -282,7 +304,7 @@ struct AccountSetupCallout<Lines: View>: View {
                     lines
                 }
                 .font(.subheadline)
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .foregroundStyle(isError ? WNColor.textPrimary.opacity(0.85) : Color(nsColor: .secondaryLabelColor))
             }
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -292,7 +314,7 @@ struct AccountSetupCallout<Lines: View>: View {
         // A note box on the card takes the card's note fill (M-108); an error keeps its own.
         .background(
             isError ? WNCalloutIntent.error.background : noteFill,
-            in: .rect(cornerRadius: 10, style: .continuous)
+            in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
         )
         .accessibilityElement(children: .combine)
     }
@@ -362,7 +384,6 @@ struct AccountSetupFindingLines: View {
                 if let endpoint = problem.endpoint {
                     Text(String(endpoint.prefix(200)))
                         .font(.caption)
-                        .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
@@ -410,6 +431,7 @@ struct AccountSetupStepFeedback: Equatable {
     let isExternalSigner: Bool
     enum Recovery { case retry, cancelSignIn }
     let recovery: Recovery?
+    let blockedRelays: AccountSetupRelayPlan?
 
     init(model: OnboardingCoordinator, step: OnboardingStepFfi) {
         self.step = step
@@ -418,7 +440,7 @@ struct AccountSetupStepFeedback: Equatable {
             snapshot: snapshot, recoveryRequired: model.recoveryRequired,
             acknowledgesSingleDeviceAutomatically: model.offersLinkingAfterSetup
         )
-        error = model.error
+        error = step == .profile ? model.profileCommandError : model.error
         retryError = model.retryError(for: step)
         isExternalSigner = model.isExternalSigner
         isWorking = model.isBusy || model.signerAuthChallenge != nil
@@ -433,12 +455,20 @@ struct AccountSetupStepFeedback: Equatable {
             let keys = AccountSetupNoActionLines.messageKeys(step, in: snapshot, isExternalSigner: isExternalSigner)
             recovery = keys.isEmpty ? nil : .cancelSignIn
         }
+        blockedRelays =
+            recovery != nil && (step == .relays || step == .inboxRelays)
+            ? AccountSetupRelayPlan(model: model, step: step) : nil
     }
 
     @ViewBuilder func context(locale: Locale) -> some View {
-        if snapshot?.proposal?.step == step, step == .relays || step == .inboxRelays {
-            let plan = AccountSetupRelayPlan(snapshot: snapshot, step: step)
-            if let list = plan.addressList(defaultRelays: [], searchRelays: []) {
+        if let plan = blockedRelays {
+            let issues = plan.issueLists.details
+            if issues.count > 1 {
+                AccountSetupRelayWarning(issues: issues, titleKey: plan.statusTitleKey, isWorking: false)
+            } else if issues.count == 1 {
+                AccountSetupRelayIssues(issues: issues)
+            }
+            if plan.proposal != nil, let list = plan.addressList(defaultRelays: [], searchRelays: []) {
                 AccountSetupRelayAddressList(headerKey: list.headerKey, entries: list.entries, isProposal: true)
             }
         }
@@ -473,7 +503,18 @@ struct AccountSetupNoActionLines: View {
                     let key = Self.signingFailureKey(isExternalSigner: feedback.isExternalSigner)
                     Text(L10n.string(key, locale: locale))
                 }
-                AccountSetupFindingLines(findings: state.findings, actionError: feedback.actionError)
+                if feedback.blockedRelays == nil {
+                    AccountSetupFindingLines(findings: state.findings, actionError: feedback.actionError)
+                } else if let error = feedback.actionError {
+                    // The same signer response can arrive both as a finding and a thrown error.
+                    // Keep the error visible when the finding is inside Details.
+                    let issues = feedback.blockedRelays?.issueLists.details
+                    let inlineKey =
+                        issues?.count == 1 ? issues?.groups.first?.reasons.first : issues?.publicationStatusKey
+                    if inlineKey.map({ L10n.string($0, locale: locale) }) != error {
+                        Text(error)
+                    }
+                }
                 let next =
                     recovery == .retry
                     ? "Go back to setup and choose Try Again." : "Go back to setup and choose Cancel Sign-In (×)."
@@ -530,6 +571,7 @@ struct AccountSetupNoActionLines: View {
 /// Neither holds a key while the button is disabled, so a disabled action cannot run from the
 /// keyboard.
 struct AccountSetupStepButton: View {
+    @Environment(\.pendingPhotoImport) private var pendingPhotoImport
     @Environment(\.locale) private var locale
     let titleKey: String
     var tier: OnboardingActionTier = .primary
@@ -542,7 +584,7 @@ struct AccountSetupStepButton: View {
     let action: () async -> Void
 
     private var canRun: Bool {
-        isEnabled && !model.isBusy && active == nil
+        pendingPhotoImport == nil && isEnabled && !model.isBusy && active == nil
     }
 
     private var shortcut: KeyboardShortcut? {

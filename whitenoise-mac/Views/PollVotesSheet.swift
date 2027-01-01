@@ -178,6 +178,7 @@ private struct PollVoterRow: View {
                 seed: display.accountIdHex,
                 initials: display.name,
                 sanitizedPictureURL: display.sanitizedPictureURL,
+                profileID: display.accountIdHex,
                 size: 28,
                 isSelected: false
             )

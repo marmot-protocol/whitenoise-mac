@@ -195,6 +195,7 @@ struct SidebarGlobalSearchRow: View {
                         initials: chat?.title ?? result.chatTitle,
                         sanitizedPictureURL: chat?.sanitizedPictureURL,
                         localImagePayload: chat?.groupImagePayload,
+                        asset: chat?.avatarAsset,
                         size: MessagesLayout.chatRowAvatarSize,
                         isSelected: false
                     )
