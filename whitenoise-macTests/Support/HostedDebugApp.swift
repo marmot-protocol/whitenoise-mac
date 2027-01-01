@@ -123,7 +123,9 @@ extension HostedDebugApp {
     /// How many windows are open at the same time. Most of each is waiting for the app to settle.
     static let windowsAtOnce = 6
     /// Sections whose sheets need the keyboard, or put up a confirmation that would cover the other windows.
-    static let sectionsOpenedAlone: Set<String> = ["Contact Nicknames", "Group Reports"]
+    static let sectionsOpenedAlone: Set<String> = [
+        "Contact Nicknames", "Group Reports", "Chats on Linked Devices",
+    ]
 
     /// Opens every state of these sections and checks that the app gets there, as each one says. All of
     /// a part's sections when none are named.

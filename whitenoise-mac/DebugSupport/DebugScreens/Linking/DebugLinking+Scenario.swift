@@ -35,6 +35,18 @@
             let linking: DeviceLinkingViewModel
             var state: FakeDeviceLinkingState { app.runtime.deviceLinking }
 
+            /// Older builds put the options on the comparison. Newer ones open them
+            /// with They Match. Use the actual controls so either version is reviewable.
+            func showOptions(editingLocalName: Bool = false) async {
+                await app.wait {
+                    app.shows("deviceLinkPrompt.match") || app.shows("deviceLinkPrompt.linkDevice")
+                }
+                if app.shows("deviceLinkPrompt.match") {
+                    await app.press("deviceLinkPrompt.match")
+                    if editingLocalName { await app.press("Edit") }
+                }
+            }
+
             /// Opens the request and gets past "The new device is with me", to the emoji.
             func openVerifiedRequest() async {
                 linking.showPrompt(DebugFixtures.promptId)

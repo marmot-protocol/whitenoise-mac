@@ -43,14 +43,25 @@
         }
         /// `see` and `hide` are parts of texts the window shows, and mustn’t show, in this state.
         /// Resolve formatted names only when checking the window. The catalog lives across language changes.
+        /// Only this example opens the older native disclosure. Newer versions use Show More.
+        private struct ExpandedDeviceList: DisclosureGroupStyle {
+            func makeBody(configuration: Configuration) -> some View {
+                AutomaticDisclosureGroupStyle().makeBody(configuration: configuration)
+                    .onAppear { configuration.isExpanded = true }
+            }
+        }
+
         static func info(
             _ title: String, _ note: String, _ chat: DebugChat = club, bottom: Bool = false, local: Bool = false,
-            prepare: @escaping @MainActor (DebugApp) -> Void = { _ in },
+            expandDeviceList: Bool = false, prepare: @escaping @MainActor (DebugApp) -> Void = { _ in },
             act: @escaping @MainActor (DebugApp) async -> Void = { _ in }, place: DebugPlace = .window,
             see: @autoclosure @escaping @MainActor () -> [String] = [], hide: [String] = [],
             check: @escaping @MainActor (DebugApp) -> Bool = { $0.workspace.groupDetailsSnapshot?.groupIdHex == id }
         ) -> DebugScreen {
             var scenario = DebugScenario.chats(chat).preparing(prepare)
+            if expandDeviceList {
+                scenario.surround = { AnyView($1.disclosureGroupStyle(ExpandedDeviceList())) }
+            }
             if chat.isArchived {
                 scenario.arrange = { app in
                     app.workspace.chatListFilter = .archived

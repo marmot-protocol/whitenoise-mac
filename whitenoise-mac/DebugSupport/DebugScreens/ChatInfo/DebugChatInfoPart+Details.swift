@@ -56,6 +56,11 @@
                 _ = await app.session.accountScope?.accountDevicesModel(groupIdHex: id).enable()
             }
         }
+        private static func showMoreMembers(_ app: DebugApp) -> String {
+            let locale = app.workspace.preferredLocale
+            return String(format: L10n.string("Show %@ More", locale: locale), 5.formatted(.number.locale(locale)))
+        }
+
         static let devices = DebugSection(
             "Chat Info Invitations and Devices",
             [
@@ -78,14 +83,26 @@
                 info(
                     "waiting on eight members", "The names are tucked under the linked devices status.",
                     group(Person.named), bottom: true, prepare: devices(.membersNeedUpdate, many: true),
-                    check: showing(L10n.plural("Waiting on %lld members", Int64(8)))),
+                    check: { app in
+                        app.shows(L10n.plural("Waiting on %lld members", Int64(8))) || app.shows(showMoreMembers(app))
+                    }),
                 info(
                     "show names", "You expanded the list of members needing updates.", group(Person.named),
-                    bottom: true,
-                    prepare: { app in
-                        devices(.membersNeedUpdate, many: true)(app)
-                        app.initiallyShowsDeviceBlockers = true
-                    }, check: { $0.showsText("Needs update") }),
+                    bottom: true, expandDeviceList: true,
+                    prepare: devices(.membersNeedUpdate, many: true),
+                    act: { app in
+                        let summary = L10n.plural("Waiting on %lld members", Int64(8))
+                        let more = showMoreMembers(app)
+                        await app.wait { app.shows(summary) || app.shows(more) }
+                        if app.shows(more) {
+                            await app.press(more)
+                            await app.scrollChatInfo(by: 160)
+                        }
+                    },
+                    check: { app in
+                        let summary = L10n.plural("Waiting on %lld members", Int64(8))
+                        return app.shows("Show Less") || (app.shows(summary) && app.showsText("Needs update"))
+                    }),
                 info(
                     "waiting as a member", "Only admins see who needs to update.", club.with { $0.isMine = false },
                     bottom: true, prepare: devices(.membersNeedUpdate), see: ["Waiting for updates"]),

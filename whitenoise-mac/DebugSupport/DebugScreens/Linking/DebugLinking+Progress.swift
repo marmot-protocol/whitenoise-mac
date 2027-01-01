@@ -43,6 +43,7 @@
                             rootView: Color.clear.deviceLinkSheet(
                                 model, profileName: DebugFixtures.profileName, locale: app.workspace.preferredLocale,
                                 suggestionAllowed: false))
+                        app.deviceSheetAnchor = anchor
                         root.addSubview(anchor)
                         model.showAddNewDevice()
                     },
@@ -100,6 +101,8 @@
                             if step == .cancelling { await model.cancelLink() } else { await model.confirmMatch() }
                         case .name, .rename:
                             model.showNewDeviceLink()
+                            await app.wait { app.shows("newDeviceLink.editName") || app.showsText("Name This Mac") }
+                            if app.shows("newDeviceLink.editName") { await app.press("newDeviceLink.editName") }
                             await app.fillDeviceName(step == .name ? longName : "Kitchen Mac", field: "Name This Mac")
                             if step == .rename {
                                 stage.state.renameError = MarmotKitError.TransportClosed
@@ -116,11 +119,14 @@
                             }
                         case .phone, .own, .optOut, .submit:
                             await stage.openVerifiedRequest()
+                            await stage.showOptions(editingLocalName: step == .own)
                             await app.fillDeviceName(step == .phone ? longName : "Work phone")
                             if step == .own { await app.fillDeviceName(longName, field: "This Mac’s Name") }
                             if step == .optOut {
                                 // The checkbox can include the count of excluded chats in its label.
-                                await app.pressOption(containing: "Add to all my chats")
+                                await app.wait { app.showsText("Add to Chats") || app.showsText("Add to all my chats") }
+                                let option = app.showsText("Add to Chats") ? "Add to Chats" : "Add to all my chats"
+                                await app.pressOption(containing: option)
                             }
                             if step == .submit {
                                 stage.hold()
@@ -143,6 +149,9 @@
                 case .decline: return model.isBusy(.decline(promptId: id))
                 case .submit: return model.isBusy(.link(promptId: id))
                 case .optOut:
+                    if app.showsText("Add to Chats") {
+                        return !app.showsText(L10n.plural("%lld chats not ready yet", Int64(2)))
+                    }
                     let warning = L10n.string(
                         "Chats that can’t add linked devices yet: %lld. Eligible chats turn on automatically once everyone updates White Noise."
                     )

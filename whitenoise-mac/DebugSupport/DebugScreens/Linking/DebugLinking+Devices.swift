@@ -43,7 +43,8 @@
                     in: .settingsSheet, report: { $0.renameError = MarmotKitError.TransportClosed },
                     act: { await $0.renameDevice("Studio Mac", to: "Kitchen Mac") }, check: { $0.showsRenameError }
                 ).askingAgain(
-                    "renaming this Mac again", "Done was pressed again and the earlier error is still there.",
+                    "renaming this Mac again", "Done was pressed again and the new name is being saved.",
+                    retainedFailure: { $0.runtime.deviceLinking.renameError != nil },
                     asking: { app in
                         app.hold(app.runtime.deviceLinking.renameGate)
                         await app.wait { app.canPress("Done") }
@@ -163,7 +164,7 @@
                 reset("reset half done", "The group was reset, but this Mac’s new key didn’t go out.") {
                     $0.keyPackageRotationError = MarmotKitError.TransportClosed
                 },
-                reset("reset failed", "Nothing was reset. The error is at the end of the page too.") {
+                reset("reset failed", "Nothing was reset. The error appears in Device List Repair.") {
                     $0.nextActionError = MarmotKitError.TransportClosed
                 },
             ]

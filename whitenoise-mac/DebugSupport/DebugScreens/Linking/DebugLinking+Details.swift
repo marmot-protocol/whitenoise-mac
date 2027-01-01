@@ -56,7 +56,13 @@
                                 "That name is too long. Use up to %lld bytes.",
                                 locale: stage.app.workspace.preferredLocale),
                             Int64(DeviceLinkPresentation.maxLabelBytes))
+                        let shorter = String(
+                            format: L10n.string(
+                                "Choose a shorter name. Use up to %lld bytes.",
+                                locale: stage.app.workspace.preferredLocale),
+                            Int64(DeviceLinkPresentation.maxLabelBytes))
                         return stage.app.shows("That name is too long.") || stage.app.showsText(message)
+                            || stage.app.showsText(shorter)
                     }),
                 deviceScreen(
                     "saving a name", "Done was pressed after renaming the phone.", in: .settingsSheet,
@@ -98,7 +104,8 @@
                             LinkedDeviceSheet(
                                 model: stage.linking, slotIdHex: DebugFixtures.phoneSlot,
                                 profileName: DebugFixtures.profileName))
-                    }, check: {
+                    },
+                    check: {
                         $0.app.showsText("That device is no longer in your device list.")
                             || $0.app.showsText("Device No Longer Listed")
                     }),
@@ -227,7 +234,14 @@
                 deviceScreen(
                     "confirm reset", "Reset Device Group asks before discarding the list on this Mac.",
                     in: .settingsSheet,
-                    act: { await $0.app.press("devices.resetDeviceGroup") },
+                    report: { $0.snapshot.deviceGroupStalled = true },
+                    act: { stage in
+                        await stage.app.waitForDeviceRow()
+                        if !stage.app.shows("devices.resetDeviceGroup") {
+                            await stage.app.scrollSettingsToEnd()
+                        }
+                        await stage.app.press("devices.resetDeviceGroup")
+                    },
                     check: { $0.app.shows("Reset Device Group") || $0.app.shows("Reset") }),
                 deviceScreen(
                     "resetting", "The reset is still under way.",

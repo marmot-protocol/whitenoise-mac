@@ -136,7 +136,7 @@
                     "getting the code", "Confirmed, but the emoji aren’t here yet.", .preparing,
                     verified: true),
                 prompt(
-                    "compare emoji", "The new device is ready to be named and linked.", comparing,
+                    "compare emoji", "Compare the seven emoji before choosing what to share.", comparing,
                     verified: true),
                 prompt(
                     "compare emoji, first link", "This Mac needs a name too.", comparing,
@@ -196,6 +196,9 @@
                     act: {
                         if verified {
                             await $0.openVerifiedRequest()
+                            if title == "compare emoji, first link" || closedChats > 0 || refusal != nil {
+                                await $0.showOptions()
+                            }
                         } else {
                             $0.linking.showPrompt(DebugFixtures.promptId)
                         }

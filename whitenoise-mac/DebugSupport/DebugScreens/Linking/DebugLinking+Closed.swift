@@ -58,7 +58,11 @@
                         }
                         return
                     }
-                    await app.expandDeviceGroup("Turning on automatically")
+                    let headings = ["Turning On Automatically", "Turning on automatically"]
+                    await app.wait { headings.contains(where: app.shows) }
+                    if let heading = headings.first(where: app.shows) {
+                        await app.expandDeviceGroup(heading)
+                    }
                     await app.wait { app.shows("Turn On Now…") }
                     app.runtime.accountDevicesReadiness[id] = AccountDevicesReadinessFfi(
                         activation: .eligible, ownAccount: nil, blockingAccounts: [])
@@ -82,7 +86,10 @@
                     let closed = stage.linking.closedChats
                     switch state {
                     case .expanded: return stage.app.shows("Turn On Now…")
-                    case .waiting: return stage.app.showsText("Waiting for a device to rejoin")
+                    case .waiting:
+                        return stage.app.showsText("Waiting for a device to rejoin")
+                            || stage.app.showsText(
+                                "At least one device in this chat needs to rejoin before linked devices can turn on.")
                     case .confirm: return stage.app.shows("Turn On Now")
                     case .advisory: return stage.app.shows("Continue anyway")
                     case .loading: return closed.isLoading && stage.app.shows("Checking chats…")

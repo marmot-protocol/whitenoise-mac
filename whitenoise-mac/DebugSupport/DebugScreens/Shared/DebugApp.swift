@@ -32,7 +32,6 @@
         var initialMemberSearch: String?
         var initialComposeHighlight: String?
         var initialDraftPicture: GroupDraftPicture?
-        var initiallyShowsDeviceBlockers = false
         var initialPollDraft: PollDraft?
         var initialImageZoom: ImageZoomState?
         var setupStepStart: AccountSetupStepStart?
@@ -539,7 +538,6 @@
             .environment(\.initialMemberSearch, app.initialMemberSearch)
             .environment(\.initialComposeHighlight, app.initialComposeHighlight)
             .environment(\.accountSetupStepStart, app.setupStepStart)
-            .environment(\.initiallyShowsDeviceBlockers, app.initiallyShowsDeviceBlockers)
             .environment(\.initialPollDraft, app.initialPollDraft)
             .environment(\.initialImageZoom, app.initialImageZoom)
             .environment(\.sidebarSearchKey, app.sidebarSearchKey)

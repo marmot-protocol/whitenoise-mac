@@ -243,12 +243,15 @@
                 return linking.resetOutcome == .busy
             case ("Devices Settings", "reset half done"), ("Devices Settings", "reset failed"):
                 guard case .unclear = linking.resetOutcome else { return false }
-                return (linking.actionError != nil) == (title == "reset failed")
+                return (reported.keyPackageRotationError != nil) == (title == "reset half done")
             case ("Link This Mac", _):
                 return linking.presentedSheet == .newDevice && isUpToDate
             case ("Approve a Device", _):
                 let isVerified =
                     title.hasPrefix("compare emoji") || title == "getting the code"
+                if title == "compare emoji, first link" || title == "compare emoji, some chats stay behind" {
+                    guard app.shows("deviceLinkPrompt.linkDevice") else { return false }
+                }
                 let stage = linking.approvalStage(for: DebugFixtures.promptId)
                 return linking.presentedSheet == .prompt(id: DebugFixtures.promptId) && isUpToDate
                     && stage

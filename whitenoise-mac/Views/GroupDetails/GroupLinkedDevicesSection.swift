@@ -1,8 +1,6 @@
 import MarmotKit
 import SwiftUI
 
-extension EnvironmentValues { @Entry var initiallyShowsDeviceBlockers = false }
-
 /// Informational Linked Devices status section shown to every member in Group Info so anyone can
 /// see whether linked devices are on, turning on automatically, or what the chat is waiting on.
 ///
@@ -14,7 +12,6 @@ extension EnvironmentValues { @Entry var initiallyShowsDeviceBlockers = false }
 ///   this user's own devices hold activation back, and MDK's admin-only `blockingAccounts` list
 ///   resolved against `members` so admins know whom to ask.
 struct GroupLinkedDevicesStatusSection: View {
-    @Environment(\.initiallyShowsDeviceBlockers) private var initiallyExpanded
     let model: GroupAccountDevicesViewModel
     var members: [GroupMemberItem] = []
     var isDisabled = false
@@ -73,7 +70,7 @@ struct GroupLinkedDevicesStatusSection: View {
                 }
 
                 if !blockers.isEmpty {
-                    GroupLinkedDevicesBlockersList(blockers: blockers, isExpanded: initiallyExpanded)
+                    GroupLinkedDevicesBlockersList(blockers: blockers)
                 }
             } footer: {
                 Text(GroupAccountDevicesPresentation.detailMessage(for: activation))
@@ -95,7 +92,6 @@ struct GroupLinkedDevicesStatusSection: View {
 private struct GroupLinkedDevicesBlockersList: View {
     private static let inlineLimit = 5
     let blockers: [ResolvedAccountDevicesBlocker]
-    let isExpanded: Bool
 
     var body: some View {
         if blockers.count <= Self.inlineLimit {
@@ -106,22 +102,13 @@ private struct GroupLinkedDevicesBlockersList: View {
                 GroupLinkedDevicesBlockerRow(blocker: blocker)
             }
         } else {
-            GroupLinkedDevicesBlockersDisclosure(blockers: blockers, isExpanded: isExpanded)
-        }
-    }
-}
-
-private struct GroupLinkedDevicesBlockersDisclosure: View {
-    let blockers: [ResolvedAccountDevicesBlocker]
-    @State var isExpanded: Bool
-
-    var body: some View {
-        DisclosureGroup(isExpanded: $isExpanded) {
-            ForEach(blockers) { blocker in
-                GroupLinkedDevicesBlockerRow(blocker: blocker)
+            DisclosureGroup {
+                ForEach(blockers) { blocker in
+                    GroupLinkedDevicesBlockerRow(blocker: blocker)
+                }
+            } label: {
+                Text(L10n.plural("Waiting on %lld members", Int64(blockers.count)))
             }
-        } label: {
-            Text(L10n.plural("Waiting on %lld members", Int64(blockers.count)))
         }
     }
 }
