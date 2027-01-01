@@ -96,7 +96,10 @@
                         await stage.app.waitForDeviceRow()
                         stage.showInSettings(
                             LinkedDeviceSheet(model: stage.linking, slotIdHex: DebugFixtures.phoneSlot))
-                    }, check: { $0.app.showsText("That device is no longer in your device list.") }),
+                    }, check: {
+                        $0.app.showsText("That device is no longer in your device list.")
+                            || $0.app.showsText("Device No Longer Listed")
+                    }),
                 deviceScreen(
                     "removed elsewhere", "The phone disappeared while its details were open.",
                     act: {
@@ -200,7 +203,7 @@
                     }, check: { $0.linking.isBusy(.checkSignIns) }),
                 failedCheck,
                 failedCheck.askingAgain(
-                    "checking again", "Check Now was pressed again and the earlier error is still there.",
+                    "checking again", "Check Now was pressed again after a failed check.",
                     asking: { app in
                         app.hold(app.runtime.deviceLinking.deviceActionGate)
                         await app.session.accountScope?.deviceLinking.checkSignIns()

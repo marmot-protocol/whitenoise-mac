@@ -69,6 +69,13 @@
                         }
                         return app.shows("Try Again")
                     },
+                    retainedFailure: { app in
+                        // The retry can replace Try Again with its progress label.
+                        guard case .ended = app.session.accountScope?.deviceLinking.snapshot.newDevice else {
+                            return false
+                        }
+                        return true
+                    },
                     asking: { app in
                         app.hold(app.runtime.deviceLinking.deviceActionGate)
                         await app.press("Try Again")

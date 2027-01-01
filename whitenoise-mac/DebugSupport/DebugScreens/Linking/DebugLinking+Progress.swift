@@ -118,7 +118,10 @@
                             await stage.openVerifiedRequest()
                             await app.fillDeviceName(step == .phone ? longName : "Work phone")
                             if step == .own { await app.fillDeviceName(longName, field: "This Mac’s Name") }
-                            if step == .optOut { await app.press("Add to all my chats") }
+                            if step == .optOut {
+                                // The checkbox can include the count of excluded chats in its label.
+                                await app.pressOption(containing: "Add to all my chats")
+                            }
                             if step == .submit {
                                 stage.hold()
                                 await app.wait { model.isLinkEnabled(for: id) }
@@ -143,7 +146,7 @@
                     let warning = L10n.string(
                         "Chats that can’t add linked devices yet: %lld. Eligible chats turn on automatically once everyone updates White Noise."
                     )
-                    return app.shows("Add to all my chats") && !app.showsText(String(format: warning, 2))
+                    return app.showsText("Add to all my chats") && !app.showsText(String(format: warning, 2))
                 }
             }
         }

@@ -113,6 +113,14 @@
         /// Scrolls the page in Settings to its end.
         func scrollSettingsToEnd() async { await scrollToEnd { $0.settingsWindow } }
 
+        /// The error can be above the warning or after the last section on older builds.
+        func showSettingsError(_ message: String) async {
+            guard let window = settingsWindow else { return }
+            let frame = await find(message, at: 0)?.accessibilityFrame?()
+            if let frame, !frame.isEmpty, window.frame.contains(frame) { return }
+            await scrollSettingsToEnd()
+        }
+
         /// Scrolls the onboarding card to its end.
         func scrollCardToEnd() async { await scrollToEnd { $0.window } }
 

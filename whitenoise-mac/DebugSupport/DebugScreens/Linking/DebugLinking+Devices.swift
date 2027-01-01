@@ -40,7 +40,9 @@
                         await stage.openDevice()
                         await stage.app.fillDeviceName("Work phone")
                         await stage.app.wait { stage.app.showsText("Work phone") }
-                        _ = await stage.linking.rename(slotIdHex: DebugFixtures.phoneSlot, label: "Work phone")
+                        // Let the editor own the failed submission and retain the typed name.
+                        await stage.app.wait { stage.app.canPress("Done") }
+                        await stage.app.press("Done")
                     },
                     check: { $0.showsRenameError }),
                 deviceScreen(
@@ -152,7 +154,9 @@
                         act: {
                             $0.state.nextActionError = MarmotKitError.TransportClosed
                             await $0.linking.dismissCompromiseWarning()
-                            await $0.app.scrollSettingsToEnd()
+                            if let error = $0.linking.actionError {
+                                await $0.app.showSettingsError(error)
+                            }
                         }
                     )
                 ).shows(in: .settings) { app in
