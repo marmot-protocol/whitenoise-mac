@@ -191,6 +191,11 @@ versions="$HOME/Library/Application Support/White Noise Debug Notes/bin/versions
 
 `build` fetches origin, checks develop and master before advancing either with fast-forward only, and stops if either has local edits or has diverged. Commit a task's edits before building it individually. All current work and the Debug Screens code use committed changes only and warn about pending edits. It combines pinned commits in a fresh private checkout with no remotes and a hook that rejects pushes. Builds run one at a time and never open an app. Conflicts stop the build and leave the previous version available. Each finished app has its own folder under `Versions`. The compiler log is in `~/Library/Caches/White Noise Debug Builds/build.log`. Choose Reload to see a new build.
 
+After a successful build, the tool keeps the latest app for that branch and removes older copies.
+It skips running copies and tries again on the next successful build of that branch. A failed
+build leaves the previous app available. Notes, pictures, fixtures, changed-state lists and
+validation receipts stay in place. This also applies to `develop` and `@all`.
+
 **Changed on This Branch** uses the verified state list when one is available. Dots mark
 changed states and groups containing them. They stay separate from comments and review status.
 To supply a verified list, use the build receipt from `versions.py build`. Beside the cached
@@ -206,7 +211,7 @@ report the error and their previous builds remain available.
 
 For new states, put a Swift expression of type `[DebugPart]` in that folder's `Fixtures.swift`. Give each new state a unique name and a `.shows(in:when:)` check for the actual window and the visible result. A missing check can prevent a version from opening. Use only trusted local fixture code with made-up data. Matching area and section titles extend the existing lists. Rebuild the branch to include these states there and in subsequent All current work builds. Open the new version in Debug Screens before merging. A successful switch records which build opened. After the branch merges and origin is up to date, run `/usr/bin/python3 "$versions" promote sign-in-spacing FULL_TASK_SHA` and rebuild Current app. Promotion requires the exact fixtures built and opened with that commit. Future mixes use this frozen copy. When the states join the main catalog or a fixture needs repair, run `/usr/bin/python3 "$versions" retire sign-in-spacing` and rebuild. The original fixture files stay in place. Use a fresh task name for later changes.
 
-Regular merges are detected by ancestry. For a squash merge, run `/usr/bin/python3 "$versions" record-squash sign-in-spacing FULL_TASK_SHA FULL_SQUASH_SHA`. The tool checks the result against the squash commit's tree. A missing branch alone never proves a merge. Only after Vladimir agrees, close the merged branch's app and run `/usr/bin/python3 "$versions" cleanup sign-in-spacing --approved`. This removes that branch's cached builds and keeps notes and merge evidence. With the same approval, `/usr/bin/python3 "$versions" prune BRANCH --approved` removes only superseded apps and keeps the latest one. This also works for `develop` and `@all`. Close older versions first.
+Regular merges are detected by ancestry. For a squash merge, run `/usr/bin/python3 "$versions" record-squash sign-in-spacing FULL_TASK_SHA FULL_SQUASH_SHA`. The tool checks the result against the squash commit's tree. A missing branch alone never proves a merge. Check `cleanupCandidates` in the local `list` output and offer to remove cached apps for those merged branches. Only after Vladimir agrees, close the merged branch's app and run `/usr/bin/python3 "$versions" cleanup sign-in-spacing --approved`. This removes that branch's cached builds and keeps notes and merge evidence. For a manual retry with approval, `/usr/bin/python3 "$versions" prune BRANCH --approved` removes only superseded apps and keeps the latest one. This also works for `develop` and `@all`. Close older versions first.
 
 ### Set up the tools
 

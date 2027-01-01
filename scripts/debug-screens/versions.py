@@ -440,7 +440,11 @@ class Versions:
                           if item["branch"] == branch and Path(item["app"]).is_dir()), None)
             versions.append(dict(branch=branch, inputs=inputs, dirty=bool(self.dirty.intersection(inputs)),
                                  build=build, error=error))
-        return dict(schema=1, versions=versions, merged=sorted(self.merged),
+        latest = {item["branch"]: item for item in self.state["builds"]}
+        candidates = sorted(name for name, item in latest.items()
+                            if name not in SPECIAL and name not in self.active
+                            and item["inputs"].get(name) in self.merged)
+        return dict(schema=1, versions=versions, merged=sorted(self.merged), cleanupCandidates=candidates,
                     included=sorted(self.included(inside, fixes)))
 
     def build(self, branch, output_plist=None, dev_output=None):
@@ -487,6 +491,12 @@ class Versions:
                 entries = self.state.setdefault("builtFixtures", {}).setdefault(key, {})
                 entries[name] = dict(head=head, digest=hashlib.sha256(swift[name].encode()).hexdigest())
         save(self.index, self.state)
+        # Publish the new version first. Retention failures must not hide a successful build.
+        try:
+            self.cleanup(branch, prune=True, automatic=True)
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError, plistlib.InvalidFileException,
+                subprocess.SubprocessError) as error:
+            print(f"Automatic cleanup deferred for {branch}: {error}", file=sys.stderr)
         return result
 
     def record_squash(self, branch, head, squash):
@@ -543,12 +553,14 @@ class Versions:
                     "The cached app has changed. Leave it in place.")
         return path
 
-    def cleanup(self, branch, prune=False):
+    def cleanup(self, branch, prune=False, automatic=False):
         builds = [item for item in self.state["builds"] if item["branch"] == branch]
         if prune:
             # Keep every record from the last available build onward. A missing or moved
             # newer app isn't a replacement for the one the menu can still open.
             last = max((i for i, item in enumerate(builds) if Path(item["app"]).is_dir()), default=0)
+            if automatic:
+                require(last == len(builds) - 1, "The new app is missing.")
             if last == 0:
                 return
             replacement = self.checked_app(builds[last])
@@ -559,14 +571,20 @@ class Versions:
             require(branch not in SPECIAL and branch not in self.active, "This branch is still active.")
             require(builds and builds[-1]["inputs"][branch] in self.merged, "The last build has not merged.")
         processes = subprocess.check_output(["ps", "-axww", "-o", "command="], text=True)
+        removable = []
         for item in builds:
             path = self.checked_app(item)
-            require(str(path) not in processes, "Close the running branch version before removing it.")
-        for item in builds:
+            if str(path) in processes:
+                require(automatic, "Close the running branch version before removing it.")
+                continue
+            removable.append(item)
+        if not removable:
+            return
+        for item in removable:
             path = Path(item["app"])
             if path.exists():
                 shutil.rmtree(path)
-        self.state["builds"] = [item for item in self.state["builds"] if item not in builds]
+        self.state["builds"] = [item for item in self.state["builds"] if item not in removable]
         save(self.index, self.state)
 
     def run(self, args):

@@ -167,11 +167,32 @@ class VersionsTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "screens.json"):
                 self.mix(v.ALL)
 
+    def test_rebuild_keeps_running_app_until_next_success_and_preserves_receipts(self):
+        branch = "task/one"
+        other = self.mix(v.BASE)
+        first = self.mix(branch)
+        running = Path(first["app"])
+        receipt = running.parent / "validated"
+        receipt.write_text(first["id"])
+        with patch.object(v.subprocess, "check_output", return_value=str(running) + "/Contents/MacOS/App"):
+            second = self.mix(branch)
+            third = self.mix(branch)
+        self.assertTrue(running.exists())
+        self.assertFalse(Path(second["app"]).exists())
+        self.assertEqual(v.read(self.store.index)["builds"], [other, first, third])
+        latest = self.mix(branch)
+        self.assertFalse(running.exists())
+        self.assertFalse(Path(third["app"]).exists())
+        self.assertEqual(receipt.read_text(), first["id"])
+        self.assertTrue(Path(other["app"]).exists())
+        self.assertEqual(v.read(self.store.index)["builds"], [other, latest])
+
     def test_prune_only_superseded_apps_with_approval(self):
         for branch in (v.BASE, v.ALL):
             first = self.mix(branch)
-            second = self.mix(branch)
             old = Path(first["app"])
+            with patch.object(v.subprocess, "check_output", return_value=str(old)):
+                second = self.mix(branch)
             receipt = old.parent / "validated"
             receipt.write_text(first["id"])
             command = ["/usr/bin/python3", self.script, "prune", branch]
@@ -418,7 +439,9 @@ class VersionsTests(unittest.TestCase):
         self.assertNotIn("e" * 40, self.store.state["squashes"])
         self.store.load()
         self.assertNotIn("task/one", self.store.active)
+        self.assertEqual(self.store.catalog()["cleanupCandidates"], ["task/one"])
         self.store.cleanup("task/one")
+        self.assertEqual(self.store.catalog()["cleanupCandidates"], [])
         self.assertFalse(Path(build["app"]).exists())
         self.store.load()
         self.assertIn(self.head, self.store.catalog()["merged"])
