@@ -65,6 +65,11 @@ extension WorkspaceState {
 
         // MarmotKit still has what was deleted from this device only, so each window it sends is filtered.
         let visibleMessages = filterHiddenMessages(mappedMessages, groupIdHex: groupIdHex)
+        let unsettledMediaMessageIds = Set(
+            transcript.messages.compactMap { message in
+                message.sourceEpoch == nil && !message.mediaAttachments.isEmpty ? message.id : nil
+            }
+        )
         TimelineSignpost.store.interval(
             "replaceMessages", count: visibleMessages.count
         ) {
@@ -75,6 +80,10 @@ extension WorkspaceState {
             )
             pruneMediaDownloadCache(keeping: groupIdHex)
         }
+        resetFailedMediaDownloadsAfterEpochSettlement(
+            in: visibleMessages,
+            previouslyUnsettledMessageIds: unsettledMediaMessageIds
+        )
         hydrateRestoredReplyContext(accountId: account.id, groupIdHex: groupIdHex)
         reconcilePendingOutgoingMessages(
             from: page.messages,
@@ -84,6 +93,26 @@ extension WorkspaceState {
         )
         guard marksLatestRowRead else { return }
         await markLatestVisibleMessageRead(groupIdHex: groupIdHex, account: account, client: client)
+    }
+
+    /// A locally admitted own media row arrives with `sourceEpoch == nil` (projected as epoch 0)
+    /// until MDK finishes publishing it. If a download attempt ran before publication (for example
+    /// after switching chats mid-upload) and failed, reset the tile to `.idle` once the real
+    /// `sourceEpoch` lands so automatic loading retries instead of leaving the bubble stuck on Retry.
+    private func resetFailedMediaDownloadsAfterEpochSettlement(
+        in visibleMessages: [MessageItem],
+        previouslyUnsettledMessageIds: Set<String>
+    ) {
+        guard !previouslyUnsettledMessageIds.isEmpty else { return }
+        for message in visibleMessages
+        where message.sourceEpoch != nil && previouslyUnsettledMessageIds.contains(message.id) {
+            for attachment in message.mediaAttachments where attachment.rejectionKind == nil {
+                let key = mediaDownloadKey(message: message, attachment: attachment)
+                if let store = mediaDownloads[key], case .failed = store.state {
+                    store.update(.idle)
+                }
+            }
+        }
     }
 
     private func reconcilePendingOutgoingMessages(
@@ -103,10 +132,34 @@ extension WorkspaceState {
         for message in outgoing where !message.attachments.isEmpty {
             guard let row = rowIds[message.clientToken].flatMap({ visibleMessagesById[$0] }) else { continue }
             for attachment in row.mediaAttachments where attachment.rejectionKind == nil {
-                _ = mediaDownloadStateStore(for: row, attachment: attachment)
+                if let plaintext = matchingPendingAttachment(for: attachment, in: message.attachments) {
+                    primeOwnSendMediaDownload(for: row, attachment: attachment, plaintext: plaintext)
+                } else {
+                    _ = mediaDownloadStateStore(for: row, attachment: attachment)
+                }
             }
         }
         outgoingMessages.remove { $0 == chat && rowIds[$1.clientToken] != nil }
+    }
+
+    /// Matches a projected attachment back to the staged attachment on its `clientToken`-correlated
+    /// `PendingOutgoingMessage`. Prefers exact `plaintextSha256` equality and falls back to the
+    /// attachment's 0-based `attachmentIndex` when MDK's outbound image sanitizer stripped metadata
+    /// and changed the plaintext digest while preserving attachment order and kind.
+    private func matchingPendingAttachment(
+        for attachment: MessageMediaAttachment,
+        in stagedAttachments: [PendingMediaAttachment]
+    ) -> PendingMediaAttachment? {
+        let digest = attachment.reference.plaintextSha256.lowercased()
+        if let exact = stagedAttachments.first(where: { $0.plaintextSHA256 == digest }) {
+            return exact
+        }
+        guard let attachmentIndex = attachment.attachmentIndex else { return nil }
+        let index = Int(attachmentIndex)
+        guard stagedAttachments.indices.contains(index),
+            stagedAttachments[index].kind == attachment.kind
+        else { return nil }
+        return stagedAttachments[index]
     }
 
     func startReply(to message: MessageItem) {

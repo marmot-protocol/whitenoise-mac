@@ -271,14 +271,32 @@ extension WorkspaceState {
         return store
     }
 
+    /// Primes a projected row's download store from a known staged attachment on the
+    /// `clientToken`-matched `PendingOutgoingMessage`.
+    ///
+    /// MDK losslessly strips outbound image container metadata (EXIF/XMP/IPTC/comments) during
+    /// upload, so the published `reference.plaintextSha256` can differ from the pre-upload
+    /// `PendingMediaAttachment.plaintextSHA256`. Passing the correlated attachment directly lets
+    /// the row render on its first frame without falling back to a network download that fails
+    /// before `sourceEpoch` settles.
+    func primeOwnSendMediaDownload(
+        for message: MessageItem,
+        attachment: MessageMediaAttachment,
+        plaintext: PendingMediaAttachment
+    ) {
+        let key = mediaDownloadKey(message: message, attachment: attachment)
+        let store = mediaDownloadStateStore(forKey: key)
+        applyOwnSendMediaPlaintext(plaintext, to: store, message: message, attachment: attachment)
+    }
+
     /// Starts a just-sent attachment's download state at `.loaded`, from the plaintext the send that
     /// is publishing it still holds.
     ///
-    /// The send seeds the disk cache before it publishes, so the row that replaces the pending bubble
-    /// does find its bytes — but that read is asynchronous, so the row rendered a spinner first and
-    /// the sender watched their own image blink from loaded back to loading as the placeholder gave
-    /// way. Handing the plaintext over synchronously makes the row's *first* frame the image, which
-    /// is what makes the swap invisible.
+    /// For unchanged bytes, the send also seeds the disk cache before it publishes, so later reads
+    /// hit disk — but that read is asynchronous, so the row rendered a spinner first. For images
+    /// whose container metadata MDK stripped on upload, the pre-upload bytes differ from
+    /// `reference.plaintextSha256` and are rejected by the disk cache's digest check, so this
+    /// in-memory handoff is also what renders the photo immediately on its first frame.
     ///
     /// The plaintext is read out of the outgoing message itself rather than copied into a cache of
     /// its own: that message is the one thing whose lifetime is already exactly right. It exists from
@@ -296,12 +314,25 @@ extension WorkspaceState {
             !outgoingMessages.byChat.isEmpty,
             let accountId = activeAccountId,
             !message.groupIdHex.isEmpty,
-            isMediaDisplayAllowed(forAccountId: accountId, groupIdHex: message.groupIdHex),
             let plaintext = outgoingMediaPlaintext(
                 digest: attachment.reference.plaintextSha256.lowercased(),
                 accountId: accountId,
                 groupIdHex: message.groupIdHex
             )
+        else { return }
+        applyOwnSendMediaPlaintext(plaintext, to: store, message: message, attachment: attachment)
+    }
+
+    private func applyOwnSendMediaPlaintext(
+        _ plaintext: PendingMediaAttachment,
+        to store: MediaDownloadStateStore,
+        message: MessageItem,
+        attachment: MessageMediaAttachment
+    ) {
+        guard case .idle = store.state,
+            let accountId = activeAccountId,
+            !message.groupIdHex.isEmpty,
+            isMediaDisplayAllowed(forAccountId: accountId, groupIdHex: message.groupIdHex)
         else { return }
         store.update(
             .loaded(
@@ -337,7 +368,12 @@ extension WorkspaceState {
     }
 
     func loadMediaAttachment(_ attachment: MessageMediaAttachment, for message: MessageItem) async {
-        _ = await resolvedMediaDownload(attachment, for: message, accountId: activeAccountId)
+        _ = await resolvedMediaDownload(
+            attachment,
+            for: message,
+            accountId: activeAccountId,
+            requiresPublishedDigest: false
+        )
     }
 
     /// The decrypted file of `attachment`, loaded first if need be. Its tile shows how that goes while
@@ -346,46 +382,78 @@ extension WorkspaceState {
     /// `accountId` is the account `message` was read in. The user may switch to another one while Save
     /// or Forward works through several attachments, and the rest must not be loaded for that one.
     ///
+    /// When `requiresPublishedDigest` is true (the default, used by Save and Forward), a display-only
+    /// primed preview whose bytes predate MDK's outbound image metadata stripping is not exported:
+    /// the published attachment matching `reference.plaintextSha256` is resolved instead without
+    /// blinking the visible tile.
+    ///
     /// A caller that finds the tile loading shares that download. Cancelling the task gives up only a
     /// file that still waits in line; see `MediaAttachmentDownloads`.
     func resolvedMediaDownload(
         _ attachment: MessageMediaAttachment,
         for message: MessageItem,
-        accountId: String?
+        accountId: String?,
+        requiresPublishedDigest: Bool = true
     ) async -> MessageMediaDownload? {
         guard activeAccountId == accountId else { return nil }
         // The priming variant, so a tap or an automatic download that reaches a just-sent
         // attachment before its row was ever rendered still resolves from the plaintext in hand.
         let stateStore = mediaDownloadStateStore(for: message, attachment: attachment)
+        var hasDisplayPreview = false
         if case .loaded(let download) = stateStore.state {
-            return download
+            let expectedDigest = attachment.reference.plaintextSha256.lowercased()
+            let matchesPublishedDigest =
+                expectedDigest.isEmpty
+                || MessageMediaDiskCacheKey.plaintextDigest(for: download.data) == expectedDigest
+            if !requiresPublishedDigest || matchesPublishedDigest {
+                return download
+            }
+            hasDisplayPreview = true
         }
         guard let client, let activeAccount, !message.groupIdHex.isEmpty else {
-            stateStore.update(.failed(L10n.string("Attachment unavailable")))
+            if !hasDisplayPreview {
+                stateStore.update(.failed(L10n.string("Attachment unavailable")))
+            }
             return nil
         }
 
-        let key = mediaDownloadKey(message: message, attachment: attachment)
+        // Prefer the latest projected row so an export or retry after publication uses the
+        // settled `sourceEpoch` rather than an older snapshot captured when the menu opened.
+        let currentMessage = transcript.lookup[message.id] ?? message
+        let currentAttachment =
+            currentMessage.mediaAttachments.first(where: { $0.id == attachment.id }) ?? attachment
+
+        let key = mediaDownloadKey(message: currentMessage, attachment: currentAttachment)
         func show(_ state: MediaDownloadState) {
             let isAllowed = canPublishMediaDownloadState(
                 forKey: key,
                 stateStore: stateStore,
                 accountId: activeAccount.id,
-                groupIdHex: message.groupIdHex
+                groupIdHex: currentMessage.groupIdHex
             )
             stateStore.update(isAllowed ? state : .idle)
         }
 
-        stateStore.update(.loading)
+        if !hasDisplayPreview {
+            stateStore.update(.loading)
+        }
         do {
             let download = try await mediaAttachmentFile(
-                attachment, of: message, account: activeAccount, client: client)
+                currentAttachment, of: currentMessage, account: activeAccount, client: client)
             show(.loaded(download))
             return download
         } catch {
-            // Another caller may have loaded the tile meanwhile.
+            // Another caller may have loaded the tile meanwhile. If this attempt ran against a
+            // locally admitted row (`sourceEpoch == nil`) and the real `sourceEpoch` arrived while
+            // the request was in flight, return to `.idle` so automatic loading retries cleanly.
             if case .loading = stateStore.state {
-                show(error is CancellationError ? .idle : .failed(UserFacingError.message(for: error)))
+                let epochSettledDuringAttempt =
+                    currentMessage.sourceEpoch == nil && transcript.lookup[currentMessage.id]?.sourceEpoch != nil
+                show(
+                    (error is CancellationError || epochSettledDuringAttempt)
+                        ? .idle
+                        : .failed(UserFacingError.message(for: error))
+                )
             }
             return nil
         }
