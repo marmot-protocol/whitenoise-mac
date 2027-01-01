@@ -160,7 +160,7 @@ struct AccountSetupGuide: Equatable {
 
     var titleKey: String {
         switch phase {
-        case .recovery: "Sign-In Setup Needs Recovery"
+        case .recovery: "Recover Sign-In Setup"
         case .attention: "A Little More to Do"
         case .cancelling: "Closing Sign-In…"
         case .ready: "You’re Ready to Chat"
@@ -180,10 +180,10 @@ struct AccountSetupGuide: Equatable {
         }
     }
 
-    /// Whether the header draws `subtitleKey` under the title. Not once setup is ready: the title
-    /// and the Open Chats button under it already say all there is to say.
+    /// Recovery explains the consequences in the pane. Once setup is ready, the heading
+    /// and the Open Chats button say all there is to say.
     var showsSubtitle: Bool {
-        phase != .ready
+        phase != .ready && phase != .recovery
     }
 
     /// The step's checklist row label, in sentence case like every row label.

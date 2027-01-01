@@ -440,7 +440,9 @@ struct AccountSetupRelayPlan: Equatable {
     /// but an interrupted one can have a confirmed publication failure.
     var issueLists: (details: Issues, cause: Issues) {
         let empty = Issues(groups: [])
-        guard proposal == nil || (isInterrupted && hasPublicationFailure) else { return (empty, empty) }
+        guard proposal == nil || offersNoAction || (isInterrupted && hasPublicationFailure) else {
+            return (empty, empty)
+        }
         // Keep the signer response beside its recovery action, including any address.
         // Count only the remaining faults in the warning above the search choices.
         let explainFailure = !offersNoAction && (isInterrupted || (checkFailed && !retryFailed))
@@ -473,6 +475,7 @@ struct AccountSetupRelayPlan: Equatable {
     /// let the latest error replace the previous signer response and retry instructions.
     private func reasonKey(_ issue: OnboardingIssueFfi, inlineRateLimitTiming: Bool) -> String? {
         if retryFailed, Self.signerIssues.contains(issue) { return nil }
+        if issue == .futureDated, offersNoAction { return "The published settings have a future date." }
         if issue == .rateLimited, !inlineRateLimitTiming { return "A relay is limiting requests." }
         // Retrying an interrupted publication finishes the update instead of checking for a new proposal.
         if issue == .recordChanged, retryFailed || isInterrupted || !offersRetry {
