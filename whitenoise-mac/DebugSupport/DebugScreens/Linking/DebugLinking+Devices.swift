@@ -36,19 +36,12 @@
                 deviceScreen(
                     "couldn’t rename", "The new name couldn’t be saved and is still in the field.", in: .settingsSheet,
                     report: { $0.renameError = MarmotKitError.TransportClosed },
-                    act: { stage in
-                        await stage.openDevice()
-                        await stage.app.fillDeviceName("Work phone")
-                        await stage.app.wait { stage.app.showsText("Work phone") }
-                        // Let the editor own the failed submission and retain the typed name.
-                        await stage.app.wait { stage.app.canPress("Done") }
-                        await stage.app.press("Done")
-                    },
+                    act: { await $0.renameDevice("Alice’s iPhone", to: "Work phone") },
                     check: { $0.showsRenameError }),
                 deviceScreen(
                     "couldn’t rename this Mac", "The new name couldn’t be saved and is still in the field.",
                     in: .settingsSheet, report: { $0.renameError = MarmotKitError.TransportClosed },
-                    act: { await $0.renameThisMac() }, check: { $0.showsRenameError }
+                    act: { await $0.renameDevice("Studio Mac", to: "Kitchen Mac") }, check: { $0.showsRenameError }
                 ).askingAgain(
                     "renaming this Mac again", "Done was pressed again and the earlier error is still there.",
                     asking: { app in

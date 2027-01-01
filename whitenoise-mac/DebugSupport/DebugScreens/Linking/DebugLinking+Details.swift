@@ -95,7 +95,9 @@
                     act: { stage in
                         await stage.app.waitForDeviceRow()
                         stage.showInSettings(
-                            LinkedDeviceSheet(model: stage.linking, slotIdHex: DebugFixtures.phoneSlot))
+                            LinkedDeviceSheet(
+                                model: stage.linking, slotIdHex: DebugFixtures.phoneSlot,
+                                profileName: DebugFixtures.profileName))
                     }, check: {
                         $0.app.showsText("That device is no longer in your device list.")
                             || $0.app.showsText("Device No Longer Listed")
@@ -253,6 +255,7 @@
                             .environment(\.locale, app.workspace.preferredLocale)
                     }
                 })
+            app.deviceSheetAnchor = anchor
             root.addSubview(anchor)
         }
 
@@ -263,10 +266,10 @@
             return app.showsText(error)
         }
 
-        func renameThisMac() async {
-            await openDevice("Studio Mac")
-            await app.fillDeviceName("Kitchen Mac")
-            await app.wait { app.showsText("Kitchen Mac") && app.canPress("Done") }
+        func renameDevice(_ current: String, to name: String) async {
+            await openDevice(current)
+            await app.fillDeviceName(name)
+            await app.wait { app.showsText(name) && app.canPress("Done") }
             // Done closes the sheet until the sheet has taken in the new name.
             try? await Task.sleep(for: .milliseconds(300))
             await app.press("Done")

@@ -63,6 +63,7 @@
         @ObservationIgnored weak var window: NSWindow?
         /// Its Settings window, when it is open.
         @ObservationIgnored weak var settingsWindow: NSWindow?
+        @ObservationIgnored weak var deviceSheetAnchor: NSView?
         /// Its Media & Files window, when it is open.
         @ObservationIgnored weak var mediaLibraryWindow: NSWindow?
         /// Leaves the next profile signed in to waiting for its setup to load.

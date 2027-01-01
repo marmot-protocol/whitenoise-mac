@@ -437,7 +437,12 @@
         private func closeOtherWindows(of app: DebugApp) {
             app.mediaLibrary.close()
             guard app.settings.isPresented, let window = SettingsWindowIdentity.window else { return }
-            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            // A fixture-only sheet host otherwise stays in the reused Settings window.
+            app.deviceSheetAnchor?.removeFromSuperview()
+            if let sheet = window.attachedSheet {
+                if let confirmation = sheet.attachedSheet { sheet.endSheet(confirmation) }
+                window.endSheet(sheet)
+            }
             window.close()
         }
 
