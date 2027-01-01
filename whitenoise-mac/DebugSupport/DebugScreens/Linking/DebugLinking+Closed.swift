@@ -50,9 +50,12 @@
                     }
                     await app.wait { closed.hasClosedChats && !closed.isLoading }
                     if state == .waiting {
-                        let heading =
-                            app.shows("Waiting on Members") ? "Waiting on Members" : "Waiting on members to update"
-                        await app.expandDeviceGroup(heading)
+                        // The model can finish loading before the disclosure is in the window.
+                        let headings = ["Waiting on Members", "Waiting on members to update"]
+                        await app.wait { headings.contains(where: app.shows) }
+                        if let heading = headings.first(where: app.shows) {
+                            await app.expandDeviceGroup(heading)
+                        }
                         return
                     }
                     await app.expandDeviceGroup("Turning on automatically")
