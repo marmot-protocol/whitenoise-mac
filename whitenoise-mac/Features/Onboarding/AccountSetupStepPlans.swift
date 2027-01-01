@@ -17,6 +17,7 @@ struct AccountSetupProfilePlan: Equatable {
     let canCancelRepair: Bool
     let isInterrupted: Bool
     private let lookupIssue: OnboardingIssueFfi?
+    private let signerIssue: OnboardingIssueFfi?
 
     init(snapshot: OnboardingSnapshotFfi?) {
         let step = snapshot?.steps.first { $0.step == .profile }
@@ -30,6 +31,7 @@ struct AccountSetupProfilePlan: Equatable {
         canSkip = !isInterrupted && actions.contains(.continueWithout)
         canCancelRepair = actions.contains(.cancelRepair)
         lookupIssue = step?.findings.lazy.map(\.issue).first { [.timedOut, .unreachable, .malformed].contains($0) }
+        signerIssue = step?.findings.lazy.map(\.issue).first { $0 == .signerUnavailable || $0 == .signerRejected }
     }
 
     var primaryAction: Action? {
@@ -54,26 +56,70 @@ struct AccountSetupProfilePlan: Equatable {
         return profile != nil ? "Review Your Profile" : "Add Your Profile"
     }
 
+    var retryProgressKey: String {
+        isInterrupted ? "Finishing Profile Update…" : "Checking Your Profile…"
+    }
+
+    var resultKey: String {
+        if !isInterrupted, let signerIssue, let reason = AccountSetupGuide.issueKey(signerIssue) { return reason }
+        return profileResultKey
+    }
+
+    /// A failed command can leave old findings in the snapshot. Keep the publication
+    /// state and explicitly historical timeout, never another current-sounding failure.
+    var actionErrorContextKey: String? {
+        if isInterrupted || profile != nil { return profileResultKey }
+        return lookupIssue == .timedOut ? "The earlier profile check timed out." : nil
+    }
+
+    var reconnectKey: String? {
+        guard canReconnectSigner else { return nil }
+        if primaryAction == .retry { return "Reconnect your signer or try again." }
+        return isInterrupted
+            ? "Reconnect your signer to finish publishing your changes." : "Reconnect your signer to continue."
+    }
+
+    var profileResultKey: String {
+        if isInterrupted { return titleKey }
+        if profile != nil { return "These changes haven’t been shared yet." }
+        switch lookupIssue {
+        case .timedOut: return "The service we checked took too long to respond."
+        case .unreachable: return "We couldn’t connect to the service that provides your profile."
+        case .malformed: return "We found profile information, but couldn’t read it."
+        default: return "We couldn’t get your profile details."
+        }
+    }
+
     /// The lines under the title, in order.
     var messageKeys: [String] {
-        if isInterrupted { return ["We couldn’t finish sharing your changes. Try again to complete the update."] }
-        if profile != nil {
+        if isInterrupted {
+            var keys: [String] = []
+            if let signerIssue, let reason = AccountSetupGuide.issueKey(signerIssue) { keys.append(reason) }
+            if let reconnectKey {
+                keys.append(reconnectKey)
+            } else if canRetry {
+                keys.append(
+                    signerIssue == nil
+                        ? "We couldn’t finish sharing your changes. Try again to complete the update."
+                        : "Try again to continue.")
+            }
+            return keys
+        }
+        if canEdit {
+            guard profile != nil else { return [AccountSetupGuide.descriptionKey(.profile)] }
             return [
                 "These changes haven’t been shared yet. Check the details below, then save to update your public profile."
             ]
         }
-        if canEdit { return [AccountSetupGuide.descriptionKey(.profile)] }
-        let lookup: String =
-            switch lookupIssue {
-            case .timedOut: "The service we checked took too long to respond."
-            case .unreachable: "We couldn’t connect to the service that provides your profile."
-            case .malformed: "We found profile information, but couldn’t read it."
-            default: "We couldn’t get your profile details."
-            }
-        return [
-            lookup,
-            canSkip ? "Try again, or continue signing in without changing your profile." : "Try again to continue.",
-        ]
+        var keys = [resultKey]
+        if let reconnectKey { keys.append(reconnectKey) }
+        if canRetry && !canReconnectSigner && profile == nil {
+            keys.append(
+                canSkip ? "Try again, or continue signing in without changing your profile." : "Try again to continue.")
+        } else if canSkip {
+            keys.append("You can continue signing in without changing your profile.")
+        }
+        return keys
     }
 
     /// The metadata Save publishes, or nil when the form holds nothing to publish. The single Name

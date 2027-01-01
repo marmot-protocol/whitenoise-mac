@@ -412,6 +412,7 @@
         var acknowledgeSingleDeviceError: Error?
         /// Armed, parks `runOnboarding` until released — a check MarmotKit is still working on.
         let onboardingRunGate = AsyncFfiGate()
+        let onboardingRetryGate = AsyncFfiGate()
         /// Next session returned by `nip46New(configJson:)`. When `nil`, a fresh `FakeNip46SessionHandle`
         /// is created automatically.
         var nextNip46Session: FakeNip46SessionHandle?

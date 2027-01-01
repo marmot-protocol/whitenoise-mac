@@ -504,7 +504,8 @@
             return try advanceOnboarding()
         }
         func retryOnboardingStep(accountRef: String, step: OnboardingStepFfi) async throws -> OnboardingSnapshotFfi {
-            try advanceOnboarding()
+            await onboardingRetryGate.passIfArmed()
+            return try advanceOnboarding()
         }
         func continueOnboardingWithout(accountRef: String, step: OnboardingStepFfi) async throws
             -> OnboardingSnapshotFfi

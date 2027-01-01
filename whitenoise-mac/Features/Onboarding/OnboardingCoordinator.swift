@@ -40,7 +40,7 @@ final class OnboardingCoordinator {
         let message: String
         let isCancellation: Bool
     }
-    private enum FailureSource { case setup, cancellation, readAfterCancellation }
+    private enum FailureSource { case setup, cancellation, readAfterCancellation, supersededProfileRetry }
     private var failureSource: FailureSource?
     private var isCancellingSignIn = false
     private var isReadingAfterCancellation = false
@@ -65,6 +65,13 @@ final class OnboardingCoordinator {
 
     var visibleChecklistFailure: ChecklistFailure? {
         guard let error, let failureSource, !isBusy, !(isDurablyReady && hasConfirmedOpenChats) else { return nil }
+        // Back should show the same profile result as the step. Keep failures that
+        // the checklist needs for recovery or for a different unfinished step.
+        if failureSource == .supersededProfileRetry, currentStep?.step == .profile,
+            snapshot?.cancellationPending == false, !recoveryRequired
+        {
+            return nil
+        }
         return ChecklistFailure(message: error, isCancellation: failureSource == .cancellation)
     }
 
@@ -84,6 +91,20 @@ final class OnboardingCoordinator {
     private(set) var reviewingStep: OnboardingStepFfi?
     /// Non-nil when the user chose Reconnect Signer on a step waiting for a remote signer.
     private(set) var reconnectingStep: OnboardingStepFfi?
+    /// The step can outlive its view during signer reconnection. Keep the retry message for
+    /// that step across a repeat delivery of the same checkpoint, separate from session errors.
+    private var retryFailure: (step: OnboardingStepFfi, message: String)?
+
+    func retryError(for step: OnboardingStepFfi) -> String? {
+        retryFailure?.step == step ? retryFailure?.message : nil
+    }
+
+    /// A retry can fail after the subscription has already supplied a newer profile result.
+    /// Keep the failure for command handling and automatic retry policy, off the newer form.
+    var profileCommandError: String? {
+        failureSource == .supersededProfileRetry ? nil : error
+    }
+
     /// Active `https://` `auth_url` challenge observed from `nip46Resume` while an onboarding
     /// command is waiting on the remote signer.
     private(set) var signerAuthChallenge: RemoteSignerAuthChallenge?
@@ -162,6 +183,7 @@ final class OnboardingCoordinator {
         failureSource = nil
         isReadingAfterCancellation = awaitsSignInAfterCancellation
         reviewingStep = nil
+        retryFailure = nil
         // A new session may send an automatic command once more on the same revision: Try Again
         // after an automatic acknowledgement threw would otherwise find it already spent.
         lastAutomaticRevision = nil
@@ -308,7 +330,7 @@ final class OnboardingCoordinator {
     func run() async { await update { try await $0.runOnboarding(accountRef: $1) } }
 
     func retry(_ step: OnboardingStepFfi) async {
-        await update { try await $0.retryOnboardingStep(accountRef: $1, step: step) }
+        await update(retrying: step) { try await $0.retryOnboardingStep(accountRef: $1, step: step) }
     }
 
     func skip(_ step: OnboardingStepFfi) async {
@@ -427,6 +449,7 @@ final class OnboardingCoordinator {
         } catch is CancellationError {
             isBusy = false
         } catch {
+            retryFailure = nil
             isBusy = false
             lastError = UserFacingError.message(for: error)
         }
@@ -448,6 +471,7 @@ final class OnboardingCoordinator {
             start()
             return true
         } catch {
+            if !(error is CancellationError) { retryFailure = nil }
             isBusy = false
             isCancellingSignIn = false
             if !(error is CancellationError) {
@@ -509,6 +533,7 @@ final class OnboardingCoordinator {
             if !Task.isCancelled { isReadingAfterCancellation = false }
             return
         } catch {
+            if !Task.isCancelled { retryFailure = nil }
             guard !Task.isCancelled else { return }
             isObserving = false
             lastError = UserFacingError.message(for: error)
@@ -518,6 +543,7 @@ final class OnboardingCoordinator {
     }
 
     private func update(
+        retrying step: OnboardingStepFfi? = nil,
         _ operation: (any MarmotRuntime, String) async throws -> OnboardingSnapshotFfi
     ) async {
         guard !isBusy, let runtime else { return }
@@ -530,14 +556,34 @@ final class OnboardingCoordinator {
         }
         do {
             install(try await operation(runtime, accountRef))
+            retryFailure = nil
         } catch is CancellationError {
             isBusy = false
             return
         } catch {
-            lastError = UserFacingError.message(for: error)
+            let message = UserFacingError.message(for: error)
+            lastError = message
+            // Keep the failure across repeats of the checkpoint visible when the retry ends.
+            // Profile progress or an unrelated revision can arrive without a new diagnosis.
+            if step == .profile, hasNewProfileResult {
+                retryFailure = nil
+                failureSource = .supersededProfileRetry
+            } else if let step, step == .profile || snapshotBeforeCommand == snapshot {
+                retryFailure = (step, message)
+            } else {
+                retryFailure = nil
+            }
         }
         isBusy = false
         runAutomaticallyIfNeeded()
+    }
+
+    /// A progress update or an unrelated revision cannot explain why the retry failed.
+    private var hasNewProfileResult: Bool {
+        guard let status = snapshot?.steps.first(where: { $0.step == .profile })?.status,
+            [.needsInput, .retryableFailure, .waitingForSigner].contains(status)
+        else { return false }
+        return AccountSetupProfilePlan(snapshot: snapshot) != AccountSetupProfilePlan(snapshot: snapshotBeforeCommand)
     }
 
     private func startSignerMonitor(runtime: any MarmotRuntime) {
@@ -581,6 +627,7 @@ final class OnboardingCoordinator {
     /// recovery may carry a lower revision than the one it replaces.
     private func install(_ replacement: OnboardingSnapshotFfi, restoring: Bool = false) {
         if !restoring, let snapshot, replacement.revision < snapshot.revision { return }
+        if retryFailure != nil, replacement != snapshot { retryFailure = nil }
         snapshot = replacement
         if !replacement.ready { hasShownIncompleteSetup = true }
         recoveryRequired = replacement.recoveryEpoch != nil

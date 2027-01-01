@@ -328,7 +328,7 @@ import Testing
         }
     }
 
-    /// In every language, at the smallest window, the real profile screen puts its whole column —
+    /// In every language, at both ends of the card’s height range, the real profile screen puts its whole column —
     /// Save and Not Now included — inside a scroll view that reaches its end. This replaces a test
     /// that sized the screen and then asserted the size it had set; here the probe reads AppKit's
     /// scroll view, so a screen that clipped its column instead would have no scroll view, or a
@@ -340,11 +340,11 @@ import Testing
         for language in Bundle.main.localizations where language != "Base" {
             let locale = Locale(identifier: language)
             let column = try Self.editableProfileColumnHeight(locale: locale)
-            for height in [Self.windowSize.height, 400] {
+            for height in [OnboardingLayout.minimumCardHeight, OnboardingLayout.cardHeight] {
                 let geometry = try #require(
                     F.scrollGeometry(
                         AccountSetupStepScreen(model: model, step: .profile).environment(\.locale, locale),
-                        size: CGSize(width: Self.windowSize.width, height: height)
+                        size: CGSize(width: OnboardingLayout.cardWidth, height: height)
                     ),
                     "\(language) at \(height)pt: no scroll view"
                 )
@@ -372,8 +372,8 @@ import Testing
         } content: {
             AccountSetupProfileForm(displayName: .constant(""), about: .constant(""))
         } actions: {
+            AccountSetupStepButton(titleKey: "Not Now", tier: .secondary, model: model, active: .constant(nil)) {}
             AccountSetupStepButton(titleKey: "Save", model: model, active: .constant(nil)) {}
-            AccountSetupStepButton(titleKey: "Not Now", tier: .plain, model: model, active: .constant(nil)) {}
         }
         .controlSize(.extraLarge)
         .wnButtonShape(.capsule)

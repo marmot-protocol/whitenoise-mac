@@ -62,7 +62,7 @@ Paths are relative to `whitenoise-mac/`.
 | Long content between a sheet's header and buttons | `FittedSheetScrollView` | `Views/FittedSheetScrollView.swift` |
 | A sheet with text fields | `.opensWithoutFieldFocus()` (M-31) | `Views/SheetInitialFocus.swift` |
 | An alert where Return must not pick an answer | `.noDefaultConfirmation(…)` | `Views/NoDefaultConfirmation.swift` |
-| An onboarding or account setup pane | `OnboardingScaffold` inside `OnboardingCard` (S08, M-108) | `Views/Onboarding/OnboardingScaffold.swift`, `Views/Onboarding/OnboardingCard.swift` |
+| An onboarding or account setup pane | `OnboardingScaffold` inside `OnboardingCard` (S08, M-230) | `Views/Onboarding/OnboardingScaffold.swift`, `Views/Onboarding/OnboardingCard.swift` |
 | The message under an onboarding field | `OnboardingMessageLine` | `Views/Onboarding/OnboardingMessageLine.swift` |
 | Where a setup step stands | `AccountSetupCallout` | `Views/Onboarding/AccountSetupStepScreen.swift` |
 
