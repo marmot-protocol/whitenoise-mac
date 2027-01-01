@@ -137,7 +137,9 @@
             DebugScenario(
                 isOffline: offline,
                 act: { app in
-                    if let url = URL(string: "marmot://event/unknown") { app.workspace.handleDeepLinkURL(url) }
+                    if let url = URL(string: "marmot://event/unknown") {
+                        app.workspace.handleDeepLinkURL(url) { app.session.chatLinkNotice.present() }
+                    }
                 })
         }
     }

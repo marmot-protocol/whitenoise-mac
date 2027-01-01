@@ -26,7 +26,7 @@
                         guard let url = URL(string: MarmotProfileLink.qrPayload(npub: DebugFixtures.publicKey)) else {
                             return
                         }
-                        app.workspace.handleDeepLinkURL(url)
+                        app.workspace.handleDeepLinkURL(url) { app.session.chatLinkNotice.present() }
                     })
                 ).shows(in: .card) {
                     $0.showsText("Sign in to start a chat from this link.")

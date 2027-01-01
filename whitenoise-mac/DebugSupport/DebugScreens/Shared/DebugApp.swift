@@ -119,7 +119,9 @@
                 onDidUnlock: { [weak self] in
                     if let window = self?.window { ConversationWindowIdentity.coveredByViewer.remove(window) }
                 },
-                onReplayDeepLink: { [weak workspace] in workspace?.handleDeepLinkURL($0) },
+                onReplayDeepLink: { [weak workspace, weak session] url in
+                    workspace?.handleDeepLinkURL(url) { session?.chatLinkNotice.present() }
+                },
                 onReplayNotificationResponse: { _ in },
                 onReplaySettingsOpen: { [weak settings] in settings?.open(at: $0) })
         }
