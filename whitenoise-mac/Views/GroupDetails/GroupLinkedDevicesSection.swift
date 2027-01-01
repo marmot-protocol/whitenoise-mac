@@ -14,10 +14,10 @@ extension EnvironmentValues { @Entry var initiallyShowsDeviceBlockers = false }
 ///   this user's own devices hold activation back, and MDK's admin-only `blockingAccounts` list
 ///   resolved against `members` so admins know whom to ask.
 struct GroupLinkedDevicesStatusSection: View {
+    @Environment(\.initiallyShowsDeviceBlockers) private var initiallyExpanded
     let model: GroupAccountDevicesViewModel
     var members: [GroupMemberItem] = []
     var isDisabled = false
-    @Environment(\.initiallyShowsDeviceBlockers) private var initiallyExpanded
     @State private var confirming = false
 
     var body: some View {
