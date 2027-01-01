@@ -4548,6 +4548,214 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
+    @Test func timelineWindowPrimesSanitizedOutgoingPhotosWhoseDigestChangedOnUpload() async throws {
+        // MDK losslessly strips outbound image metadata (EXIF/XMP/IPTC/comments) during upload,
+        // changing `reference.plaintextSha256` relative to the pre-upload staged bytes. The
+        // `clientToken`-correlated row must still prime synchronously from the pending message
+        // instead of falling back to a download against an unsettled (`sourceEpoch == nil`) row.
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+
+        let firstPhoto = PendingMediaAttachment(
+            fileName: "first.jpg",
+            mediaType: "image/jpeg",
+            data: Data("first-photo-with-exif".utf8),
+            dim: "400x300"
+        )
+        let secondPhoto = PendingMediaAttachment(
+            fileName: "second.jpg",
+            mediaType: "image/jpeg",
+            data: Data("second-photo-with-exif".utf8),
+            dim: "800x600"
+        )
+        let pendingMedia = PendingOutgoingMessage(text: "", attachments: [firstPhoto, secondPhoto])
+        state.outgoingMessages.send(pendingMedia, to: "group", from: activeAccount, client: runtime)
+        await Self.settleOutgoingSends(state)
+
+        let sanitizedFirstRef = MediaAttachmentReferenceFfi(
+            locators: [MediaLocatorFfi(kind: "blossom-v1", value: "https://example.com/first")],
+            ciphertextSha256: "cipher-first",
+            plaintextSha256: String(repeating: "a", count: 64),
+            nonceHex: "000000000000000000000001",
+            fileName: "first.jpg",
+            mediaType: "image/jpeg",
+            version: .v1,
+            sourceEpoch: 0,
+            dim: "400x300",
+            thumbhash: nil
+        )
+        let sanitizedSecondRef = MediaAttachmentReferenceFfi(
+            locators: [MediaLocatorFfi(kind: "blossom-v1", value: "https://example.com/second")],
+            ciphertextSha256: "cipher-second",
+            plaintextSha256: String(repeating: "b", count: 64),
+            nonceHex: "000000000000000000000002",
+            fileName: "second.jpg",
+            mediaType: "image/jpeg",
+            version: .v1,
+            sourceEpoch: 0,
+            dim: "800x600",
+            thumbhash: nil
+        )
+        var projectedMedia = timelineMessage(
+            id: "projected-sanitized-photos",
+            clientToken: pendingMedia.clientToken,
+            direction: "sent",
+            groupIdHex: "group",
+            sender: account.accountIdHex,
+            plaintext: "",
+            recordedAt: 1_700_000_001,
+            media: [sanitizedFirstRef, sanitizedSecondRef]
+        )
+        projectedMedia.sourceEpoch = nil
+
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [projectedMedia],
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
+            groupIdHex: "group",
+            account: activeAccount,
+            client: runtime
+        )
+
+        #expect(state.selectedOutgoingMessages.isEmpty)
+        let projectedMessage = try #require(state.transcript.messages.first { $0.id == "projected-sanitized-photos" })
+        #expect(projectedMessage.mediaAttachments.count == 2)
+        let loadedData = projectedMessage.mediaAttachments.map { attachment -> Data? in
+            if case .loaded(let download) = state.mediaDownloadStateStore(
+                for: projectedMessage,
+                attachment: attachment
+            ).state {
+                return download.data
+            }
+            return nil
+        }
+        #expect(loadedData == [firstPhoto.data, secondPhoto.data])
+    }
+
+    @MainActor
+    @Test func timelineWindowResetsFailedMediaDownloadWhenUnsettledRowReceivesSourceEpoch() async throws {
+        // If a locally admitted row (`sourceEpoch == nil`) failed to download before publication
+        // settled, receiving its real `sourceEpoch` must reset `.failed` back to `.idle` so
+        // automatic loading retries, without disturbing unrelated already-settled failures.
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+
+        let unsettledRef = MediaAttachmentReferenceFfi(
+            locators: [MediaLocatorFfi(kind: "blossom-v1", value: "https://example.com/unsettled")],
+            ciphertextSha256: "cipher-unsettled",
+            plaintextSha256: String(repeating: "c", count: 64),
+            nonceHex: "000000000000000000000003",
+            fileName: "unsettled.jpg",
+            mediaType: "image/jpeg",
+            version: .v1,
+            sourceEpoch: 0,
+            dim: "300x200",
+            thumbhash: nil
+        )
+        let settledRef = MediaAttachmentReferenceFfi(
+            locators: [MediaLocatorFfi(kind: "blossom-v1", value: "https://example.com/settled")],
+            ciphertextSha256: "cipher-settled",
+            plaintextSha256: String(repeating: "d", count: 64),
+            nonceHex: "000000000000000000000004",
+            fileName: "settled.jpg",
+            mediaType: "image/jpeg",
+            version: .v1,
+            sourceEpoch: 3,
+            dim: "300x200",
+            thumbhash: nil
+        )
+        var unsettledRecord = timelineMessage(
+            id: "unsettled-media",
+            direction: "sent",
+            groupIdHex: "group",
+            sender: account.accountIdHex,
+            plaintext: "",
+            recordedAt: 1_700_000_001,
+            media: [unsettledRef]
+        )
+        unsettledRecord.sourceEpoch = nil
+        var alreadySettledRecord = timelineMessage(
+            id: "already-settled-media",
+            direction: "sent",
+            groupIdHex: "group",
+            sender: account.accountIdHex,
+            plaintext: "",
+            recordedAt: 1_700_000_002,
+            media: [settledRef]
+        )
+        alreadySettledRecord.sourceEpoch = 3
+
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [unsettledRecord, alreadySettledRecord],
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
+            groupIdHex: "group",
+            account: activeAccount,
+            client: runtime
+        )
+
+        let unsettledMessage = try #require(state.transcript.messages.first { $0.id == "unsettled-media" })
+        let unsettledAttachment = try #require(unsettledMessage.mediaAttachments.first)
+        let settledMessage = try #require(state.transcript.messages.first { $0.id == "already-settled-media" })
+        let settledAttachment = try #require(settledMessage.mediaAttachments.first)
+
+        // Both fail when no download is installed.
+        await state.loadMediaAttachment(unsettledAttachment, for: unsettledMessage)
+        await state.loadMediaAttachment(settledAttachment, for: settledMessage)
+        guard case .failed = state.mediaDownloadState(for: unsettledMessage, attachment: unsettledAttachment),
+            case .failed = state.mediaDownloadState(for: settledMessage, attachment: settledAttachment)
+        else {
+            Issue.record("Expected both media stores to start in .failed state")
+            return
+        }
+
+        // Now the locally admitted row finishes publishing and receives its real `sourceEpoch`.
+        var nowSettledRef = unsettledRef
+        nowSettledRef.sourceEpoch = 5
+        var nowSettledRecord = timelineMessage(
+            id: "unsettled-media",
+            direction: "sent",
+            groupIdHex: "group",
+            sender: account.accountIdHex,
+            plaintext: "",
+            recordedAt: 1_700_000_001,
+            media: [nowSettledRef]
+        )
+        nowSettledRecord.sourceEpoch = 5
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [nowSettledRecord, alreadySettledRecord],
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
+            groupIdHex: "group",
+            account: activeAccount,
+            client: runtime
+        )
+
+        let updatedUnsettled = try #require(state.transcript.messages.first { $0.id == "unsettled-media" })
+        let updatedUnsettledAttachment = try #require(updatedUnsettled.mediaAttachments.first)
+        #expect(state.mediaDownloadState(for: updatedUnsettled, attachment: updatedUnsettledAttachment) == .idle)
+        if case .failed = state.mediaDownloadState(for: settledMessage, attachment: settledAttachment) {
+            // Unrelated already-settled failure stays `.failed`.
+        } else {
+            Issue.record("Expected already-settled media failure to remain .failed")
+        }
+    }
+
+    @MainActor
     @Test func admittedOutgoingSendsRetireWhenConversationIsNotSelectedOrLeftBeforeSnapshot() async throws {
         // Switching away mid-upload or after durable admission leaves no visible transcript to
         // flash; keeping an admitted placeholder parked makes it linger as a ghost bubble if the

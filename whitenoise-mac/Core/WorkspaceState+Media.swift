@@ -271,6 +271,24 @@ extension WorkspaceState {
         return store
     }
 
+    /// Primes a projected row's download store from a known staged attachment on the
+    /// `clientToken`-matched `PendingOutgoingMessage`.
+    ///
+    /// MDK losslessly strips outbound image container metadata (EXIF/XMP/IPTC/comments) during
+    /// upload, so the published `reference.plaintextSha256` can differ from the pre-upload
+    /// `PendingMediaAttachment.plaintextSHA256`. Passing the correlated attachment directly lets
+    /// the row render on its first frame without falling back to a network download that fails
+    /// before `sourceEpoch` settles.
+    func primeOwnSendMediaDownload(
+        for message: MessageItem,
+        attachment: MessageMediaAttachment,
+        plaintext: PendingMediaAttachment
+    ) {
+        let key = mediaDownloadKey(message: message, attachment: attachment)
+        let store = mediaDownloadStateStore(forKey: key)
+        applyOwnSendMediaPlaintext(plaintext, to: store, message: message, attachment: attachment)
+    }
+
     /// Starts a just-sent attachment's download state at `.loaded`, from the plaintext the send that
     /// is publishing it still holds.
     ///
@@ -296,12 +314,25 @@ extension WorkspaceState {
             !outgoingMessages.byChat.isEmpty,
             let accountId = activeAccountId,
             !message.groupIdHex.isEmpty,
-            isMediaDisplayAllowed(forAccountId: accountId, groupIdHex: message.groupIdHex),
             let plaintext = outgoingMediaPlaintext(
                 digest: attachment.reference.plaintextSha256.lowercased(),
                 accountId: accountId,
                 groupIdHex: message.groupIdHex
             )
+        else { return }
+        applyOwnSendMediaPlaintext(plaintext, to: store, message: message, attachment: attachment)
+    }
+
+    private func applyOwnSendMediaPlaintext(
+        _ plaintext: PendingMediaAttachment,
+        to store: MediaDownloadStateStore,
+        message: MessageItem,
+        attachment: MessageMediaAttachment
+    ) {
+        guard case .idle = store.state,
+            let accountId = activeAccountId,
+            !message.groupIdHex.isEmpty,
+            isMediaDisplayAllowed(forAccountId: accountId, groupIdHex: message.groupIdHex)
         else { return }
         store.update(
             .loaded(
