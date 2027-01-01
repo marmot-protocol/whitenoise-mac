@@ -285,13 +285,16 @@ enum ConversationUnreadMenuAction: Equatable {
     case clearUnreadReminder
     case markUnread
 
-    var titleKey: String {
+    /// The row menu's action for the same state change, so both menus share its title and symbol.
+    var menuAction: ChatRowMenuAction {
         switch self {
-        case .markRead: "Mark as Read"
-        case .clearUnreadReminder: ChatRowMenuAction.clearUnread.titleKey
-        case .markUnread: ChatRowMenuAction.markUnread.titleKey
+        case .markRead: .markRead
+        case .clearUnreadReminder: .clearUnread
+        case .markUnread: .markUnread
         }
     }
+
+    var titleKey: String { menuAction.titleKey }
 
     static func resolve(for chat: ChatItem) -> Self {
         if chat.unreadCount > 0 {
@@ -355,7 +358,7 @@ struct ConversationMenuItems: View {
             Divider()
         }
 
-        Button(L10n.string(unreadAction.titleKey, locale: locale)) {
+        Button {
             Task {
                 guard isCurrent() else { return }
                 switch unreadAction {
@@ -368,6 +371,8 @@ struct ConversationMenuItems: View {
                     await workspace.setChatManuallyUnread(chat, manuallyUnread: true)
                 }
             }
+        } label: {
+            ChatRowMenuLabel(action: unreadAction.menuAction, locale: locale)
         }
         .disabled(
             !ConversationUnreadMenuAction.isEnabled(
@@ -379,11 +384,13 @@ struct ConversationMenuItems: View {
 
         ChatMuteMenu(actions: actions, locale: locale, isCurrent: isCurrent)
 
-        Button(L10n.string(isArchived ? "Unarchive" : "Archive", locale: locale)) {
+        Button {
             Task {
                 guard isCurrent() else { return }
                 await actions.setArchived(!isArchived)
             }
+        } label: {
+            ChatRowMenuLabel(action: isArchived ? .unarchive : .archive, locale: locale)
         }
         .disabled(!actions.canArchive)
 
