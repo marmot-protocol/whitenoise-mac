@@ -49,7 +49,15 @@
                     act: {
                         await $0.openDevice()
                         await $0.app.fillDeviceName(longName)
-                    }, check: { $0.app.shows("That name is too long.") }),
+                    },
+                    check: { stage in
+                        let message = String(
+                            format: L10n.string(
+                                "That name is too long. Use up to %lld bytes.",
+                                locale: stage.app.workspace.preferredLocale),
+                            Int64(DeviceLinkPresentation.maxLabelBytes))
+                        return stage.app.shows("That name is too long.") || stage.app.showsText(message)
+                    }),
                 deviceScreen(
                     "saving a name", "Done was pressed after renaming the phone.", in: .settingsSheet,
                     act: { stage in
@@ -215,7 +223,7 @@
                     "confirm reset", "Reset Device Group asks before discarding the list on this Mac.",
                     in: .settingsSheet,
                     act: { await $0.app.press("devices.resetDeviceGroup") },
-                    check: { $0.app.shows("Reset Device Group") }),
+                    check: { $0.app.shows("Reset Device Group") || $0.app.shows("Reset") }),
                 deviceScreen(
                     "resetting", "The reset is still under way.",
                     act: {

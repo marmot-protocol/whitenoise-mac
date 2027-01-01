@@ -50,7 +50,9 @@
                     }
                     await app.wait { closed.hasClosedChats && !closed.isLoading }
                     if state == .waiting {
-                        await app.expandDeviceGroup("Waiting on members to update")
+                        let heading =
+                            app.shows("Waiting on Members") ? "Waiting on Members" : "Waiting on members to update"
+                        await app.expandDeviceGroup(heading)
                         return
                     }
                     await app.expandDeviceGroup("Turning on automatically")
