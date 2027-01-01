@@ -409,14 +409,13 @@ struct AccountSetupRelayDraft: Equatable {
     /// The draft a proposal under review becomes when the user chooses to edit it instead.
     init(proposal: OnboardingRepairProposalFfi?, step: OnboardingStepFfi) {
         guard let proposal else {
-            entries = [Entry()]
+            entries = []
             return
         }
         let isInbox = step == .inboxRelays
         entries = AccountSetupRelayPlan.entries(proposal, isInbox: isInbox).map {
             Entry(address: $0.address, reads: isInbox || $0.reads, writes: isInbox || $0.writes)
         }
-        if entries.isEmpty { entries = [Entry()] }
     }
 
     /// Whether this draft holds the same list as `other`: the rows with an address, in order, with

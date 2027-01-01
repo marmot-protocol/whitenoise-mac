@@ -570,18 +570,79 @@ import Testing
             .init(address: "wss://a.example"), .init(address: "wss://b.example", reads: true, writes: false),
         ])
         let one = F.hostedSize(
-            AccountSetupRelayDraftEditor(draft: .constant(AccountSetupRelayDraft(entries: [.init()])), showsRoles: true)
-                .frame(width: 400)
+            AccountSetupRelayDraftEditor(
+                draft: .constant(AccountSetupRelayDraft(entries: [.init()])), showsRoles: true,
+                pendingFocusID: .constant(nil)
+            )
+            .frame(width: 400)
         )
         let two = F.hostedSize(
-            AccountSetupRelayDraftEditor(draft: .constant(draft), showsRoles: true).frame(width: 400))
+            AccountSetupRelayDraftEditor(draft: .constant(draft), showsRoles: true, pendingFocusID: .constant(nil))
+                .frame(width: 400))
         let inbox = F.hostedSize(
-            AccountSetupRelayDraftEditor(draft: .constant(draft), showsRoles: false).frame(width: 400)
+            AccountSetupRelayDraftEditor(draft: .constant(draft), showsRoles: false, pendingFocusID: .constant(nil))
+                .frame(width: 400)
         )
 
         #expect(two.height > one.height)
         // The inbox has no Read and Write uses to draw under each address.
         #expect(inbox.height < two.height)
+    }
+
+    @Test func submittingFocusesAnOffscreenInvalidRelayAndCorrectingItClearsTheWarning() async throws {
+        struct Editor: View {
+            let model: OnboardingCoordinator
+            @State var draft: AccountSetupRelayDraft
+
+            var body: some View {
+                AccountSetupRelayEditorPane(model: model, step: .relays, draft: $draft, reviewed: {}, cancel: {})
+                    .onboardingPaneControls()
+                    .environment(\.locale, Locale(identifier: "en"))
+            }
+        }
+
+        let model = OnboardingCoordinator.preview(steps: [F.step(.relays, .needsInput, actions: [.editRelays])])
+        var entries = (1...10).map { AccountSetupRelayDraft.Entry(address: "wss://relay\($0).example.com") }
+        entries.append(.init(address: "invalid"))
+        let host = HostedViewWindow(
+            Editor(model: model, draft: .init(entries: entries)),
+            size: CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight))
+        defer { host.close() }
+        let content = try #require(host.window.contentView)
+        func field(_ address: String, in view: NSView) -> NSTextField? {
+            if let input = view as? NSTextField, input.isEditable, input.stringValue == address { return input }
+            for child in view.subviews {
+                if let match = field(address, in: child) { return match }
+            }
+            return nil
+        }
+
+        _ = try #require(await host.steadyDrawing())
+        let first = try #require(field(entries[0].address, in: content))
+        try #require(host.window.makeFirstResponder(first))
+        try #require(first.currentEditor() != nil)
+        try #require(field("invalid", in: content)?.visibleRect.isEmpty != false)
+        let submit = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: host.window.windowNumber, context: nil, characters: "\r",
+                charactersIgnoringModifiers: "\r",
+                isARepeat: false, keyCode: 36))
+        if !host.window.performKeyEquivalent(with: submit) { host.window.sendEvent(submit) }
+
+        try #require(
+            await host.settle {
+                guard let bad = field("invalid", in: content), let editor = bad.currentEditor() else { return false }
+                return !bad.visibleRect.isEmpty && host.window.firstResponder === editor
+            })
+        let warning = "Enter a valid relay URL"
+        _ = try #require(await host.settleDrawing { DrawnText.contains(warning, in: $0) })
+        let editor = try #require(field("invalid", in: content)?.currentEditor() as? NSTextView)
+        let corrected = "wss://corrected.example.com"
+        editor.insertText(corrected, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        try #require(await host.settle { field(corrected, in: content)?.visibleRect.isEmpty == false })
+        let drawing = try #require(await host.steadyDrawing())
+        #expect(!DrawnText.contains(warning, in: drawing))
     }
 
     // MARK: - The pane
