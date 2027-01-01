@@ -60,6 +60,7 @@ struct MessengerShellView: View {
                         historyNotices: session.accountScope?.historyNotices,
                         recoveryStatus: session.accountScope?.recoveryStatus,
                         selection: session.accountScope?.chatListSelection,
+                        chatNotifications: session.accountScope?.chatNotifications,
                         search: session.accountScope?.chatListSearch,
                         globalSearch: session.accountScope?.globalMessageSearch,
                         attentionModel: session.accountScope?.attentionModel,
@@ -204,6 +205,7 @@ struct MessengerShellView: View {
                 MessengerCommandContext(
                     workspace: workspace,
                     accountID: $0,
+                    chatNotifications: session.accountScope?.chatNotifications,
                     selectedConversation: { session.accountScope?.selectedConversationModel },
                     onSearchAllMessages: openSidebarGlobalSearch,
                     isComposerCovered: { session.accountScope?.globalMessageSearch.coversComposer == true },

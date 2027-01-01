@@ -251,6 +251,18 @@ struct GroupDetailsSheet: View {
                         }
                     }
 
+                    if ChatNotificationMode.isSupported(for: chat),
+                        !snapshot.pendingConfirmation,
+                        let chatNotifications = session.accountScope?.chatNotifications
+                    {
+                        ChatNotificationModeSection(
+                            model: chatNotifications,
+                            groupIdHex: chat.id,
+                            isMuted: chat.muted,
+                            isMutatingMute: workspace.isMutatingChatPreferences(chat)
+                        )
+                    }
+
                     if let translationSettings = session.accountScope?.translationSettings,
                         translationSettings.isAvailable
                     {

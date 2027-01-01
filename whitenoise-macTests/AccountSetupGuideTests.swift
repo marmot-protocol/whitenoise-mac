@@ -121,7 +121,7 @@ import Testing
         #expect(AccountSetupGuide(snapshot: cancelling, recoveryRequired: true).phase == .recovery)
         // Recovery is not "a little more to do": nothing can be done but recover.
         #expect(
-            AccountSetupGuide(snapshot: cancelling, recoveryRequired: true).titleKey == "Sign-In Setup Needs Recovery"
+            AccountSetupGuide(snapshot: cancelling, recoveryRequired: true).titleKey == "Recover Sign-In Setup"
         )
     }
 
@@ -798,7 +798,12 @@ import Testing
         #expect(plan.offersNoAction)
         #expect(
             AccountSetupNoActionLines.messageKeys(.relays, in: signerWithoutAction) == [
-                AccountSetupNoActionLines.signerKey, AccountSetupNoActionLines.unsupportedKey,
+                "Couldn’t access your private key", AccountSetupNoActionLines.unsupportedKey,
+            ]
+        )
+        #expect(
+            AccountSetupNoActionLines.messageKeys(.relays, in: signerWithoutAction, isExternalSigner: true) == [
+                "Your signer is unavailable.", AccountSetupNoActionLines.unsupportedKey,
             ]
         )
         let unsupported = AccountSetupNoActionLines.unsupportedKey

@@ -53,10 +53,10 @@ struct AccountSetupProfileStep: View {
         ) != nil
     }
 
-    /// Whether leaving would drop something typed or picked here. Nothing leaves this screen
-    /// unpublished but the form, so a screen without one has nothing to lose.
+    /// A blocked step can hide a local draft. An interrupted publication already holds
+    /// the submitted values in its proposal, which Back cannot discard.
     private var hasUnsavedEdits: Bool {
-        plan.canEdit && (displayName != initialDisplayName || about != initialAbout || avatar != nil)
+        !plan.isInterrupted && (displayName != initialDisplayName || about != initialAbout || avatar != nil)
     }
 
     private func profileLayout(_ model: ProfilePresentation) -> some View {

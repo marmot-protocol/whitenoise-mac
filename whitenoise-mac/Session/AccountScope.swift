@@ -67,6 +67,8 @@ final class AccountScope {
     let translationSettings: MessageTranslationSettingsViewModel
     /// The languages being downloaded for this account's translations, and their toast.
     let translationDownloads: TranslationDownloadsViewModel
+    /// Per-chat MDK notification mode (`All` / `Only Direct Mentions`) and mute state.
+    let chatNotifications: ChatNotificationSettingsController
     /// Read Aloud, one for the account: a passage stays attached to its chat while others are opened.
     let readAloud: ReadAloudViewModel
     /// The one thing in this account's chats that may be making sound.
@@ -115,6 +117,8 @@ final class AccountScope {
         globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
         openAttachmentSource: (@MainActor (_ groupIdHex: String, _ messageIdHex: String) async -> Void)? = nil,
         isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false },
+        chatNotificationsMuteDidChange: @escaping @MainActor () async -> Void = {},
+        chatNotificationsErrorDidOccur: @escaping @MainActor (String) -> Void = { _ in },
         isConversationVisible: @escaping @MainActor (_ groupIdHex: String) -> Bool = { _ in false },
         isMessageHidden: @escaping @MainActor (_ groupIdHex: String, _ messageId: String) -> Bool = { _, _ in false },
         readAloudSystem: ReadAloudSystem = ReadAloudSystem(),
@@ -337,6 +341,13 @@ final class AccountScope {
                 await translationSettings.isInstalled(language, with: other)
             })
         )
+        self.chatNotifications = ChatNotificationSettingsController(
+            accountId: account.id,
+            accountRef: account.accountRef,
+            runtime: runtime,
+            onMuteChanged: chatNotificationsMuteDidChange,
+            onBackgroundError: chatNotificationsErrorDidOccur
+        )
         scopeReference.scope = self
         translationSettings.targetDidChange = { [weak self] target in
             guard let self else { return }
@@ -361,6 +372,12 @@ final class AccountScope {
             .sink { readAloud.conversationWasDeleted(groupIdHex: $0.groupIdHex) }
         chatListSelection.isEnding = { [weak self] groupIdHex in
             self?.endingGroupIds.contains(groupIdHex) == true
+        }
+        chatListSelection.chatNotificationsMutationVersion = { [weak chatNotifications] groupIdHex in
+            chatNotifications?.currentMutationVersion(for: groupIdHex)
+        }
+        chatListSelection.chatNotificationsDidUpdate = { [weak chatNotifications] settings, expectedVersion in
+            chatNotifications?.record(settings, expectedVersion: expectedVersion)
         }
         deviceLinking.onDidEnableGroupAccountDevices = { [weak self] groupIdHex in
             await self?.groupAccountDevices[groupIdHex]?.markEnabledAndRefresh()
@@ -414,12 +431,13 @@ final class AccountScope {
                 groupChangeAdvisory,
                 moderationReporter, stickers,
                 emojiSets, chatListSelection, chatListSearch, globalMessageSearch, deviceLinking, agentRequests,
-                translationSettings, translationDownloads, attachmentLibrary, lockdownAvatarReveals
+                translationSettings, translationDownloads, chatNotifications, attachmentLibrary, lockdownAvatarReveals
             ] in
             LockdownModeMonitor.shared.removeObserver(lockdownObserverID)
             lockdownAvatarReveals.reset()
             translationSettings.stop()
             translationDownloads.stop()
+            chatNotifications.stop()
             agentRequests.stop()
             attachmentLibrary.stop()
             peerPqKeyAlerts.stop()

@@ -223,7 +223,7 @@ import Testing
         #expect(AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: nil).actionError == nil)
     }
 
-    @Test(arguments: [OnboardingStatusFfi.waitingForSigner, .checking, .retryableFailure])
+    @Test(arguments: [OnboardingStatusFfi.waitingForSigner, .needsInput, .checking, .retryableFailure])
     func aLateRetryFailureDefersOnlyToANewerProfileResult(_ status: OnboardingStatusFfi) async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.onboardingState = F.snapshot(steps: [F.step(.profile, .retryableFailure, actions: [.retry])])
@@ -255,7 +255,13 @@ import Testing
         let failure = try #require(model.error)
 
         let immediate = AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: nil)
-        if status == .waitingForSigner {
+        if status == .needsInput {
+            // The new result offers no action, so shared recovery replaces the profile form.
+            let feedback = AccountSetupStepFeedback(model: model, step: .profile)
+            #expect(feedback.recovery == .cancelSignIn)
+            #expect(feedback.actionError == nil)
+            #expect(model.visibleChecklistFailure == nil)
+        } else if status == .waitingForSigner {
             #expect(immediate.actionError == nil)
             #expect(immediate.noticeKeys(locale: .current).contains("Your signer declined the request."))
             model.endReview()

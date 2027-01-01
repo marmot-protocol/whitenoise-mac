@@ -18,7 +18,6 @@ import SwiftUI
 /// `AccountSetupGuide` for what is derived from it.
 struct AccountSetupView: View {
     let model: OnboardingCoordinator
-    @State private var acknowledgesRecoveryRisk = false
 
     var body: some View {
         Group {
@@ -27,9 +26,7 @@ struct AccountSetupView: View {
             } else if let step = model.reviewingStep {
                 AccountSetupStepScreen(model: model, step: step)
             } else {
-                AccountSetupChecklistPane(
-                    model: model, guide: model.checklistGuide, acknowledgesRecoveryRisk: $acknowledgesRecoveryRisk
-                )
+                AccountSetupChecklistPane(model: model, guide: model.checklistGuide)
             }
         }
         .accessibilityIdentifier("onboarding.account-setup")
@@ -42,7 +39,6 @@ private struct AccountSetupChecklistPane: View {
     @Environment(\.locale) private var locale
     let model: OnboardingCoordinator
     let guide: AccountSetupGuide
-    @Binding var acknowledgesRecoveryRisk: Bool
     /// Set while the Cancel Sign-In confirmation is on screen.
     @State private var pendingCancel: PendingCancelSignIn?
 
@@ -72,11 +68,7 @@ private struct AccountSetupChecklistPane: View {
             hero: { AccountSetupHeader(guide: guide) },
             content: {
                 if guide.phase == .recovery {
-                    AccountSetupRecoveryCard(
-                        acknowledgesRisk: $acknowledgesRecoveryRisk,
-                        isEnabled: model.canStartSessionCommand,
-                        isExternalSigner: model.isExternalSigner
-                    )
+                    AccountSetupRecoveryExplanation(isExternalSigner: model.isExternalSigner)
                 } else if !model.recoveryRequired, !guide.steps.isEmpty {
                     AccountSetupChecklist(
                         guide: guide,
@@ -92,7 +84,6 @@ private struct AccountSetupChecklistPane: View {
                 AccountSetupPaneActions(
                     guide: guide,
                     model: model,
-                    acknowledgesRecoveryRisk: acknowledgesRecoveryRisk,
                     review: { model.review($0) }
                 )
             }
@@ -326,53 +317,85 @@ struct AccountSetupCheckIcon: View {
     }
 }
 
-/// The card chrome the recovery card and a relay step's address list share: a
-/// native content container using `controlBackgroundColor` and `separatorColor` so grouped items
-/// read crisply on the window background in both Light and Dark mode. Status notices are not
-/// cards; see `AccountSetupCallout`.
-struct AccountSetupCardChrome: ViewModifier {
-    var padding: CGFloat = 16
+private struct AccountSetupRecoveryExplanation: View {
+    @Environment(\.locale) private var locale
+    let isExternalSigner: Bool
 
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
-        content
-            .padding(padding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(nsColor: .controlBackgroundColor), in: shape)
-            // A row's hover fill follows the card's corners instead of squaring them off.
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(Color(nsColor: .separatorColor)))
+    var body: some View {
+        Text(
+            L10n.string(
+                isExternalSigner
+                    ? "White Noise can’t read this profile’s saved setup. Recovery signs you out and replaces it. You’ll need to reconnect your signer."
+                    : "White Noise can’t read this profile’s saved setup. Recovery signs you out and replaces it. You’ll need your private key to sign in again.",
+                locale: locale
+            )
+        )
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-struct AccountSetupRecoveryCard: View {
+/// Consent belongs to the checkpoint shown to the user, including when a different
+/// coordinator is showing the same profile. A failed attempt needs a fresh answer.
+struct AccountSetupRecoveryButton: View {
     @Environment(\.locale) private var locale
-    @Binding var acknowledgesRisk: Bool
-    /// Off while the recovery runs, so the acknowledgment cannot be withdrawn under it.
-    var isEnabled = true
-    var isExternalSigner = false
+    let model: OnboardingCoordinator
+    @State private var pending: Attempt?
+    @State private var isRecovering = false
+
+    private struct Attempt: Equatable {
+        let coordinator: ObjectIdentifier
+        let snapshot: OnboardingSnapshotFfi?
+
+        init?(_ model: OnboardingCoordinator) {
+            guard model.recoveryRequired, model.canStartSessionCommand, model.signerAuthChallenge == nil else {
+                return nil
+            }
+            coordinator = ObjectIdentifier(model)
+            snapshot = model.snapshot
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(
-                L10n.string(
-                    isExternalSigner
-                        ? "Recovery signs this profile out and replaces its unreadable setup checkpoint. Only the latest recovery evidence is retained. It does not undo earlier relay publications. You will need to connect your remote signer again to start a new sign-in; no publication is approved by this action."
-                        : "Recovery signs this profile out and replaces its unreadable setup checkpoint. Only the latest recovery evidence is retained. It does not undo earlier relay publications. You will need the private key to start a new sign-in; no publication is approved by this action.",
-                    locale: locale
-                )
-            )
-            .font(.subheadline)
-            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-            .fixedSize(horizontal: false, vertical: true)
-            WNToggle(isOn: $acknowledgesRisk, presentation: .checkbox) {
-                Text(L10n.string("Recover Sign-In Setup?", locale: locale))
-                    .font(.headline)
-                    .foregroundStyle(Color(nsColor: .labelColor))
+        let attempt = Attempt(model)
+        // Closing sign-in can also make the coordinator busy. Only a confirmed
+        // recovery should change the label to “Recovering…”.
+        let closing = model.snapshot?.cancellationPending == true
+        let titleKey = closing ? "Closing Sign-In…" : (isRecovering ? "Recovering…" : "Recover Sign-In Setup…")
+        // When the sheet becomes key, the button swaps styles. Keep the confirmation
+        // on a stable parent so replacing the button doesn't dismiss the sheet.
+        VStack(spacing: 0) {
+            OnboardingActionButton(
+                title: L10n.string(titleKey, locale: locale), isLoading: !model.canStartSessionCommand || isRecovering
+            ) {
+                guard let attempt, attempt == Attempt(model) else { return }
+                pending = attempt
             }
-            .disabled(!isEnabled)
+            .disabled(attempt == nil)
+            .keyboardShortcut(attempt == nil ? nil : .defaultAction)
         }
-        .modifier(AccountSetupCardChrome())
+        .noDefaultConfirmation(item: $pending) { request in
+            NoDefaultConfirmationContent(
+                title: L10n.string("Recover and Sign Out?", locale: locale),
+                message: L10n.string(
+                    "Only the latest recovery record will be kept. Recovery won’t undo earlier relay publications or approve new ones.",
+                    locale: locale
+                ),
+                choices: [
+                    NoDefaultConfirmationChoice(title: L10n.string("Recover and Sign Out", locale: locale)) {
+                        Task {
+                            guard request == Attempt(model) else { return }
+                            isRecovering = true
+                            defer { isRecovering = false }
+                            await model.recover(acknowledgeLatestOnlyEvidence: true)
+                        }
+                    }
+                ],
+                cancelTitle: L10n.string("Cancel", locale: locale)
+            )
+        }
+        .onChange(of: attempt) { _, _ in pending = nil }
     }
 }
 
@@ -382,26 +405,17 @@ struct AccountSetupRecoveryCard: View {
 /// once setup is done, Try Again after the checkpoint stopped answering. During checks the
 /// button keeps its label and shows a spinner only when the active row has none.
 ///
-/// Return presses it while it is enabled, except for Recover Sign-In Setup: that signs the
-/// profile out, so it takes a deliberate click.
+/// Return can open the recovery question. Signing out still takes explicit confirmation.
 private struct AccountSetupPaneActions: View {
     @Environment(\.locale) private var locale
     let guide: AccountSetupGuide
     let model: OnboardingCoordinator
-    let acknowledgesRecoveryRisk: Bool
     let review: (OnboardingStepFfi) -> Void
 
     var body: some View {
         if guide.phase == .recovery {
-            // Recovery keeps its explanation, but cannot run while cancellation finishes.
-            let closing = model.snapshot?.cancellationPending == true
-            OnboardingActionButton(
-                title: L10n.string(closing ? "Closing Sign-In…" : "Recover Sign-In Setup", locale: locale),
-                isLoading: !model.canStartSessionCommand
-            ) {
-                Task { await model.recover(acknowledgeLatestOnlyEvidence: true) }
-            }
-            .disabled(!acknowledgesRecoveryRisk || !model.canStartSessionCommand)
+            AccountSetupRecoveryButton(model: model)
+                .id(ObjectIdentifier(model))
         } else if guide.phase == .ready {
             OnboardingActionButton(
                 title: L10n.string(model.hasConfirmedOpenChats ? "Opening Chats…" : "Open Chats", locale: locale),
@@ -473,7 +487,11 @@ private struct AccountSetupPaneActions: View {
 }
 
 #Preview("Recovery") {
-    AccountSetupRecoveryCard(acknowledgesRisk: .constant(false))
-        .padding(40)
-        .frame(width: 440)
+    VStack(spacing: OnboardingLayout.contentToActionsSpacing) {
+        AccountSetupRecoveryExplanation(isExternalSigner: false)
+        AccountSetupRecoveryButton(model: .preview(steps: []))
+    }
+    .onboardingPaneControls()
+    .frame(width: OnboardingLayout.contentWidth)
+    .padding()
 }

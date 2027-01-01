@@ -559,6 +559,7 @@
             if onboardingScript != nil { signOutAfterOnboarding(accountRef: accountRef) }
         }
         func recoverOnboarding(accountRef: String, acknowledgeLatestOnlyEvidence: Bool) async throws -> String {
+            recordedStateLock.withLock { _recoveryCalls.append((accountRef, acknowledgeLatestOnlyEvidence)) }
             guard let epoch = onboardingState?.recoveryEpoch else { throw FakeMarmotRuntimeError.unused }
             if let onboardingScript, let onboardingState {
                 _ = try await onboardingScript(.recover, onboardingState)

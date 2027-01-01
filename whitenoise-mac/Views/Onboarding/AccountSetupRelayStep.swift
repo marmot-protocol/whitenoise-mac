@@ -107,7 +107,6 @@ private struct AccountSetupRelayOverview: View {
     /// A checkpoint can clear the error or retry context before the save finishes.
     /// Keep the starting presentation for findings and guidance only.
     @State private var defaultsContext: AccountSetupRelayPlan?
-    @State private var showsIssues = false
     /// Asking before saving a proposal built on an inconclusive check.
     @State private var pendingApproval: AccountSetupRelayPlan?
 
@@ -122,7 +121,6 @@ private struct AccountSetupRelayOverview: View {
         // An issue list belongs to one checkpoint. Never put it over a signer prompt.
         content()
             .onChange(of: !isWorking && model.signerAuthChallenge == nil ? model.settledSnapshot : nil) {
-                showsIssues = false
                 pendingApproval = nil
             }
     }
@@ -160,7 +158,7 @@ private struct AccountSetupRelayOverview: View {
             AccountSetupStepTitle(step: step, headingKey: plan.headingKey(isBusy: model.isBusy, active: active))
         } content: {
             if showSettledDetails, issues.details.count > 1 {
-                issueWarning(issues.details, titleKey: context.statusTitleKey)
+                AccountSetupRelayWarning(issues: issues.details, titleKey: context.statusTitleKey, isWorking: isWorking)
             } else if showSettledDetails, issues.details.count == 1 {
                 AccountSetupRelayIssues(issues: issues.details)
                     // The step column supplies 16 pt of the 24 pt gap before guidance.
@@ -207,59 +205,6 @@ private struct AccountSetupRelayOverview: View {
                 cancelTitle: L10n.string("Cancel", locale: locale)
             )
         }
-    }
-
-    private func issueWarning(_ issues: AccountSetupRelayPlan.Issues, titleKey: String) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let status = issues.publicationStatusKey {
-                Text(L10n.string(status, locale: locale))
-                    .font(.body)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.triangle")
-                    .font(.subheadline)
-                    .accessibilityHidden(true)
-                Text(L10n.plural("%lld relay issues", Int64(issues.count), locale: locale))
-                    .font(.body)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                Button(L10n.string("Details…", locale: locale)) {
-                    showsIssues = true
-                }
-                .wnSecondaryButtonStyle()
-                .wnSettingsRowButton()
-                .fixedSize()
-                .disabled(isWorking)
-            }
-        }
-        .sheet(isPresented: $showsIssues) {
-            issueSheet(issues, titleKey: titleKey)
-                .environment(\.locale, locale)
-        }
-    }
-
-    private func issueSheet(_ issues: AccountSetupRelayPlan.Issues, titleKey: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(L10n.string(titleKey, locale: locale))
-                .font(.title3.weight(.semibold))
-                .accessibilityAddTraits(.isHeader)
-                .padding([.horizontal, .top], OnboardingLayout.cardEdgeInset)
-
-            FittedSheetScrollView(maximumHeight: OnboardingLayout.cardHeight / 2) {
-                VStack(alignment: .leading, spacing: AccountSetupStepLayoutMetrics.sectionSpacing) {
-                    AccountSetupRelayIssues(issues: issues)
-                }
-                .padding(OnboardingLayout.cardEdgeInset)
-            }
-
-            ReadOnlySheetFooter { showsIssues = false }
-        }
-        .frame(width: OnboardingLayout.contentWidth + 2 * OnboardingLayout.cardEdgeInset)
-        .presentationSizing(.fitted)
-        .onExitCommand { showsIssues = false }
     }
 
     private func isWithdrawingProposal(in plan: AccountSetupRelayPlan) -> Bool {
@@ -354,8 +299,72 @@ private struct AccountSetupRelayOverview: View {
     }
 }
 
+/// The same grouped details remain available when the only way out is Back to Setup.
+struct AccountSetupRelayWarning: View {
+    @Environment(\.locale) private var locale
+    @Environment(\.setupStepFeedback) private var feedback
+    @State private var showsIssues = false
+    let issues: AccountSetupRelayPlan.Issues
+    let titleKey: String
+    let isWorking: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let status = issues.publicationStatusKey {
+                Text(L10n.string(status, locale: locale))
+                    .font(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.subheadline)
+                    .accessibilityHidden(true)
+                Text(L10n.plural("%lld relay issues", Int64(issues.count), locale: locale))
+                    .font(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button(L10n.string("Details…", locale: locale)) {
+                    showsIssues = true
+                }
+                .wnSecondaryButtonStyle()
+                .wnSettingsRowButton()
+                .fixedSize()
+                .disabled(isWorking)
+            }
+        }
+        .onChange(of: isWorking ? nil : feedback?.snapshot) { showsIssues = false }
+        .sheet(isPresented: $showsIssues) {
+            issueSheet()
+                .environment(\.locale, locale)
+        }
+    }
+
+    private func issueSheet() -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(L10n.string(titleKey, locale: locale))
+                .font(.title3.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+                .padding([.horizontal, .top], OnboardingLayout.cardEdgeInset)
+
+            FittedSheetScrollView(maximumHeight: OnboardingLayout.cardHeight / 2) {
+                VStack(alignment: .leading, spacing: AccountSetupStepLayoutMetrics.sectionSpacing) {
+                    AccountSetupRelayIssues(issues: issues)
+                }
+                .padding(OnboardingLayout.cardEdgeInset)
+            }
+
+            ReadOnlySheetFooter { showsIssues = false }
+        }
+        .frame(width: OnboardingLayout.contentWidth + 2 * OnboardingLayout.cardEdgeInset)
+        .presentationSizing(.fitted)
+        .onExitCommand { showsIssues = false }
+    }
+}
+
 /// One issue appears in the step. The sheet uses the same rows for all issues, grouped by address.
-private struct AccountSetupRelayIssues: View {
+struct AccountSetupRelayIssues: View {
     @Environment(\.locale) private var locale
     let issues: AccountSetupRelayPlan.Issues
     var addressStyle: HierarchicalShapeStyle = .secondary
@@ -977,6 +986,20 @@ private struct AccountSetupRelayDraftRow: View {
         )
     ])
     AccountSetupStepScreen(model: model, step: .relays)
+}
+
+#Preview("Blocked inbox relay issues") {
+    let model = OnboardingCoordinator.preview(steps: [
+        OnboardingStepStateFfi(
+            step: .inboxRelays, status: .retryableFailure,
+            findings: [
+                .preview(issue: .unreachable, endpoint: "wss://relay.example.org"),
+                .preview(issue: .rateLimited, endpoint: "wss://another.example.org"),
+            ],
+            actions: [], checkedAt: nil
+        )
+    ])
+    AccountSetupStepScreen(model: model, step: .inboxRelays)
 }
 
 #Preview("Relays: review proposal") {

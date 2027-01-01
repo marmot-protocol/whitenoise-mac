@@ -445,6 +445,10 @@
         /// is reported.
         var beginOnboardingError: Error?
         var onboardingDiscoveryRelayUpdates: [[String]] = []
+        var _recoveryCalls: [(accountRef: String, acknowledged: Bool)] = []
+        var recoveryCalls: [(accountRef: String, acknowledged: Bool)] {
+            recordedStateLock.withLock { _recoveryCalls }
+        }
         var cancelOnboardingCallCount = 0
         var beforeOnboardingCancel: (@Sendable () async throws -> Void)?
         var runOnboardingCallCount = 0
@@ -1577,6 +1581,21 @@
         var setChatMutedCallCount = 0
         var clearChatMutedCallCount = 0
         var lastMutedUntilMs: Int64?
+        var chatNotificationSettingsCallCount = 0
+        var setChatNotificationModeCallCount = 0
+        var setChatNotificationModeCalls: [(accountRef: String, groupIdHex: String, mode: ChatNotificationModeFfi)] = []
+        /// Per-(accountRef, groupIdHex) chat notification settings stored inside the fake MDK.
+        var chatNotificationSettingsByKey: [String: ChatNotificationSettingsFfi] = [:]
+        /// Clock used when evaluating timed-mute expiry in `chatNotificationSettings`.
+        var chatNotificationNowMs: (@Sendable () -> Int64)?
+        /// Optional synchronous hook called when `chatNotificationSettings` runs (e.g., to test races).
+        var onChatNotificationSettingsRead: (@Sendable (_ accountRef: String, _ groupIdHex: String) -> Void)?
+        /// Optional synchronous hook called in `setChatNotificationMode` after updating state and
+        /// before returning the snapshot (e.g., to test concurrent mute/unmute reconciliation).
+        var onSetChatNotificationMode:
+            (@Sendable (_ accountRef: String, _ groupIdHex: String, _ mode: ChatNotificationModeFfi) -> Void)?
+        var chatNotificationSettingsError: Error?
+        var setChatNotificationModeError: Error?
         var recordedHostPerformance: [(HostPerformanceOperationFfi, UInt64, HostPerformanceOutcomeFfi)] = []
         var accountAttentionFallbackRows: [AccountUnreadFfi] = []
         func parseMarkdown(text: String) -> MarkdownDocumentFfi {

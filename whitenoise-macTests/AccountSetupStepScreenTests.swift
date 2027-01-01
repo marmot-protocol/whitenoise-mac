@@ -408,6 +408,125 @@ import Testing
 
     // MARK: - Opening and closing a step's screen
 
+    @Test(arguments: [OnboardingStepFfi.relays, .inboxRelays])
+    func relayRetryFailureStaysVisibleWhenTheCheckpointRepeats(step: OnboardingStepFfi) async throws {
+        for reconnect in [false, true] {
+            let runtime = FakeMarmotRuntime(accounts: [])
+            let state = F.step(
+                step, reconnect ? .waitingForSigner : .retryableFailure,
+                actions: reconnect ? [.reconnectSigner] : [.retry])
+            let checkpoint = F.snapshot(steps: [state])
+            runtime.onboardingState = checkpoint
+            let model = OnboardingCoordinator(accountRef: "account", runtime: runtime)
+            model.start()
+            defer { model.stop() }
+            try #require(await waitFor { model.isObserving })
+            let subscription = try #require(runtime.onboardingSubscription)
+            model.review(step)
+            let host = HostedViewWindow(
+                AccountSetupStepScreen(model: model, step: step).environment(\.locale, Locale(identifier: "en")),
+                size: CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight))
+            defer { host.close() }
+
+            func retry() async {
+                if reconnect {
+                    model.beginReconnectSigner(for: step)
+                    await model.finishReconnectSigner(for: step)
+                } else {
+                    await model.retry(step)
+                }
+            }
+
+            runtime.onboardingState = nil
+            await retry()
+            let failure = try #require(model.error)
+            _ = try #require(await host.settleDrawing { DrawnText.contains(failure, in: $0) })
+
+            subscription.deliver(checkpoint)
+            try #require(await waitFor { model.error == nil })
+            let replay = try #require(await host.steadyDrawing())
+            #expect(DrawnText.contains(failure, in: replay))
+
+            // A successful response advances the revision. Check the original checkpoint
+            // while the new attempt is still in flight, before that response can hide the error.
+            runtime.onboardingState = checkpoint
+            runtime.onboardingRetryGate.isEnabled = true
+            let attempt = Task { await retry() }
+            await runtime.onboardingRetryGate.waitUntilReached()
+            let pending = await host.steadyDrawing()
+            runtime.onboardingRetryGate.release()
+            await attempt.value
+            let progress = try #require(pending)
+            #expect(!DrawnText.contains(failure, in: progress))
+            let updated = try #require(await host.steadyDrawing())
+            #expect(!DrawnText.contains(failure, in: updated))
+        }
+    }
+
+    @Test func aBlockedStepKeepsTheReconnectFailureWhenItsCheckpointRepeats() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let waiting = F.step(
+            .keyPackage, .waitingForSigner, findings: [.preview(issue: .signerUnavailable, endpoint: nil)],
+            actions: [.reconnectSigner])
+        runtime.onboardingState = F.snapshot(steps: [waiting])
+        let model = OnboardingCoordinator(accountRef: "account", runtime: runtime)
+        model.start()
+        defer { model.stop() }
+        try #require(await waitFor { model.isObserving })
+        let subscription = try #require(runtime.onboardingSubscription)
+        model.review(.keyPackage)
+        model.beginReconnectSigner(for: .keyPackage)
+
+        // While the signer is open, the checkpoint stops offering a way forward.
+        let blocked = F.snapshot(
+            steps: [F.step(.keyPackage, .waitingForSigner, findings: waiting.findings)], revision: 2)
+        subscription.deliver(blocked)
+        try #require(await waitFor { model.snapshot?.revision == 2 })
+        runtime.onboardingState = nil
+        await model.finishReconnectSigner(for: .keyPackage)
+        let failure = try #require(model.error)
+        subscription.deliver(blocked)
+        try #require(await waitFor { model.error == nil })
+
+        let feedback = AccountSetupStepFeedback(model: model, step: .keyPackage)
+        #expect(feedback.recovery == .cancelSignIn)
+        #expect(feedback.actionError == failure)
+    }
+
+    @Test func aBlockedStepStopsOfferingTheWayOutWhileItsActionsRefresh() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let model = await F.coordinator(F.snapshot(steps: [F.step(.keyPackage, .needsInput)]), runtime: runtime)
+        model.review(.keyPackage)
+        #expect(AccountSetupStepFeedback(model: model, step: .keyPackage).recovery == .cancelSignIn)
+
+        runtime.onboardingRunGate.isEnabled = true
+        let refresh = Task { await model.run() }
+        await runtime.onboardingRunGate.waitUntilReached()
+        #expect(AccountSetupStepFeedback(model: model, step: .keyPackage).recovery == nil)
+
+        runtime.onboardingState = F.snapshot(
+            steps: [F.step(.keyPackage, .waitingForSigner, actions: [.reconnectSigner])], revision: 3)
+        runtime.onboardingRunGate.release()
+        await refresh.value
+        #expect(model.reviewingStep == .keyPackage)
+        #expect(AccountSetupStepFeedback(model: model, step: .keyPackage).recovery == nil)
+    }
+
+    @Test func aFailedAutomaticCheckCanBeRetriedFromSetup() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let model = await F.coordinator(
+            F.snapshot(steps: [F.step(.keyPackage, .retryableFailure, actions: [.retry])]), runtime: runtime)
+        model.review(.keyPackage)
+        runtime.onboardingState = F.snapshot(steps: [F.step(.keyPackage, .pending)], revision: 5)
+        runtime.runOnboardingError = FakeMarmotRuntimeError.unused
+        await model.retry(.keyPackage)
+        if let automatic = model.automaticOperation { await automatic.value }
+
+        #expect(model.reviewingStep == .keyPackage)
+        #expect(AccountSetupStepFeedback(model: model, step: .keyPackage).recovery == .retry)
+        model.stop()
+    }
+
     @Test func reviewingAStepOpensItsScreenAndBackReturnsToTheChecklist() async {
         let model = await F.coordinator(
             F.snapshot(steps: [F.step(.profile, .needsInput, actions: [.editProfile, .continueWithout])])
@@ -507,6 +626,61 @@ import Testing
         #expect(model.error == nil)
         #expect(model.reviewingStep == nil)
         model.stop()
+    }
+
+    @Test func blockedRelayFindingsLeaveTheNextActionToTheChecklist() {
+        let endpoint = "wss://busy.example.com"
+        let findings: [OnboardingFindingFfi] = [
+            .preview(issue: .rateLimited, endpoint: endpoint),
+            .preview(issue: .recordChanged, endpoint: nil),
+            .preview(issue: .futureDated, endpoint: nil),
+            .preview(issue: .publicationFailed, endpoint: nil),
+            .preview(issue: .inspectionCompleted, endpoint: "wss://ok.example.com"),
+        ]
+        for step in [OnboardingStepFfi.relays, .inboxRelays] {
+            let model = OnboardingCoordinator.preview(steps: [F.step(step, .retryableFailure, findings: findings)])
+            let feedback = AccountSetupStepFeedback(model: model, step: step)
+            #expect(feedback.recovery == .cancelSignIn)
+            let issues = feedback.blockedRelays?.issueLists.details
+            #expect(issues?.count == 4)
+            #expect(
+                issues?.groups.flatMap(\.reasons) == [
+                    "A relay is limiting requests.", "The published settings changed.",
+                    "The published settings have a future date.",
+                    "Your relay changes haven’t finished publishing. Your progress is saved.",
+                ])
+            #expect(issues?.groups.compactMap(\.endpoint) == [endpoint])
+
+            // Even without an explicit publication failure, the blocked proposal still
+            // needs its Details sheet and the full list of problems.
+            let blocked = F.step(step, .retryableFailure, findings: Array(findings.prefix(3)))
+            let interrupted = OnboardingCoordinator.preview(
+                steps: [blocked], proposal: F.proposal(step, reads: [endpoint]))
+            let pending = AccountSetupStepFeedback(model: interrupted, step: step)
+            #expect(pending.blockedRelays?.issueLists.details.count == 3)
+        }
+
+        let retry = F.step(.keyPackage, .retryableFailure, findings: [findings[0]], actions: [.retry])
+        let feedback = AccountSetupStepFeedback(model: .preview(steps: [retry]), step: .keyPackage)
+        #expect(feedback.recovery == nil)
+        let reasons = AccountSetupFindingLines.problems(in: retry.findings, feedback: feedback)
+        #expect(reasons.first?.key == AccountSetupGuide.issueKey(.rateLimited))
+    }
+
+    @Test func aBlockedProfileExplainsTheLookupFailure() {
+        let cases: [(OnboardingIssueFfi, String)] = [
+            (.missing, "We couldn’t get your profile details."),
+            (.malformed, "We found profile information, but couldn’t read it."),
+            (.unreachable, "We couldn’t connect to the service that provides your profile."),
+            (.timedOut, "The service we checked took too long to respond."),
+        ]
+        for (issue, reason) in cases {
+            let step = F.step(.profile, .retryableFailure, findings: [.preview(issue: issue, endpoint: nil)])
+            let feedback = AccountSetupStepFeedback(model: .preview(steps: [step]), step: .profile)
+            #expect(feedback.recovery == .cancelSignIn)
+            let reasons = AccountSetupFindingLines.problems(in: step.findings, feedback: feedback)
+            #expect(reasons.map(\.key) == [reason])
+        }
     }
 
     /// Every fault MarmotKit can report has its own line of copy; a relay that answered has none.

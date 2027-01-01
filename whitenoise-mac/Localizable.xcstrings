@@ -20944,6 +20944,71 @@
         }
       }
     },
+    "All Messages": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Nachrichten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos los mensajes"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaikki viestit"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tous les messages"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutti i messaggi"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todas as mensagens"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Все сообщения"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tüm mesajlar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有消息"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有訊息"
+          }
+        }
+      }
+    },
     "All permissions": {
       "comment": "Disclosure for the version and exact grants the signer will be asked to approve.",
       "extractionState": "manual",
@@ -31560,6 +31625,72 @@
         }
       }
     },
+    "Can’t Finish This Step on This Mac": {
+      "comment": "Setup cannot offer a supported action for this step.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Schritt kann auf diesem Mac nicht abgeschlossen werden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se puede completar este paso en este Mac"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tätä vaihetta ei voi viimeistellä tällä Macilla"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de terminer cette étape sur ce Mac"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile completare questo passaggio su questo Mac"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não é possível concluir esta etapa neste Mac"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На этом Mac нельзя завершить этот шаг"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Mac’te Bu Adım Tamamlanamıyor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法在这台 Mac 上完成此步骤"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法在這部 Mac 上完成此步驟"
+          }
+        }
+      }
+    },
     "Catching up on messages…": {
       "comment": "Shown under the chat list while the app fetches messages from while the device was offline.",
       "extractionState": "manual",
@@ -34993,6 +35124,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在檢查聊天…"
+          }
+        }
+      }
+    },
+    "Checking for Other Devices…": {
+      "comment": "Checking for other sign-ins in account setup.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Andere Geräte werden gesucht…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscando otros dispositivos…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Etsitään muita laitteita…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherche d’autres appareils…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricerca di altri dispositivi…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procurando outros dispositivos…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поиск других устройств…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diğer Cihazlar Aranıyor…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在查找其他设备…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在尋找其他裝置…"
           }
         }
       }
@@ -42815,6 +43012,72 @@
         }
       }
     },
+    "Couldn’t Check Who You Follow": {
+      "comment": "Failure title on the follows step of setup.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es konnte nicht geprüft werden, wem du folgst"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo comprobar a quién sigues"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ei voitu tarkistaa, keitä seuraat"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de vérifier qui vous suivez"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile verificare chi segui"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível verificar quem você segue"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось проверить ваши подписки"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Takip Ettiklerin Kontrol Edilemedi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法检查你关注的人"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法檢查你追蹤的人"
+          }
+        }
+      }
+    },
     "Couldn't clear the cache. Try again.": {
       "extractionState": "manual",
       "localizations": {
@@ -44567,6 +44830,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法載入對話"
+          }
+        }
+      }
+    },
+    "Couldn't load notification settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Benachrichtigungseinstellungen konnten nicht geladen werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron cargar los ajustes de notificaciones."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ilmoitusasetusten lataaminen epäonnistui."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de charger les réglages de notifications."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile caricare le impostazioni delle notifiche."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível carregar as configurações de notificações."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось загрузить настройки уведомлений."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bildirim ayarları yüklenemedi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法加载通知设置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法載入通知設定。"
           }
         }
       }
@@ -71045,6 +71373,138 @@
         }
       }
     },
+    "Go back to setup and choose Cancel Sign-In (×).": {
+      "comment": "Back returns to the checklist. Only the checklist can ask to cancel sign-in.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kehre zur Einrichtung zurück und wähle „Anmeldung abbrechen“ (×)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a la configuración y elige «Cancelar inicio de sesión» (×)."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palaa käyttöönottoon ja valitse Peruuta kirjautuminen (×)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revenez à la configuration et choisissez « Annuler la connexion » (×)."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Torna alla configurazione e scegli “Annulla accesso” (×)."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volte à configuração e escolha «Cancelar início de sessão» (×)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вернитесь к настройке и выберите «Отменить вход» (×)."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuruluma dön ve Oturum Açmayı İptal Et’i (×) seç."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返回设置清单，选择“取消登录”（×）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返回設定清單，選擇「取消登入」（×）。"
+          }
+        }
+      }
+    },
+    "Go back to setup and choose Try Again.": {
+      "comment": "A stopped automatic check can be retried from the setup checklist.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kehre zur Einrichtung zurück und wähle „Erneut versuchen“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a la configuración y elige «Reintentar»."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palaa käyttöönottoon ja valitse Yritä uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revenez à la configuration et choisissez « Réessayer »."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Torna alla configurazione e scegli “Riprova”."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volte à configuração e escolha «Tentar novamente»."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вернитесь к настройке и выберите «Повторить»."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuruluma dön ve Tekrar dene’yi seç."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返回设置清单，选择“重试”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返回設定清單，選擇「重試」。"
+          }
+        }
+      }
+    },
     "Got It": {
       "comment": "Dismiss button for informational callout.",
       "extractionState": "manual",
@@ -75291,6 +75751,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "如果有人從訊息傳送時起一直離線，直到其計時器結束，可能會錯過這則訊息。"
+          }
+        }
+      }
+    },
+    "If you already use White Noise on another device, you can link this Mac to it after setup.": {
+      "comment": "Optional linking when this Mac supports device groups.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn du White Noise bereits auf einem anderen Gerät verwendest, kannst du diesen Mac nach der Einrichtung damit verknüpfen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si ya usas White Noise en otro dispositivo, puedes vincular este Mac a él después de la configuración."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jos käytät White Noisea jo toisella laitteella, voit linkittää tämän Macin siihen käyttöönoton jälkeen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si vous utilisez déjà White Noise sur un autre appareil, vous pourrez y associer ce Mac après la configuration."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se usi già White Noise su un altro dispositivo, puoi collegare questo Mac a quel dispositivo dopo la configurazione."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se você já usa o White Noise em outro dispositivo, poderá vincular este Mac a ele após a configuração."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если вы уже используете White Noise на другом устройстве, после настройки вы сможете привязать этот Mac к нему."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise’u başka bir cihazda kullanıyorsan kurulumdan sonra bu Mac’i o cihaza bağlayabilirsin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果你已在其他设备上使用 White Noise，可以在设置完成后将这台 Mac 与该设备关联。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果你已在其他裝置上使用 White Noise，可以在完成設定後將這部 Mac 與該裝置連結。"
           }
         }
       }
@@ -93287,6 +93813,71 @@
         }
       }
     },
+    "Muted. This preference applies when notifications resume.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stummgeschaltet. Diese Einstellung gilt, sobald Benachrichtigungen wieder aktiv sind."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Silenciado. Esta preferencia se aplicará cuando se reanuden las notificaciones."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mykistetty. Tämä asetus astuu voimaan, kun ilmoitukset jatkuvat."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En sourdine. Ce réglage s'appliquera à la reprise des notifications."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Silenziato. Questa preferenza si applica quando le notifiche riprendono."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Silenciado. Esta preferência será aplicada quando as notificações forem retomadas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без звука. Этот параметр применится после возобновления уведомлений."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessize alındı. Bu tercih, bildirimler yeniden başladığında uygulanır."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已静音。恢复通知后将应用此偏好设置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已靜音。恢復通知後將套用此偏好設定。"
+          }
+        }
+      }
+    },
     "My Code": {
       "extractionState": "manual",
       "localizations": {
@@ -102917,6 +103508,71 @@
         }
       }
     },
+    "Notifications: Only Direct Mentions": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Benachrichtigungen: Nur direkte Erwähnungen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notificaciones: Solo menciones directas"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ilmoitukset: Vain suorat maininnat"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notifications : Mentions directes uniquement"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notifiche: Solo menzioni dirette"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notificações: Apenas menções diretas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уведомления: Только прямые упоминания"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bildirimler: Yalnızca Doğrudan Bahsetmeler"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通知：仅直接提及"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通知：僅直接提及"
+          }
+        }
+      }
+    },
     "Nudity": {
       "extractionState": "manual",
       "localizations": {
@@ -103049,6 +103705,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "好的"
+          }
+        }
+      }
+    },
+    "Only Direct Mentions": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur direkte Erwähnungen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo menciones directas"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vain suorat maininnat"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mentions directes uniquement"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo menzioni dirette"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apenas menções diretas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Только прямые упоминания"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca Doğrudan Bahsetmeler"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅直接提及"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅直接提及"
           }
         }
       }
@@ -105158,6 +105879,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "僅顯示 %@ 個已變更檔案中的一部分。"
+          }
+        }
+      }
+    },
+    "Only the latest recovery record will be kept. Recovery won’t undo earlier relay publications or approve new ones.": {
+      "comment": "Explains record retention and the limits of consent before recovery.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur der letzte Wiederherstellungseintrag bleibt erhalten. Die Wiederherstellung macht frühere Veröffentlichungen auf Relays nicht rückgängig und genehmigt keine neuen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo se conservará el último registro de recuperación. La recuperación no deshará las publicaciones anteriores en los relays ni autorizará otras nuevas."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vain viimeisin palautustieto säilytetään. Palautus ei kumoa aiempia julkaisuja releissä eikä hyväksy uusia."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seul le dernier enregistrement de récupération sera conservé. La récupération n’annulera pas les publications précédentes sur les relais et n’en autorisera pas de nouvelles."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verrà conservato solo il registro dell’ultimo recupero. Il recupero non annullerà le pubblicazioni precedenti sui relay né ne autorizzerà di nuove."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só será mantido o registo da última recuperação. A recuperação não anula publicações anteriores nos relays nem autoriza novas publicações."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранится только запись о последнем восстановлении. Восстановление не отменит прежние публикации на релеях и не даст разрешения на новые."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca son kurtarma kaydı saklanacak. Kurtarma işlemi rölelerdeki önceki yayınları geri almaz ve yeni yayınlara onay vermez."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅保留最近一次恢复记录。恢复操作不会撤销之前在中继上的发布，也不会批准新的发布。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只會保留最近一次的恢復紀錄。恢復操作不會撤銷先前在中繼上的發佈，也不會核准新的發佈。"
           }
         }
       }
@@ -110219,6 +111006,72 @@
         }
       }
     },
+    "You can discard the proposed changes to who you follow.": {
+      "comment": "Setup can withdraw a pending change to the list of accounts you follow.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du kannst die vorgeschlagenen Änderungen an der Liste der Personen, denen du folgst, verwerfen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puedes descartar los cambios propuestos en la lista de personas que sigues."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voit hylätä seuraamiesi henkilöiden luetteloon ehdotetut muutokset."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous pouvez abandonner les modifications proposées pour la liste des personnes que vous suivez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puoi scartare le modifiche proposte all’elenco delle persone che segui."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você pode descartar as alterações propostas na lista de pessoas que você segue."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы можете отменить предложенные изменения в списке ваших подписок."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Takip ettiğin kişiler listesi için önerilen değişiklikleri iptal edebilirsin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你可以舍弃对关注列表的拟议更改。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你可以捨棄對追蹤名單所提議的變更。"
+          }
+        }
+      }
+    },
     "People You Follow": {
       "extractionState": "manual",
       "localizations": {
@@ -111795,6 +112648,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在準備你的個人檔案…"
+          }
+        }
+      }
+    },
+    "Preparing…": {
+      "comment": "Preparing secure messaging after pressing Try Again.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird vorbereitet…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valmistellaan…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Préparation…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparazione…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подготовка…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hazırlanıyor…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在准备…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在準備…"
           }
         }
       }
@@ -114747,6 +115666,138 @@
           "stringUnit": {
             "state": "translated",
             "value": "發布未完成。請重試以從已儲存的進度繼續。"
+          }
+        }
+      }
+    },
+    "Publishing didn’t finish. Try again to continue where you left off.": {
+      "comment": "Secure messaging can resume publishing after Try Again.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Veröffentlichung wurde nicht abgeschlossen. Versuche es erneut, um dort fortzufahren, wo du aufgehört hast."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La publicación no se completó. Vuelve a intentarlo para continuar donde lo dejaste."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Julkaisu jäi kesken. Yritä uudelleen jatkaaksesi siitä, mihin jäit."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La publication n’a pas abouti. Réessayez pour reprendre là où vous en étiez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La pubblicazione non è stata completata. Riprova per riprendere da dove avevi interrotto."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A publicação não foi concluída. Tente novamente para continuar de onde parou."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Публикация не завершена. Повторите попытку, чтобы продолжить с того же места."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yayımlama tamamlanmadı. Kaldığın yerden devam etmek için tekrar dene."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发布未完成。请重试以从上次中断的地方继续。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "發佈未完成。請再試一次，從上次中斷的地方繼續。"
+          }
+        }
+      }
+    },
+    "Publishing didn’t finish. Your progress is saved.": {
+      "comment": "Retain the publication status when the action error gives its own recovery instructions.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Veröffentlichung wurde nicht abgeschlossen. Dein Fortschritt wurde gespeichert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La publicación no se completó. Se ha guardado tu progreso."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Julkaisu jäi kesken. Edistymisesi on tallennettu."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La publication n’a pas abouti. Votre progression est enregistrée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La pubblicazione non è stata completata. I tuoi progressi sono stati salvati."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A publicação não foi concluída. O seu progresso foi guardado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Публикация не завершена. Ваш прогресс сохранён."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yayımlama tamamlanmadı. İlerlemen kaydedildi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发布未完成。进度已保存。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "發佈未完成。已儲存進度。"
           }
         }
       }
@@ -117978,6 +119029,138 @@
         }
       }
     },
+    "Recover and Sign Out": {
+      "comment": "Confirms replacing the saved setup and signing out.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiederherstellen und abmelden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperar y cerrar sesión"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palauta ja kirjaudu ulos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Récupérer et se déconnecter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recupera ed esci"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperar e sair"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановить и выйти"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurtar ve oturumu kapat"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复并退出登录"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢復並登出"
+          }
+        }
+      }
+    },
+    "Recover and Sign Out?": {
+      "comment": "Title of the confirmation before replacing saved setup and signing out.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiederherstellen und abmelden?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Recuperar y cerrar sesión?"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palautetaanko kirjautumisen käyttöönotto ja kirjaudutaanko ulos?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Récupérer et se déconnecter ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperare la configurazione e uscire?"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperar e sair?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановить настройку входа и выйти?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurulum kurtarılsın ve oturum kapatılsın mı?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复并退出登录？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢復並登出？"
+          }
+        }
+      }
+    },
     "Recover Sign-In Setup": {
       "extractionState": "manual",
       "localizations": {
@@ -118049,6 +119232,72 @@
         }
       }
     },
+    "Recover Sign-In Setup…": {
+      "comment": "Opens a confirmation for replacing saved sign-in setup.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anmeldung wiederherstellen…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperar inicio de sesión…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palauta kirjautumisen käyttöönotto…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Récupérer la configuration de connexion…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recupera configurazione di accesso…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperar configuração de início de sessão…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановить настройку входа…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giriş kurulumunu kurtar…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复登录设置…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢復登入設定…"
+          }
+        }
+      }
+    },
     "Recover Sign-In Setup?": {
       "extractionState": "manual",
       "localizations": {
@@ -118116,6 +119365,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "恢復登入設定？"
+          }
+        }
+      }
+    },
+    "Recovering…": {
+      "comment": "Progress while replacing unreadable sign-in setup.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiederherstellung läuft…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperando…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palautetaan…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Récupération en cours…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recupero in corso…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A recuperar…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановление…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurtarılıyor…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在恢复…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在恢復…"
           }
         }
       }
@@ -134774,6 +136089,72 @@
         }
       }
     },
+    "Setup Didn’t Finish": {
+      "comment": "A setup command failed. The failing operation is not always known.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einrichtung nicht abgeschlossen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La configuración no se completó"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Käyttöönotto jäi kesken"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La configuration n’a pas abouti"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurazione non completata"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A configuração não foi concluída"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройка не завершена"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurulum Tamamlanmadı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置未完成"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定未完成"
+          }
+        }
+      }
+    },
     "Setup changed. Review the latest options and try again.": {
       "extractionState": "manual",
       "localizations": {
@@ -151158,6 +152539,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "已發布的設定日期在未來。請檢查裝置時鐘後重試。"
+          }
+        }
+      }
+    },
+    "The published settings have a future date.": {
+      "comment": "Setup finding when the step has no available action on this Mac.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die veröffentlichten Einstellungen haben ein zukünftiges Datum."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los ajustes publicados tienen una fecha futura."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Julkaistuissa asetuksissa on tuleva päivämäärä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les réglages publiés sont datés dans le futur."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le impostazioni pubblicate hanno una data futura."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As configurações publicadas têm uma data futura."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Опубликованные настройки датированы будущим."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yayımlanan ayarların tarihi gelecekte."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已发布的设置日期在未来。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已發佈的設定日期在未來。"
           }
         }
       }
@@ -174673,6 +176120,138 @@
           "stringUnit": {
             "state": "translated",
             "value": "White Noise 加密私密金鑰"
+          }
+        }
+      }
+    },
+    "White Noise can’t read this profile’s saved setup. Recovery signs you out and replaces it. You’ll need to reconnect your signer.": {
+      "comment": "Explains the consequences of recovery and what the profile needs to sign in again.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise kann die gespeicherten Einrichtungsdaten dieses Profils nicht lesen. Bei der Wiederherstellung wirst du abgemeldet und die Einrichtungsdaten werden ersetzt. Du musst deinen Signer erneut verbinden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise no puede leer la configuración guardada de este perfil. La recuperación cerrará tu sesión y sustituirá la configuración. Tendrás que volver a conectar tu firmante."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise ei voi lukea tämän profiilin tallennettuja käyttöönottotietoja. Palautus kirjaa sinut ulos ja korvaa käyttöönottotiedot. Sinun on yhdistettävä allekirjoittaja uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise ne peut pas lire la configuration enregistrée de ce profil. La récupération vous déconnectera et remplacera la configuration. Vous devrez reconnecter votre signataire."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise non riesce a leggere la configurazione salvata per questo profilo. Il recupero ti disconnetterà e sostituirà la configurazione. Dovrai riconnettere il firmatario."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O White Noise não consegue ler a configuração guardada deste perfil. A recuperação termina a sessão e substitui a configuração. Vai precisar de voltar a ligar o assinador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise не может прочитать сохранённые данные настройки входа для этого профиля. При восстановлении сеанс завершится, а данные настройки входа будут заменены. Вам потребуется заново подключить подписанта."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise bu profilin kayıtlı kurulum bilgilerini okuyamıyor. Kurtarma işlemi oturumunu kapatır ve bu bilgileri değiştirir. İmzalayıcını yeniden bağlaman gerekecek."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 无法读取此个人资料已保存的设置。恢复操作会退出登录并替换这些设置。你需要重新连接签名器。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 無法讀取此個人檔案已儲存的設定。恢復操作會登出並取代這些設定。你需要重新連線簽章器。"
+          }
+        }
+      }
+    },
+    "White Noise can’t read this profile’s saved setup. Recovery signs you out and replaces it. You’ll need your private key to sign in again.": {
+      "comment": "Explains the consequences of recovery and what the profile needs to sign in again.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise kann die gespeicherten Einrichtungsdaten dieses Profils nicht lesen. Bei der Wiederherstellung wirst du abgemeldet und die Einrichtungsdaten werden ersetzt. Für die erneute Anmeldung brauchst du deinen privaten Schlüssel."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise no puede leer la configuración guardada de este perfil. La recuperación cerrará tu sesión y sustituirá la configuración. Necesitarás tu llave privada para volver a iniciar sesión."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise ei voi lukea tämän profiilin tallennettuja käyttöönottotietoja. Palautus kirjaa sinut ulos ja korvaa käyttöönottotiedot. Tarvitset yksityisen avaimesi kirjautuaksesi uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise ne peut pas lire la configuration enregistrée de ce profil. La récupération vous déconnectera et remplacera la configuration. Vous aurez besoin de votre clé privée pour vous reconnecter."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise non riesce a leggere la configurazione salvata per questo profilo. Il recupero ti disconnetterà e sostituirà la configurazione. Per accedere di nuovo avrai bisogno della tua chiave privata."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O White Noise não consegue ler a configuração guardada deste perfil. A recuperação termina a sessão e substitui a configuração. Vai precisar da sua chave privada para voltar a iniciar sessão."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise не может прочитать сохранённые данные настройки входа для этого профиля. При восстановлении сеанс завершится, а данные настройки входа будут заменены. Для повторного входа понадобится закрытый ключ."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise bu profilin kayıtlı kurulum bilgilerini okuyamıyor. Kurtarma işlemi oturumunu kapatır ve bu bilgileri değiştirir. Tekrar giriş yapmak için özel anahtarına ihtiyacın olacak."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 无法读取此个人资料已保存的设置。恢复操作会退出登录并替换这些设置。你需要使用私钥重新登录。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise 無法讀取此個人檔案已儲存的設定。恢復操作會登出並取代這些設定。你需要使用私密金鑰重新登入。"
           }
         }
       }

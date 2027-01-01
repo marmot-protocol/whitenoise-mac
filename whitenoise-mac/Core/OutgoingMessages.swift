@@ -224,13 +224,14 @@ final class OutgoingMessages {
     }
 
     /// Files the plaintext we just published under the same cache key the bubble will look it up
-    /// by, so an outgoing attachment renders from disk instead of round-tripping through Blossom.
+    /// by, so an unchanged outgoing attachment renders from disk instead of round-tripping through
+    /// Blossom. Images whose container metadata MDK stripped on upload have a different
+    /// `reference.plaintextSha256`, so the cache's digest validation skips those pre-upload bytes
+    /// and the published bytes are cached on first read instead.
     ///
-    /// This is the durable copy, and it is what every render after the first one reads. The *first*
-    /// frame of the published row cannot come from here — opening the container, decrypting and
-    /// verifying is asynchronous, so a row that waited on it came up on a spinner over bytes this
-    /// process was still holding; it is primed from the outgoing message's own attachments instead
-    /// (`primeOwnSendMediaDownload`).
+    /// The *first* frame of the published row cannot wait on disk — opening the container,
+    /// decrypting and verifying is asynchronous, so it is primed synchronously from the outgoing
+    /// message's own attachments (`primeOwnSendMediaDownload`).
     private func cache(
         _ attachments: [PendingMediaAttachment], references: [MediaAttachmentReferenceFfi], in chat: Chat
     ) async {

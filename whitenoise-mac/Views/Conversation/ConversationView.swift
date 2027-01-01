@@ -243,6 +243,7 @@ struct ConversationView: View {
         MessengerCommandContext(
             workspace: workspace,
             accountID: workspace.activeAccountId ?? "",
+            chatNotifications: session.accountScope?.chatNotifications,
             selectedConversation: { model },
             isMessengerWindowTarget: { true }
         )
@@ -612,6 +613,15 @@ struct ConversationView: View {
                 // live edit and the restore would discard the saved draft for it. A chat with no
                 // composer (pending invite, membership ended) leaves the request pending until
                 // one appears.
+                .task(
+                    id: session.accountScope.map {
+                        "\($0.chatNotifications.accountId):\(chat.id):\(ChatNotificationMode.isSupported(for: chat))"
+                    }
+                ) {
+                    guard ChatNotificationMode.isSupported(for: chat) else { return }
+                    await session.accountScope?.chatNotifications.loadIfNeeded(
+                        groupIdHex: chat.id, expectedMuted: chat.muted)
+                }
                 .task(id: chat.id) {
                     if let accountId = workspace.activeAccountId {
                         await workspace.restoreComposerDraftIfNeeded(accountId: accountId, groupIdHex: chat.id)
