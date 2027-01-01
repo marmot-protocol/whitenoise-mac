@@ -155,6 +155,147 @@ import Testing
         }
     }
 
+    @Test func aStepWithoutContentLeavesOneGapBetweenItsHeadingAndActions() {
+        func height(showsContent: Bool) -> CGFloat {
+            let column = AccountSetupStepColumn {
+                Color.clear.frame(height: 20)
+            } content: {
+                if showsContent {
+                    Color.clear.frame(height: 16)
+                    Color.clear.frame(height: 16)
+                }
+                // The profile step still supplies these views while both messages are absent.
+                AccountSetupNoActionLines(step: .profile, snapshot: nil)
+                AccountSetupErrorLine(message: nil)
+            } actions: {
+                Color.clear.frame(height: 40)
+            }
+            return F.hostedSize(column).height
+        }
+
+        let emptyHeight = height(showsContent: false)
+        let populatedHeight = height(showsContent: true)
+        let insets: CGFloat = 40 + 40
+        let expectedEmptyHeight: CGFloat = insets + 20 + 24 + 40
+        // The two 16 pt sections keep their original 16 pt gap.
+        let expectedPopulatedHeight: CGFloat = insets + 20 + 24 + 16 + 16 + 16 + 24 + 40
+        #expect(emptyHeight == expectedEmptyHeight)
+        #expect(populatedHeight == expectedPopulatedHeight)
+    }
+
+    @Test func anEmptyChecklistStackLeavesOnlyOneGapBeforeTheAction() throws {
+        let pane = OnboardingScaffold {
+            Color.clear.frame(height: 340)
+        } content: {
+            // The checklist keeps its container even when there are no rows or notices.
+            VStack { EmptyView() }
+        } actions: {
+            Color.clear.frame(height: 40)
+        }
+        let geometry = try #require(F.scrollGeometry(pane, size: CGSize(width: 480, height: 400)))
+        let expectedHeight: CGFloat = 40 + 340 + 24 + 40 + 40
+        #expect(abs(geometry.documentHeight - expectedHeight) <= 1)
+    }
+
+    /// Collapsing a long notice should let the host shrink even while the old viewport is tall.
+    @Test func aShortStepReportsItsNaturalHeightAfterScrollingContentCollapses() {
+        func step(expanded: Bool) -> some View {
+            AccountSetupStepLayout {
+                Color.clear.frame(height: 40)
+            } content: {
+                Color.clear.frame(height: expanded ? 800 : 60)
+            } actions: {
+                Color.clear.frame(height: 40)
+            }
+            .frame(width: 480)
+        }
+
+        let host = NSHostingView(rootView: step(expanded: true))
+        host.frame.size = CGSize(width: 480, height: 680)
+        host.layoutSubtreeIfNeeded()
+        host.rootView = step(expanded: false)
+        host.layoutSubtreeIfNeeded()
+        let height = host.intrinsicContentSize.height
+        let naturalHeight: CGFloat = 40 + 40 + 24 + 60 + 24 + 40 + 40
+        #expect(height == naturalHeight)
+    }
+
+    /// A short status message sits halfway between the header and the action group. Without
+    /// actions the message gets the whole viewport, including the space reserved for buttons.
+    @Test(arguments: [(true, 60), (false, 60), (false, 320)])
+    func shortStepCentresItsMessageAboveTheActions(_ hasActions: Bool, _ messageHeight: Int) async throws {
+        var message: CGRect?
+        var footer: CGRect?
+        let step = AccountSetupStepLayout {
+            Color.clear.frame(height: CGFloat(messageHeight))
+                .onGeometryChange(for: CGRect.self) {
+                    $0.frame(in: .named("step-host"))
+                } action: {
+                    message = $0
+                }
+        } content: {
+            EmptyView()
+        } actions: {
+            if hasActions {
+                Color.clear.frame(height: 40)
+                    .onGeometryChange(for: CGRect.self) {
+                        $0.frame(in: .named("step-host"))
+                    } action: {
+                        footer = $0
+                    }
+            }
+        }
+
+        // Measure in the window so the frames include the scroll view's centring of a short document.
+        let size = CGSize(width: 480, height: 400)
+        let host = HostedViewWindow(step.coordinateSpace(name: "step-host"), size: size)
+        defer { host.close() }
+        _ = try #require(await host.steadyDrawing())
+
+        let body = try #require(message)
+        if hasActions {
+            let button = try #require(footer)
+            #expect(abs(size.height - button.maxY - 40) <= 1)
+            #expect(abs(body.midY - button.minY / 2) <= 1)
+        } else {
+            #expect(abs(body.midY - size.height / 2) <= 1)
+        }
+    }
+
+    @Test func hidingCancelDuringSetupKeepsTheHeaderHeight() {
+        func headerHeight(exit: OnboardingExitControl?) -> CGFloat {
+            F.hostedSize(
+                OnboardingCardHeader(exit: exit, topInset: OnboardingLayout.cardEdgeInset)
+                    .environment(\.onboardingReservesExit, true)
+                    .frame(width: 480)
+            ).height
+        }
+        let idle = headerHeight(exit: .cancelSignIn {})
+        #expect(idle > 0)
+        #expect(headerHeight(exit: nil) == idle)
+    }
+
+    @Test func aStatusWithoutNavigationOrActionsIsCentredInTheWholeCard() async throws {
+        var middle: CGFloat?
+        let pane = OnboardingScaffold {
+            Color.clear.frame(height: 64)
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.frame(in: .named("card")).midY
+                } action: {
+                    middle = $0
+                }
+        } content: {
+            EmptyView()
+        } actions: {
+            EmptyView()
+        }
+        let host = HostedViewWindow(pane.coordinateSpace(name: "card"), size: CGSize(width: 480, height: 400))
+        defer { host.close() }
+        _ = try #require(await host.steadyDrawing())
+        let position = try #require(middle)
+        #expect(abs(position - 200) <= 1)
+    }
+
     /// A relay screen can stack four of the biggest buttons under its content. In every language
     /// they stay one button tall each — inside the onboarding column, not wrapped onto two lines.
     @Test func theRelayActionColumnStaysInTheOnboardingColumnInEveryLanguage() throws {
@@ -187,7 +328,7 @@ import Testing
         }
     }
 
-    /// In every language, at the smallest window, the real profile screen puts its whole column —
+    /// In every language, at both ends of the card’s height range, the real profile screen puts its whole column —
     /// Save and Not Now included — inside a scroll view that reaches its end. This replaces a test
     /// that sized the screen and then asserted the size it had set; here the probe reads AppKit's
     /// scroll view, so a screen that clipped its column instead would have no scroll view, or a
@@ -199,50 +340,21 @@ import Testing
         for language in Bundle.main.localizations where language != "Base" {
             let locale = Locale(identifier: language)
             let column = try Self.editableProfileColumnHeight(locale: locale)
-            for height in [Self.windowSize.height, 400] {
+            for height in [OnboardingLayout.minimumCardHeight, OnboardingLayout.cardHeight] {
                 let geometry = try #require(
                     F.scrollGeometry(
                         AccountSetupStepScreen(model: model, step: .profile).environment(\.locale, locale),
-                        size: CGSize(width: Self.windowSize.width, height: height)
+                        size: CGSize(width: OnboardingLayout.cardWidth, height: height)
                     ),
                     "\(language) at \(height)pt: no scroll view"
                 )
+                #expect(geometry.visibleTop <= 0.5, "\(language) at \(height)pt: the column did not open at its top")
                 #expect(geometry.documentHeight >= column - 1, "\(language) at \(height)pt: \(geometry)")
                 // The end is in view either way: scrolled to, or already above the bottom edge.
                 #expect(
                     geometry.maximumVisibleBottom >= geometry.documentHeight - 1,
                     "\(language) at \(height)pt: the end of the column is out of reach — \(geometry)")
             }
-        }
-    }
-
-    /// With the privacy card open the column is taller than the smallest window in every language
-    /// but Chinese. The screen still opens at its top, and scrolling reaches
-    /// Save and Not Now.
-    @Test func anOpenedPrivacyCardKeepsSaveAndNotNowReachable() throws {
-        let model = OnboardingCoordinator.preview(steps: [
-            F.step(.profile, .needsInput, actions: [.editProfile, .continueWithout])
-        ])
-        for language in Bundle.main.localizations where language != "Base" {
-            let screen = AccountSetupStepLayout {
-                AccountSetupProfileAvatar(avatar: nil, displayName: "", choosePhoto: {}, removePhoto: {})
-            } content: {
-                AccountSetupProfileForm(
-                    displayName: .constant(""), about: .constant(""), isPrivacyNoteInitiallyExpanded: true
-                )
-            } actions: {
-                AccountSetupStepButton(titleKey: "Save", model: model, active: .constant(nil)) {}
-                AccountSetupStepButton(titleKey: "Not Now", tier: .plain, model: model, active: .constant(nil)) {}
-            }
-            .controlSize(.extraLarge)
-            .wnButtonShape(.capsule)
-            .environment(\.locale, Locale(identifier: language))
-
-            let geometry = try #require(
-                F.scrollGeometry(screen, size: Self.windowSize), "\(language): no scroll view")
-            // The screen opens at the top of its column, and scrolling reaches its end.
-            #expect(geometry.visibleTop <= 0.5, "\(language): the column did not open at its top — \(geometry)")
-            #expect(geometry.maximumVisibleBottom >= geometry.documentHeight - 1, "\(language): \(geometry)")
         }
     }
 
@@ -260,8 +372,8 @@ import Testing
         } content: {
             AccountSetupProfileForm(displayName: .constant(""), about: .constant(""))
         } actions: {
+            AccountSetupStepButton(titleKey: "Not Now", tier: .secondary, model: model, active: .constant(nil)) {}
             AccountSetupStepButton(titleKey: "Save", model: model, active: .constant(nil)) {}
-            AccountSetupStepButton(titleKey: "Not Now", tier: .plain, model: model, active: .constant(nil)) {}
         }
         .controlSize(.extraLarge)
         .wnButtonShape(.capsule)
@@ -274,8 +386,7 @@ import Testing
         )
         .environment(\.locale, locale)
         .environment(WorkspaceState.preview())
-        let columnHeight = try #require(ImageRenderer(content: column).nsImage?.size.height)
-        return columnHeight + OnboardingLayout.cardHeaderToHeroSpacing + OnboardingLayout.cardBottomInset
+        return try #require(ImageRenderer(content: column).nsImage?.size.height)
     }
 
     /// The progress over the heading counts the step being reviewed among the checklist's steps.
@@ -458,18 +569,79 @@ import Testing
             .init(address: "wss://a.example"), .init(address: "wss://b.example", reads: true, writes: false),
         ])
         let one = F.hostedSize(
-            AccountSetupRelayDraftEditor(draft: .constant(AccountSetupRelayDraft(entries: [.init()])), showsRoles: true)
-                .frame(width: 400)
+            AccountSetupRelayDraftEditor(
+                draft: .constant(AccountSetupRelayDraft(entries: [.init()])), showsRoles: true,
+                pendingFocusID: .constant(nil)
+            )
+            .frame(width: 400)
         )
         let two = F.hostedSize(
-            AccountSetupRelayDraftEditor(draft: .constant(draft), showsRoles: true).frame(width: 400))
+            AccountSetupRelayDraftEditor(draft: .constant(draft), showsRoles: true, pendingFocusID: .constant(nil))
+                .frame(width: 400))
         let inbox = F.hostedSize(
-            AccountSetupRelayDraftEditor(draft: .constant(draft), showsRoles: false).frame(width: 400)
+            AccountSetupRelayDraftEditor(draft: .constant(draft), showsRoles: false, pendingFocusID: .constant(nil))
+                .frame(width: 400)
         )
 
         #expect(two.height > one.height)
         // The inbox has no Read and Write uses to draw under each address.
         #expect(inbox.height < two.height)
+    }
+
+    @Test func submittingFocusesAnOffscreenInvalidRelayAndCorrectingItClearsTheWarning() async throws {
+        struct Editor: View {
+            let model: OnboardingCoordinator
+            @State var draft: AccountSetupRelayDraft
+
+            var body: some View {
+                AccountSetupRelayEditorPane(model: model, step: .relays, draft: $draft, reviewed: {}, cancel: {})
+                    .onboardingPaneControls()
+                    .environment(\.locale, Locale(identifier: "en"))
+            }
+        }
+
+        let model = OnboardingCoordinator.preview(steps: [F.step(.relays, .needsInput, actions: [.editRelays])])
+        var entries = (1...10).map { AccountSetupRelayDraft.Entry(address: "wss://relay\($0).example.com") }
+        entries.append(.init(address: "invalid"))
+        let host = HostedViewWindow(
+            Editor(model: model, draft: .init(entries: entries)),
+            size: CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight))
+        defer { host.close() }
+        let content = try #require(host.window.contentView)
+        func field(_ address: String, in view: NSView) -> NSTextField? {
+            if let input = view as? NSTextField, input.isEditable, input.stringValue == address { return input }
+            for child in view.subviews {
+                if let match = field(address, in: child) { return match }
+            }
+            return nil
+        }
+
+        _ = try #require(await host.steadyDrawing())
+        let first = try #require(field(entries[0].address, in: content))
+        try #require(host.window.makeFirstResponder(first))
+        try #require(first.currentEditor() != nil)
+        try #require(field("invalid", in: content)?.visibleRect.isEmpty != false)
+        let submit = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: host.window.windowNumber, context: nil, characters: "\r",
+                charactersIgnoringModifiers: "\r",
+                isARepeat: false, keyCode: 36))
+        if !host.window.performKeyEquivalent(with: submit) { host.window.sendEvent(submit) }
+
+        try #require(
+            await host.settle {
+                guard let bad = field("invalid", in: content), let editor = bad.currentEditor() else { return false }
+                return !bad.visibleRect.isEmpty && host.window.firstResponder === editor
+            })
+        let warning = "Enter a valid relay URL"
+        _ = try #require(await host.settleDrawing { DrawnText.contains(warning, in: $0) })
+        let editor = try #require(field("invalid", in: content)?.currentEditor() as? NSTextView)
+        let corrected = "wss://corrected.example.com"
+        editor.insertText(corrected, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        try #require(await host.settle { field(corrected, in: content)?.visibleRect.isEmpty == false })
+        let drawing = try #require(await host.steadyDrawing())
+        #expect(!DrawnText.contains(warning, in: drawing))
     }
 
     // MARK: - The pane
@@ -497,8 +669,9 @@ import Testing
     @Test func theOnboardingSurfaceRoutesOnTheCheckpoint() async {
         let model = await F.coordinator(F.snapshot(steps: [F.step(.relays, .checking)]))
 
-        let withSetup = F.hostedSize(OnboardingView(model: model).frame(width: 940))
-        let withoutSetup = F.hostedSize(OnboardingView(model: nil).frame(width: 940))
+        let notice = ChatLinkNoticeViewModel()
+        let withSetup = F.hostedSize(OnboardingView(model: model, chatLinkNotice: notice).frame(width: 940))
+        let withoutSetup = F.hostedSize(OnboardingView(model: nil, chatLinkNotice: notice).frame(width: 940))
 
         #expect(withSetup.width == 940)
         #expect(withoutSetup.width == 940)

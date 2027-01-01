@@ -192,6 +192,137 @@ import Testing
         #expect(model.isBusy == false)
     }
 
+    @Test func aRepeatedCheckpointKeepsTheProfileRetryFailureUntilTheCheckpointChanges() async throws {
+        let waiting = F.step(
+            .profile, .waitingForSigner, findings: [.preview(issue: .signerUnavailable, endpoint: nil)],
+            actions: [.reconnectSigner, .retry])
+        let checkpoint = F.snapshot(steps: [waiting])
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.onboardingState = checkpoint
+        let model = OnboardingCoordinator(accountRef: "account", runtime: runtime)
+        model.start()
+        defer { model.stop() }
+        try #require(await waitFor { model.isObserving })
+        let subscription = try #require(runtime.onboardingSubscription)
+        model.review(.profile)
+
+        // Refuse the retry without replacing the checkpoint that reported the signer unavailable.
+        runtime.onboardingState = nil
+        await model.retry(.profile)
+        let failure = try #require(model.error)
+        subscription.deliver(checkpoint)
+        try #require(await waitFor { model.error == nil })
+        let repeated = AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: nil)
+        #expect(repeated.actionError == failure)
+        #expect(repeated.introKeys(locale: .current).isEmpty)
+        #expect(repeated.noticeKeys(locale: .current) == ["Reconnect your signer or try again."])
+
+        let editable = F.step(.profile, .needsInput, actions: [.editProfile])
+        subscription.deliver(F.snapshot(steps: [editable], revision: 2))
+        try #require(await waitFor { model.snapshot?.revision == 2 })
+        #expect(AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: nil).actionError == nil)
+    }
+
+    @Test(arguments: [OnboardingStatusFfi.waitingForSigner, .checking, .retryableFailure])
+    func aLateRetryFailureDefersOnlyToANewerProfileResult(_ status: OnboardingStatusFfi) async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.onboardingState = F.snapshot(steps: [F.step(.profile, .retryableFailure, actions: [.retry])])
+        let model = OnboardingCoordinator(accountRef: "account", runtime: runtime)
+        model.start()
+        defer { model.stop() }
+        try #require(await waitFor { model.isObserving })
+        let subscription = try #require(runtime.onboardingSubscription)
+        model.review(.profile)
+
+        runtime.onboardingRetryGate.isEnabled = true
+        runtime.onboardingState = nil
+        let retry = Task { await model.retry(.profile) }
+        await runtime.onboardingRetryGate.waitUntilReached()
+        var newer = F.snapshot(steps: [F.step(.profile, status)], revision: 2)
+        if status == .waitingForSigner {
+            newer.steps[0].findings = [.preview(issue: .signerRejected, endpoint: nil)]
+            newer.steps[0].actions = [.reconnectSigner]
+            newer.proposal = F.proposal(.profile, revision: 2, profile: F.profile(name: "Ada"))
+        } else if status == .retryableFailure {
+            // A new revision alone does not diagnose the failure.
+            newer.steps[0].actions = [.retry]
+        }
+        subscription.deliver(newer)
+        let advanced = await waitFor { model.snapshot == newer }
+        runtime.onboardingRetryGate.release()
+        await retry.value
+        try #require(advanced)
+        let failure = try #require(model.error)
+
+        let immediate = AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: nil)
+        if status == .waitingForSigner {
+            #expect(immediate.actionError == nil)
+            #expect(immediate.noticeKeys(locale: .current).contains("Your signer declined the request."))
+            model.endReview()
+            #expect(model.visibleChecklistFailure == nil)
+            #expect(model.checklistGuide.reviewStep == .profile)
+            model.review(.profile)
+        } else {
+            #expect(immediate.actionError == failure)
+            if status == .checking {
+                #expect(immediate.error == failure)
+                #expect(immediate.introKeys(locale: .current).isEmpty)
+            }
+        }
+
+        subscription.deliver(newer)
+        try #require(await waitFor { model.error == nil })
+        let repeated = AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: nil)
+        #expect(repeated.actionError == immediate.actionError)
+        #expect(repeated.error == immediate.error)
+        #expect(repeated.noticeKeys(locale: .current) == immediate.noticeKeys(locale: .current))
+    }
+
+    @Test func onlyAnExplicitProfileRetryKeepsTheSignerButtonsWhileChecking() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let waiting = F.step(.profile, .waitingForSigner, actions: [.reconnectSigner, .retry])
+        let model = await F.coordinator(F.snapshot(steps: [waiting]), runtime: runtime)
+        model.review(.profile)
+        runtime.onboardingRunGate.isEnabled = true
+        let check = Task { await model.run() }
+        await runtime.onboardingRunGate.waitUntilReached()
+
+        // Same settled checkpoint, but the step has no pressed button after reconnection.
+        let resumed = AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: nil)
+        #expect(!resumed.showsActions)
+        #expect(resumed.introKeys(locale: .current) == ["Checking Your Profile…"])
+        let retry = AccountSetupProfileStep.ProfilePresentation(
+            coordinator: model, active: resumed.plan.retryProgressKey)
+        #expect(retry.showsActions)
+        #expect(retry.introKeys(locale: .current) == ["We’re checking your profile and connection."])
+
+        runtime.onboardingRunGate.release()
+        await check.value
+        #expect(AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: nil).showsActions)
+    }
+
+    @Test(arguments: [false, true])
+    func aSeparateSetupFailureDoesNotReplaceTheProfileDiagnosis(canRetry: Bool) async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let unreadable = F.step(
+            .profile, .retryableFailure, findings: [.preview(issue: .malformed, endpoint: nil)],
+            actions: canRetry ? [.retry] : [])
+        let model = await F.coordinator(F.snapshot(steps: [unreadable]), runtime: runtime)
+        runtime.runOnboardingError = MarmotKitError.ExternalSignerRejected
+        await model.run()
+        model.review(.profile)
+
+        let profile = AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: nil)
+        #expect(profile.actionError == L10n.string("Your signer declined the request."))
+        let diagnosis = "We found profile information, but couldn’t read it."
+        let locale = AppLanguage.currentLocale
+        if canRetry {
+            #expect(profile.noticeKeys(locale: locale) == [diagnosis, "Try again to continue."])
+        } else {
+            #expect(profile.introKeys(locale: locale) == [diagnosis])
+        }
+    }
+
     /// A pending check whose run throws, instead of returning a failed step, is not run again
     /// automatically: that would retry it at once, with no backoff, for as long as it throws.
     @Test func aPendingCheckThatThrowsIsNotRetriedInALoop() async {
@@ -259,6 +390,86 @@ import Testing
         #expect(model.error == nil)
     }
 
+    @Test func retryHidesThePreviousFailureAndCanShowTheSameFailureAgain() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.onboardingState = F.snapshot(steps: [F.step(.relays, .pending)])
+        runtime.runOnboardingError = MarmotKitError.TransportClosed
+        let model = OnboardingCoordinator(accountRef: "account", runtime: runtime)
+        defer { model.stop() }
+
+        model.start()
+        try #require(await waitFor { model.visibleChecklistFailure != nil })
+        let failure = try #require(model.visibleChecklistFailure)
+        model.start()
+        #expect(model.visibleChecklistFailure == nil)
+        #expect(model.error == failure.message)
+        #expect(await waitFor { model.visibleChecklistFailure == failure })
+        #expect(runtime.runOnboardingCallCount == 2)
+
+        let gate = AsyncFfiGate()
+        gate.isEnabled = true
+        runtime.beforeOnboardingCancel = { await gate.passIfArmed() }
+        let cancellation = Task { await model.cancel() }
+        await gate.waitUntilReached()
+        #expect(model.isClosingSignIn)
+        #expect(model.visibleChecklistFailure == nil)
+        #expect(await model.cancel() == false)
+
+        gate.release()
+        #expect(await cancellation.value)
+        #expect(model.visibleChecklistFailure == nil)
+        #expect(model.isClosingSignIn || model.snapshot == nil)
+        #expect(await waitFor { model.snapshot == nil && !model.isClosingSignIn })
+        #expect(model.visibleChecklistFailure == nil)
+    }
+
+    @Test func failedSignInCancellationStaysOnTheChecklistWhenReviewingAStep() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let profile = F.step(.profile, .needsInput, actions: [.editProfile, .continueWithout])
+        let model = await F.coordinator(F.snapshot(steps: [profile]), runtime: runtime)
+        runtime.beforeOnboardingCancel = { throw FakeMarmotRuntimeError.unused }
+
+        #expect(await model.cancel() == false)
+        #expect(!model.isClosingSignIn)
+        let cancellation = try #require(model.visibleChecklistFailure)
+        #expect(cancellation.isCancellation)
+
+        model.review(.profile)
+        try #require(model.reviewingStep == .profile)
+        #expect(model.error == nil)
+        model.endReview()
+        #expect(model.visibleChecklistFailure == cancellation)
+
+        // A refused skip has the same error text but now belongs to the profile step.
+        model.review(.profile)
+        runtime.onboardingState = nil
+        await model.skip(.profile)
+        #expect(model.error == cancellation.message)
+        model.endReview()
+        #expect(model.visibleChecklistFailure?.isCancellation == false)
+    }
+
+    @Test func aFailedReadAfterCancelOffersRetryInsteadOfReviewingTheCancelledStep() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let profile = F.step(.profile, .needsInput, actions: [.editProfile])
+        let model = await F.coordinator(F.snapshot(steps: [profile]), runtime: runtime)
+        defer { model.stop() }
+        runtime.onboardingReadError = MarmotKitError.TransportClosed
+
+        try #require(await model.cancel())
+        try #require(await waitFor { model.visibleChecklistFailure != nil })
+        #expect(model.checklistGuide.phase == .stopped)
+        #expect(model.checklistGuide.reviewStep == nil)
+        #expect(model.checklistGuide.steps.isEmpty)
+
+        runtime.onboardingReadError = nil
+        model.start()
+        #expect(model.checklistGuide.steps.isEmpty)
+        #expect(await waitFor { !model.isClosingSignIn && model.snapshot == nil })
+        #expect(model.error == nil)
+        #expect(runtime.cancelOnboardingCallCount == 1)
+    }
+
     @Test func cancellingEndsTheAttempt() async {
         let runtime = FakeMarmotRuntime(accounts: [])
         let model = await F.coordinator(
@@ -290,8 +501,14 @@ import Testing
         let model = await F.coordinator(snapshot, runtime: runtime)
         #expect(model.recoveryRequired)
 
+        runtime.onboardingState = nil
+        await model.recover(acknowledgeLatestOnlyEvidence: true)
+        #expect(model.visibleChecklistFailure != nil)
+        runtime.onboardingState = snapshot
         await model.recover(acknowledgeLatestOnlyEvidence: true)
 
+        #expect(model.visibleChecklistFailure == nil)
+        #expect(await waitFor { model.isObserving })
         #expect(model.error == nil)
         model.stop()
     }
@@ -372,6 +589,16 @@ import Testing
         #expect(AccountSetupProfilePlan(snapshot: model.settledSnapshot).isInterrupted)
         #expect(model.reviewingStep == .profile)
         model.stop()
+    }
+
+    @Test func retryingAnInterruptedUpdateReplacesTheFailureWithProgress() {
+        let model = OnboardingCoordinator.preview(
+            steps: [F.step(.profile, .retryableFailure, actions: [.retry])],
+            proposal: F.proposal(.profile, revision: 1, profile: F.profile(name: "Ada"))
+        )
+        let plan = AccountSetupProfilePlan(snapshot: model.settledSnapshot)
+        let retry = AccountSetupProfileStep.ProfilePresentation(coordinator: model, active: plan.retryProgressKey)
+        #expect(retry.introKeys(locale: .current) == ["We’re resuming your profile update."])
     }
 
     @Test func aPreviewCoordinatorRunsNothing() async {

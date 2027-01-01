@@ -8,13 +8,20 @@
 
 import Foundation
 
+/// Keep the reminder quiet while entering Chats. Cancelling Add Profile returns to
+/// Chats without opening the queued link, so the reminder still belongs there.
+struct PendingProfileLink {
+    let reference: String
+    var isOpening = false
+}
+
 @MainActor
 extension WorkspaceState {
     /// The `marmot://` scheme is not exclusive to this app and any process can send an
     /// open-URL event, so inbound URLs are untrusted input: only the strict
     /// `marmot://profile/<npub|nprofile>` form is accepted, everything else is dropped
     /// with a status hint. FFI-side `normalizeMemberRef` remains the authoritative parse.
-    func handleDeepLinkURL(_ url: URL) {
+    func handleDeepLinkURL(_ url: URL, onQueued: () -> Void) {
         guard let reference = MarmotProfileLink.profileReference(from: url) else {
             backgroundStatus = L10n.string("This link type is not supported.")
             return
@@ -22,11 +29,11 @@ extension WorkspaceState {
 
         guard phase == .ready, client != nil else {
             // Cold start: .onOpenURL fires before bootstrap() finishes, and the link may
-            // also arrive while signed out. Queue the reference; every path to `.ready`
-            // funnels through activateReadyState(), which flushes it without activating.
-            pendingDeepLinkProfileReference = reference
+            // also arrive while signed out. Queue it for the next activateReadyState().
+            pendingDeepLink = PendingProfileLink(reference: reference)
             if phase == .onboarding {
-                backgroundStatus = L10n.string("Sign in to start a chat from this link.")
+                clearBackgroundStatus()
+                onQueued()
             }
             return
         }
@@ -37,9 +44,13 @@ extension WorkspaceState {
 
     func flushPendingDeepLinkIfReady() {
         guard phase == .ready, client != nil,
-            let reference = pendingDeepLinkProfileReference
-        else { return }
-        pendingDeepLinkProfileReference = nil
+            let reference = pendingDeepLink?.reference
+        else {
+            // Add Profile may have reopened while Chats was loading.
+            pendingDeepLink?.isOpening = false
+            return
+        }
+        pendingDeepLink = nil
         // Queued links came from an earlier untrusted URL event. Handle them once ready,
         // but do not foreground the app later as a delayed side effect.
         Task { await openProfileReferenceFromDeepLink(reference) }

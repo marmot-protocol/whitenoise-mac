@@ -49,9 +49,9 @@ struct SignerApprovalButtons: View {
     var onCancel: (() -> Void)?
 
     var body: some View {
-        OnboardingActionButton(title: L10n.string("I’ve Finished", locale: locale), tier: .secondary) {
-            onAcknowledge()
-        }
+        OnboardingActionButton(
+            title: L10n.string("I’ve Finished", locale: locale), tier: .secondary, action: onAcknowledge
+        )
         .accessibilityIdentifier("remote-signer.complete-auth")
 
         OnboardingActionButton(title: L10n.string("Open Approval Page", locale: locale)) {
@@ -60,9 +60,7 @@ struct SignerApprovalButtons: View {
         .accessibilityIdentifier("remote-signer.open-auth-url")
 
         if let onCancel {
-            OnboardingActionButton(title: L10n.string("Cancel", locale: locale), tier: .secondary) {
-                onCancel()
-            }
+            OnboardingActionButton(title: L10n.string("Cancel", locale: locale), tier: .secondary, action: onCancel)
         }
     }
 }

@@ -256,6 +256,7 @@ private struct MessageEditHistorySenderAvatar: View {
             initials: sender.name,
             sanitizedPictureURL: sender.sanitizedPictureURL,
             localImagePayload: sender.imagePayload,
+            profileID: sender.accountIdHex,
             size: 28,
             isSelected: false
         )

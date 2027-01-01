@@ -5,6 +5,7 @@
 //  One onboarding push button, tier and all.
 //
 
+import AppKit
 import SwiftUI
 
 /// Which tier an onboarding action is.
@@ -16,9 +17,6 @@ enum OnboardingActionTier {
     case primary
     /// Native glass (macOS 26; `.bordered` before it).
     case secondary
-    /// A borderless text button in primary ink, as wide as its title: an opt-out under the pane's
-    /// full-width primary ("Not Now"), so the pair never reads as two equal bars.
-    case plain
 }
 
 /// An onboarding push button as wide as the action column, at the native height of the pane's control size.
@@ -47,18 +45,32 @@ struct OnboardingActionButton: View {
     var isLoading = false
     let action: () -> Void
 
+    private var isRepeatedInput: Bool {
+        guard let event = NSApp.currentEvent else { return false }
+        switch event.type {
+        case .keyDown: return event.isARepeat
+        case .leftMouseDown, .leftMouseUp: return event.clickCount > 1
+        default: return false
+        }
+    }
+
     var body: some View {
         let shownTier: OnboardingActionTier = tier == .primary && !appearsActive ? .secondary : tier
         Button {
-            guard !isLoading else { return }
+            // A second click or held key can otherwise trigger the next step under the same button.
+            guard !isLoading, !isRepeatedInput else { return }
             action()
         } label: {
             OnboardingActionLabel(
-                title: title, isLoading: isLoading, fillsWidth: tier != .plain,
+                title: title, isLoading: isLoading,
                 ink: shownTier.labelInk(isEnabled: isEnabled, isLoading: isLoading))
         }
-        // A plain button has no bezel to swap; its label dims instead.
-        .onboardingActionTier(isEnabled || isLoading || tier == .plain ? shownTier : .secondary)
+        .onboardingActionTier(isEnabled || isLoading ? shownTier : .secondary)
+        // An assistive press has no mouse or key event. AppKit may still report the last click.
+        .accessibilityAction(.default) {
+            guard isEnabled, !isLoading else { return }
+            action()
+        }
         .allowsHitTesting(!isLoading)
         .environment(\.isEnabled, isEnabled || isLoading)
     }
@@ -73,20 +85,16 @@ extension View {
     /// closure, and which is a control that hugs its two words rather than a full-width action.
     @ViewBuilder
     func onboardingActionTier(_ tier: OnboardingActionTier) -> some View {
-        // The biggest glass buttons Apple draws, as on Xcode's welcome card (M-108).
-        if #available(macOS 26.0, *), tier != .plain {
+        // The biggest glass buttons Apple draws, as on Xcode's welcome card (S08).
+        if #available(macOS 26.0, *) {
             switch tier {
             case .primary: buttonStyle(.glassProminent).tint(WNColor.fillPrimary)
-            default: buttonStyle(.glass)
+            case .secondary: buttonStyle(.glass)
             }
         } else {
             switch tier {
             case .primary: wnPrimaryButtonStyle()
             case .secondary: wnSecondaryButtonStyle()
-            case .plain:
-                buttonStyle(.borderless)
-                    .tint(WNColor.textPrimary)
-                    .foregroundStyle(WNColor.textPrimary)
             }
         }
     }

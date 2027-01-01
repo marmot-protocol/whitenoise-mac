@@ -4,6 +4,7 @@ import SwiftUI
 struct GroupRecoverySection: View {
     let model: GroupSafetyViewModel
     @State private var selection: GroupRejoinSelection?
+    @State private var isConfirmingSiblingRepair = false
 
     var body: some View {
         let historyNoticeIds = model.historyNoticeIds
@@ -16,17 +17,64 @@ struct GroupRecoverySection: View {
                 )
             }
         }
-        if let recovery = model.recovery, recovery.requiresAttention {
-            Section(L10n.string("Invitation")) {
-                GroupRecoveryStatusRows(status: recovery)
-
-                ForEach(recovery.rejoinInvitations, id: \.welcomeIdHex) { invitation in
-                    Button {
-                        selection = GroupRejoinSelection(invitation: invitation)
-                    } label: {
-                        Label(L10n.string("Invitation"), systemImage: "arrow.triangle.2.circlepath")
+        let recovery = model.recovery
+        let siblingPresentation = model.siblingRecoveryPresentation
+        let hasRecoveryStatus =
+            recovery?.requiresAttention == true
+            || siblingPresentation != nil
+            || model.siblingResyncError != nil
+        if hasRecoveryStatus || model.canRepairFromAnotherDevice {
+            Group {
+                if hasRecoveryStatus {
+                    Section(L10n.string("Chat Recovery")) {
+                        if let recovery {
+                            GroupRecoveryStatusRows(status: recovery)
+                        }
+                        if let siblingPresentation {
+                            SiblingChatRecoveryStatusRows(presentation: siblingPresentation)
+                        }
+                        if let resyncError = model.siblingResyncError {
+                            SettingsErrorView(error: resyncError)
+                        }
+                        if let recovery {
+                            ForEach(recovery.rejoinInvitations, id: \.welcomeIdHex) { invitation in
+                                Button {
+                                    selection = GroupRejoinSelection(invitation: invitation)
+                                } label: {
+                                    Label(L10n.string("Invitation"), systemImage: "arrow.triangle.2.circlepath")
+                                }
+                            }
+                        }
+                        if model.canRepairFromAnotherDevice {
+                            RepairFromAnotherDeviceButton(
+                                isDisabled: model.isSiblingRepairInFlight,
+                                onTap: { isConfirmingSiblingRepair = true }
+                            )
+                        }
+                    }
+                } else {
+                    Section {
+                        RepairFromAnotherDeviceButton(
+                            isDisabled: model.isSiblingRepairInFlight,
+                            onTap: { isConfirmingSiblingRepair = true }
+                        )
                     }
                 }
+            }
+            .alert(
+                L10n.string("Repair from Another Device?"),
+                isPresented: $isConfirmingSiblingRepair
+            ) {
+                Button(L10n.string("Cancel"), role: .cancel) {}
+                Button(L10n.string("Repair from Another Device")) {
+                    Task { await model.requestSiblingChatResync() }
+                }
+            } message: {
+                Text(
+                    L10n.string(
+                        "This asks your other linked devices for a working copy of this chat. Keep White Noise open on a device where this chat works. Your message history stays on this device."
+                    )
+                )
             }
             .sheet(item: $selection) { selection in
                 GroupRejoinInvitationSheet(
@@ -35,13 +83,83 @@ struct GroupRecoverySection: View {
                     dismiss: { self.selection = nil }
                 )
             }
-        } else if let error = model.error {
+        }
+        if let error = model.error {
             Section {
                 SettingsErrorView(error: error)
                 Button(L10n.string("Retry")) {
                     Task { await model.load(canModerate: model.canModerate) }
                 }
             }
+        }
+    }
+}
+
+private struct RepairFromAnotherDeviceButton: View {
+    let isDisabled: Bool
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            Label(L10n.string("Repair from Another Device"), systemImage: "arrow.triangle.2.circlepath")
+        }
+        .disabled(isDisabled)
+    }
+}
+
+private struct SiblingChatRecoveryStatusRows: View {
+    let presentation: SiblingChatRecoveryPresentation
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if presentation.showsProgress {
+                ProgressView()
+                    .controlSize(.small)
+            } else if let symbol = symbolName {
+                Image(systemName: symbol)
+                    .foregroundStyle(symbolColor)
+            }
+            Text(presentation.message)
+                .font(.callout)
+                .foregroundStyle(messageColor)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if let missingNote = presentation.missingOwnMessagesNote {
+            Text(missingNote)
+                .font(.caption)
+                .foregroundStyle(WNColor.backgroundContentSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if let adminNote = presentation.adminResyncNote {
+            Text(adminNote)
+                .font(.caption)
+                .foregroundStyle(WNColor.backgroundContentSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var symbolName: String? {
+        switch presentation.tone {
+        case .neutral: "arrow.triangle.2.circlepath"
+        case .success: "checkmark.circle"
+        case .warning: "exclamationmark.triangle"
+        case .error: "exclamationmark.circle"
+        }
+    }
+
+    private var symbolColor: Color {
+        switch presentation.tone {
+        case .neutral: WNColor.backgroundContentSecondary
+        case .success: .green
+        case .warning: .orange
+        case .error: .red
+        }
+    }
+
+    private var messageColor: Color {
+        switch presentation.tone {
+        case .error: .red
+        default: .primary
         }
     }
 }
@@ -156,16 +274,32 @@ private extension GroupRecoveryStatusFfi {
 
 #Preview {
     Form {
-        GroupRecoveryStatusRows(
-            status: GroupRecoveryStatusFfi(
-                groupIdHex: "group",
-                automaticRecoveryFailed: true,
-                pendingReinvites: 1,
-                failedReinvites: 0,
-                rejoinInvitations: []
+        Section(L10n.string("Chat Recovery")) {
+            GroupRecoveryStatusRows(
+                status: GroupRecoveryStatusFfi(
+                    groupIdHex: "group",
+                    automaticRecoveryFailed: true,
+                    pendingReinvites: 1,
+                    failedReinvites: 0,
+                    rejoinInvitations: []
+                )
             )
-        )
+            SiblingChatRecoveryStatusRows(
+                presentation: SiblingChatRecoveryPresentation(
+                    SiblingChatRecoveryStatusFfi(
+                        state: .probing,
+                        trigger: .manual,
+                        startedAt: 1,
+                        updatedAt: 1,
+                        confirmedMissingOwnMessageIds: ["msg-1"],
+                        deliveryUnverified: false,
+                        requiresAdminResync: false
+                    )
+                )
+            )
+            RepairFromAnotherDeviceButton(isDisabled: false, onTap: {})
+        }
     }
     .formStyle(.grouped)
-    .frame(width: 520, height: 280)
+    .frame(width: 520, height: 320)
 }
