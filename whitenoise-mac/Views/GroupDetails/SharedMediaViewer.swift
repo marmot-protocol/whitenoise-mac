@@ -251,6 +251,7 @@ private struct SharedMediaViewerCaption: View {
                     seed: sender.accountIdHex,
                     initials: sender.displayName,
                     sanitizedPictureURL: sender.pictureURL,
+                    profileID: sender.accountIdHex,
                     size: Self.avatarSize,
                     isSelected: false
                 )

@@ -181,13 +181,17 @@ struct ChatMuteMenu: View {
     var notifications: ChatNotificationSettingsController? = nil
     let isCurrent: () -> Bool
 
+    private var groupNotifications: ChatNotificationSettingsController? {
+        ChatNotificationMode.isSupported(for: actions.chat) ? notifications : nil
+    }
+
     private var isDisabled: Bool {
-        !actions.canChangePreferences || notifications?.isMutating(groupIdHex: actions.chat.id) == true
+        !actions.canChangePreferences || groupNotifications?.isMutating(groupIdHex: actions.chat.id) == true
     }
 
     var body: some View {
         Group {
-            if let notifications {
+            if let notifications = groupNotifications {
                 let currentMode = notifications.mode(for: actions.chat.id)
                 Menu {
                     ForEach(ChatNotificationMode.allCases) { mode in

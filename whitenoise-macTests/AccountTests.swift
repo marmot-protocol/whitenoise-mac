@@ -3051,13 +3051,25 @@ struct AccountTests: WorkspaceTestSupport {
 
         await state.bootstrap()
 
-        guard case .failed(let message) = state.phase else {
+        guard case .failed(let failure) = state.phase else {
             Issue.record("Expected bootstrap to fail when storage root resolution fails")
             return
         }
-        #expect(message.contains("Unable to resolve a durable Application Support directory"))
-        #expect(state.lastError == message)
+        #expect(failure.cause == .other)
+        #expect(failure.message.contains("Unable to resolve a durable Application Support directory"))
+        #expect(state.lastError == failure.message)
         #expect(!state.showsMessengerChrome)
+    }
+
+    @Test func startupRecognizesAFullDiskBeforeAndAfterOpeningTheStore() {
+        let errors: [Error] = [
+            MarmotStorageRootError.applicationSupportUnavailable(CocoaError(.fileWriteOutOfSpace)),
+            MarmotStorageRootError.createDirectoryFailed(path: "/test", underlying: POSIXError(.ENOSPC)),
+            MarmotKitError.StorageFull(details: "out of space"),
+        ]
+        for error in errors {
+            #expect(UserFacingError.startupFailure(for: error).cause == .storageFull)
+        }
     }
 
     /// MDK keeps device-bound account databases under the Marmot root, so a restored backup of it

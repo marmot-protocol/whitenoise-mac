@@ -1587,7 +1587,9 @@ private struct ChatSidebarRow: View {
         .buttonStyle(ChatRowButtonStyle())
         .modifier(ChatListPickedRowSelection(model: selection, groupIdHex: chat.id))
         .accessibilityIdentifier(isArchived ? "chat.archived.row.\(chat.id)" : "chat.row.\(chat.id)")
-        .task(id: chatNotifications.map { "\($0.accountId):\(chat.id)" }) {
+        .task(id: chatNotifications.map { "\($0.accountId):\(chat.id):\(ChatNotificationMode.isSupported(for: chat))" })
+        {
+            guard ChatNotificationMode.isSupported(for: chat) else { return }
             await chatNotifications?.loadIfNeeded(groupIdHex: chat.id, expectedMuted: chat.muted)
         }
         .chatRowContextMenu(
@@ -1778,10 +1780,11 @@ struct ChatRowContent: View {
                 initials: chat.title,
                 sanitizedPictureURL: chat.sanitizedPictureURL,
                 localImagePayload: chat.groupImagePayload,
+                asset: chat.avatarAsset,
                 size: MessagesLayout.chatRowAvatarSize,
                 isSelected: false
             )
-            // An invitation's picture waits for a click (`InviteImageReveals`).
+            // URL-only placeholders share the invitation reveal. MDK assets have individual controls.
             .holdingInviteImages(chatID: chat.id, isPendingInvitation: chat.pendingConfirmation)
             .overlay(alignment: .bottomTrailing) {
                 if isPinned {

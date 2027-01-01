@@ -1576,6 +1576,16 @@ nonisolated enum ChatNotificationMode: String, CaseIterable, Identifiable, Senda
             "at"
         }
     }
+
+    /// Whether the UI exposes per-chat notification mode controls (`All Messages` /
+    /// `Only Direct Mentions`) for `chat`.
+    ///
+    /// Restricted to group conversations: in 1:1 direct messages peers rarely `@mention` each
+    /// other, so DMs keep ordinary Mute/Unmute controls while MDK's generic per-chat API and
+    /// any existing persisted preferences remain untouched.
+    nonisolated static func isSupported(for chat: ChatItem) -> Bool {
+        !chat.isDirect
+    }
 }
 
 /// Value projection of MDK's `ChatNotificationSettingsFfi` for one chat.

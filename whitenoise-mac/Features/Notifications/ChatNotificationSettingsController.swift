@@ -40,6 +40,9 @@ final class ChatNotificationSettingsController {
     /// External mute/unmute callers capture this version before awaiting so a delayed response
     /// cannot overwrite a newer notification mode.
     @ObservationIgnored private var mutationVersionByGroupId: [String: UInt64] = [:]
+    /// Chats that received a forced refresh or external mute/unmute snapshot while `setMode` was
+    /// in flight and need an authoritative MDK reload once the mode mutation finishes.
+    @ObservationIgnored private var pendingReconcileGroupIds: Set<String> = []
     @ObservationIgnored private var isStopped = false
 
     init(
@@ -117,7 +120,13 @@ final class ChatNotificationSettingsController {
     /// Loads MDK's current `ChatNotificationSettingsFfi` for `groupIdHex`.
     /// Cancels any previous read for the same chat so only the latest read commits.
     func load(groupIdHex: String, force: Bool = false) async {
-        guard !isStopped, !mutatingGroupIds.contains(groupIdHex), let runtime else { return }
+        guard !isStopped, let runtime else { return }
+        if mutatingGroupIds.contains(groupIdHex) {
+            if force {
+                pendingReconcileGroupIds.insert(groupIdHex)
+            }
+            return
+        }
         if !force {
             switch loadState(for: groupIdHex) {
             case .loaded, .loading:
@@ -182,6 +191,7 @@ final class ChatNotificationSettingsController {
         guard !isStopped, !mutatingGroupIds.contains(groupIdHex), let runtime else { return false }
         loadTasksByGroupId[groupIdHex]?.cancel()
         loadTasksByGroupId[groupIdHex] = nil
+        pendingReconcileGroupIds.remove(groupIdHex)
         mutationVersionByGroupId[groupIdHex, default: 0] &+= 1
         mutatingGroupIds.insert(groupIdHex)
         mutationErrorsByGroupId[groupIdHex] = nil
@@ -231,6 +241,9 @@ final class ChatNotificationSettingsController {
             mutationTasksByGroupId[groupIdHex] = nil
         }
         mutatingGroupIds.remove(groupIdHex)
+        if pendingReconcileGroupIds.remove(groupIdHex) != nil, !isStopped {
+            await load(groupIdHex: groupIdHex, force: true)
+        }
         return succeeded
     }
 
@@ -243,7 +256,12 @@ final class ChatNotificationSettingsController {
     func record(_ settings: ChatNotificationSettings, expectedVersion: UInt64? = nil) {
         guard !isStopped else { return }
         let groupIdHex = settings.groupIdHex
-        guard !mutatingGroupIds.contains(groupIdHex) else { return }
+        if mutatingGroupIds.contains(groupIdHex) {
+            // Do not apply a potentially stale external snapshot while `setMode` is in flight;
+            // reconcile from authoritative MDK state once the mutation finishes.
+            pendingReconcileGroupIds.insert(groupIdHex)
+            return
+        }
         if let expectedVersion, currentMutationVersion(for: groupIdHex) != expectedVersion {
             Task { [weak self] in
                 await self?.load(groupIdHex: groupIdHex, force: true)
@@ -280,5 +298,6 @@ final class ChatNotificationSettingsController {
         mutationErrorsByGroupId.removeAll()
         failedMutationByGroupId.removeAll()
         mutationVersionByGroupId.removeAll()
+        pendingReconcileGroupIds.removeAll()
     }
 }

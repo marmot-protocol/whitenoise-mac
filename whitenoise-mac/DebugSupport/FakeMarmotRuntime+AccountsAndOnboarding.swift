@@ -482,7 +482,8 @@
             onboardingState?.recoveryEpoch != nil
         }
         func onboardingSnapshot(accountRef: String) throws -> OnboardingSnapshotFfi? {
-            onboardingState
+            if let onboardingReadError { throw onboardingReadError }
+            return onboardingState
         }
         func subscribeOnboarding(accountRef: String) throws -> OnboardingSubscription {
             guard let onboardingState else { throw FakeMarmotRuntimeError.unused }
@@ -503,7 +504,8 @@
             return try advanceOnboarding()
         }
         func retryOnboardingStep(accountRef: String, step: OnboardingStepFfi) async throws -> OnboardingSnapshotFfi {
-            try advanceOnboarding()
+            await onboardingRetryGate.passIfArmed()
+            return try advanceOnboarding()
         }
         func continueOnboardingWithout(accountRef: String, step: OnboardingStepFfi) async throws
             -> OnboardingSnapshotFfi
@@ -531,9 +533,11 @@
         }
         func cancelOnboarding(accountRef: String) async throws {
             cancelOnboardingCallCount += 1
+            try await beforeOnboardingCancel?()
             onboardingState = nil
         }
         func recoverOnboarding(accountRef: String, acknowledgeLatestOnlyEvidence: Bool) async throws -> String {
+            recordedStateLock.withLock { _recoveryCalls.append((accountRef, acknowledgeLatestOnlyEvidence)) }
             guard let epoch = onboardingState?.recoveryEpoch else { throw FakeMarmotRuntimeError.unused }
             return epoch
         }

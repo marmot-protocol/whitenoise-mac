@@ -388,6 +388,7 @@ struct AccountMediaLibraryWindowView: View {
                 // Enforce the account's block-list / media policy across both the library and
                 // fullscreen viewer captions (mirroring `ContentView` and `SettingsWindowView`).
                 .environment(\.mediaAutoDownloadPolicy, scope.blockedUsers.mediaPolicy)
+                .environment(\.avatarAssetStore, scope.avatarAssets)
                 .environment(\.lockdownAvatarReveals, scope.lockdownAvatarReveals)
                 .navigationTitle(L10n.string("Media & Files", locale: locale))
             } else if !isAppLocked {
@@ -494,6 +495,7 @@ private struct MediaLibraryWindowRegistration: NSViewRepresentable {
             if let window {
                 window.tabbingMode = .disallowed
                 coordinator?.register(window)
+                TextSelectionAppearance.shared.register(window)
             }
         }
     }

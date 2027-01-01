@@ -78,7 +78,7 @@ final class AvatarCropViewModel: Identifiable {
 
     var canSave: Bool { phase == .ready && !isSaving }
 
-    func load() async {
+    func load(errorMessage: (Error) -> String = { UserFacingError.message(for: $0) }) async {
         guard image == nil else { return }
         phase = .loading
         do {
@@ -95,7 +95,7 @@ final class AvatarCropViewModel: Identifiable {
         } catch is CancellationError {
             return
         } catch {
-            phase = .failed(UserFacingError.message(for: error))
+            phase = .failed(errorMessage(error))
         }
     }
 

@@ -23,17 +23,8 @@ struct AccountSetupStepScreen: View {
     let model: OnboardingCoordinator
     let step: OnboardingStepFfi
 
-    /// The steps the checklist behind this screen shows, counted the same way: on a device-group
-    /// build "Chats on this Mac" has no row there, so it is not counted here either.
-    private var guide: AccountSetupGuide {
-        AccountSetupGuide(
-            snapshot: model.settledSnapshot,
-            recoveryRequired: model.recoveryRequired,
-            acknowledgesSingleDeviceAutomatically: model.offersLinkingAfterSetup
-        )
-    }
-
     var body: some View {
+        let feedback = AccountSetupStepFeedback(model: model, step: step)
         Group {
             switch step {
             case .profile:
@@ -41,17 +32,18 @@ struct AccountSetupStepScreen: View {
             case .relays, .inboxRelays:
                 AccountSetupRelayStep(model: model, step: step)
             case .singleDevice:
-                AccountSetupDeviceStep(model: model)
+                AccountSetupCheckStep(model: model, check: .devices, feedback: feedback)
                     .accountSetupStepBack(.backToSetup { model.endReview() }, isEnabled: !model.isBusy)
             case .keyPackage:
-                AccountSetupSecureMessagingStep(model: model)
+                AccountSetupCheckStep(model: model, check: .secureMessaging, feedback: feedback)
                     .accountSetupStepBack(.backToSetup { model.endReview() }, isEnabled: !model.isBusy)
             case .follows:
-                AccountSetupFollowsStep(model: model)
+                AccountSetupCheckStep(model: model, check: .follows, feedback: feedback)
                     .accountSetupStepBack(.backToSetup { model.endReview() }, isEnabled: !model.isBusy)
             }
         }
-        .environment(\.accountSetupStepProgress, AccountSetupStepProgressContext(guide: guide, step: step))
+        .environment(\.accountSetupStepProgress, AccountSetupStepProgressContext(guide: feedback.guide, step: step))
+        .environment(\.setupStepFeedback, feedback)
         .accessibilityIdentifier("onboarding.account-setup.step")
     }
 }
@@ -63,15 +55,46 @@ struct AccountSetupStepScreen: View {
 /// It also gives the step its biggest capsule controls, on the step's content under the header,
 /// so the header's ‹ keeps its own size (see `onboardingPaneControls()`).
 struct AccountSetupStepBackControl: ViewModifier {
+    @Environment(\.setupStepFeedback) private var feedback
+    @Environment(\.locale) private var locale
     let exit: OnboardingExitControl
     let isEnabled: Bool
+    @Environment(\.accountSetupStepProgress) private var progress
 
     func body(content: Content) -> some View {
         VStack(spacing: 0) {
             OnboardingCardHeader(exit: exit, isExitEnabled: isEnabled)
                 .padding(.horizontal, OnboardingLayout.cardEdgeInset)
-            content
-                .onboardingPaneControls()
+            Group {
+                // A relay editor's Back leads to its overview. Never replace the editor or
+                // bypass its discard prompt if a new snapshot changes the available actions.
+                if case .backToSetup = exit, isEnabled, let feedback, feedback.recovery != nil {
+                    AccountSetupStepLayout(step: feedback.step) {
+                        feedback.context(locale: locale)
+                        AccountSetupNoActionLines(step: feedback.step, snapshot: feedback.snapshot)
+                    } actions: {
+                        OnboardingActionButton(title: L10n.string(exit.helpKey, locale: locale), action: exit.action)
+                            .keyboardShortcut(.defaultAction)
+                    }
+                } else {
+                    content
+                }
+            }
+            .onboardingPaneControls()
+        }
+        .overlayPreferenceValue(ScrolledStepTitle.self, alignment: .top) { title in
+            if let title, let progress {
+                HStack(spacing: OnboardingLayout.itemSpacing) {
+                    Text(title)
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    AccountSetupStepProgress(guide: progress.guide, step: progress.step)
+                        .layoutPriority(1)
+                }
+                .lineLimit(1)
+                .frame(width: OnboardingLayout.contentWidth, height: MessagesLayout.circleControlSize)
+                .allowsHitTesting(false)
+            }
         }
         .padding(.top, OnboardingLayout.cardEdgeInset)
         .onExitCommand(perform: isEnabled ? exit.action : nil)
@@ -119,8 +142,7 @@ struct AccountSetupStepProgress: View {
     }
 }
 
-/// The step and the guide `AccountSetupStepProgress` counts it in, handed from the step screen to
-/// the column that draws the progress over the step's heading.
+/// The step and the guide used to show its progress with both the inline and scrolled title.
 struct AccountSetupStepProgressContext: Equatable {
     let guide: AccountSetupGuide
     let step: OnboardingStepFfi
@@ -129,29 +151,49 @@ struct AccountSetupStepProgressContext: Equatable {
 extension EnvironmentValues {
     /// Set by `AccountSetupStepScreen`; nil for a column drawn on its own, as in a preview.
     @Entry var accountSetupStepProgress: AccountSetupStepProgressContext?
+    @Entry var setupStepFeedback: AccountSetupStepFeedback?
+}
+
+/// The step supplies its actual heading, which can change when an editor opens.
+private struct ScrolledStepTitle: PreferenceKey {
+    static let defaultValue: String? = nil
+    static func reduce(value: inout String?, nextValue: () -> String?) {
+        value = nextValue() ?? value
+    }
 }
 
 /// The title a step screen stands under, where Sign In has the mark and Sign Up the avatar.
 struct AccountSetupStepTitle: View {
     @Environment(\.locale) private var locale
+    @Environment(\.accountSetupStepProgress) private var progress
+    @Environment(\.onboardingHeaderIsScrolled) private var hasScrolled
     let step: OnboardingStepFfi
     /// A heading other than the step's name, as the profile form's "Add Your Profile".
     var headingKey: String?
 
     var body: some View {
-        Text(L10n.string(headingKey ?? AccountSetupGuide.headingKey(step), locale: locale))
-            .font(.title3.weight(.semibold))
-            .foregroundStyle(Color(nsColor: .labelColor))
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .accessibilityAddTraits(.isHeader)
+        let title = L10n.string(headingKey ?? AccountSetupGuide.headingKey(step), locale: locale)
+        let inHeader = hasScrolled && progress != nil
+        VStack(spacing: AccountSetupStepLayoutMetrics.progressToHeroSpacing) {
+            if let progress {
+                AccountSetupStepProgress(guide: progress.guide, step: progress.step)
+            }
+            Text(title)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(Color(nsColor: .labelColor))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .accessibilityAddTraits(.isHeader)
+        }
+        // Preserve the document height and scroll offset when the title moves beside Back.
+        .opacity(inHeader ? 0 : 1)
+        .allowsHitTesting(!inHeader)
+        .accessibilityHidden(inHeader)
+        .preference(key: ScrolledStepTitle.self, value: inHeader ? title : nil)
     }
 }
 
 enum AccountSetupStepLayoutMetrics {
-    /// Between the hero and the column under it — Sign Up's gap, since the profile screen's hero
-    /// is Sign Up's avatar.
-    static let heroToContentSpacing: CGFloat = 20
     /// Between "Step N of M" and the heading it belongs to: close, so the two read as one label.
     static let progressToHeroSpacing: CGFloat = 4
     static let sectionSpacing: CGFloat = 16
@@ -160,19 +202,18 @@ enum AccountSetupStepLayoutMetrics {
 }
 
 /// A step screen's body: a hero, the step's content and its actions, in the onboarding column,
-/// in the card — Sign Up's layout. The column sits in the middle of the fixed-size card; a column
-/// taller than the card scrolls inside it instead of pushing its actions off the bottom edge.
+/// in the card — Sign Up's layout. The column scrolls when the card reaches its height limit.
 struct AccountSetupStepLayout<Hero: View, Content: View, Actions: View>: View {
     @ViewBuilder var hero: Hero
     @ViewBuilder var content: Content
     @ViewBuilder var actions: Actions
 
     var body: some View {
-        OnboardingCardScroll {
-            AccountSetupStepColumn(hero: { hero }, content: { content }, actions: { actions })
-                .padding(.top, OnboardingLayout.cardHeaderToHeroSpacing)
-                .padding(.bottom, OnboardingLayout.cardBottomInset)
-                .frame(maxWidth: .infinity)
+        OnboardingCardScroll { viewportHeight in
+            AccountSetupStepColumn(
+                viewportHeight: viewportHeight, hero: { hero }, content: { content }, actions: { actions }
+            )
+            .frame(maxWidth: .infinity)
         }
     }
 }
@@ -190,31 +231,21 @@ extension AccountSetupStepLayout where Hero == AccountSetupStepTitle {
 
 /// The column itself, unscrolled, so a test can measure what a step asks of the window.
 struct AccountSetupStepColumn<Hero: View, Content: View, Actions: View>: View {
-    @Environment(\.accountSetupStepProgress) private var progress
+    var viewportHeight: CGFloat = 0
     @ViewBuilder var hero: Hero
     @ViewBuilder var content: Content
     @ViewBuilder var actions: Actions
 
     var body: some View {
-        VStack(spacing: 0) {
-            if let progress {
-                AccountSetupStepProgress(guide: progress.guide, step: progress.step)
-                    .padding(.bottom, AccountSetupStepLayoutMetrics.progressToHeroSpacing)
-            }
-
+        Group {
             hero
-                .padding(.bottom, AccountSetupStepLayoutMetrics.heroToContentSpacing)
 
-            VStack(spacing: OnboardingLayout.contentToActionsSpacing) {
-                VStack(alignment: .leading, spacing: AccountSetupStepLayoutMetrics.sectionSpacing) {
-                    content
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                AccountSetupActionColumn { actions }
+            VStack(alignment: .leading, spacing: AccountSetupStepLayoutMetrics.sectionSpacing) {
+                content
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: OnboardingLayout.contentWidth)
+        .onboardingActions(viewportHeight: viewportHeight) { actions }
     }
 }
 
@@ -232,15 +263,15 @@ struct AccountSetupActionColumn<Actions: View>: View {
     }
 }
 
-/// The status box at the top of a step screen — iOS's `AccountSetupRecoveryCallout`: a symbol, a
-/// title saying where the step stands, and the lines explaining it.
+/// A setup notice with a symbol and an optional heading. A submission error that already
+/// names the problem can stand on its own above the actions.
 ///
 /// Drawn as `WNCallout` draws a notice — a fill with no outline, neutral unless the step failed —
 /// so it reads as a note about the screen, apart from the outlined lists the user acts on.
 struct AccountSetupCallout<Lines: View>: View {
     @Environment(\.locale) private var locale
     @Environment(\.wnNoteFill) private var noteFill
-    let titleKey: String
+    let titleKey: String?
     let symbol: String
     var isError = false
     var isLoading = false
@@ -253,25 +284,27 @@ struct AccountSetupCallout<Lines: View>: View {
                     ProgressView().controlSize(.small)
                 } else {
                     Image(systemName: isError ? "exclamationmark.circle" : symbol)
-                        .font(.title3)
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(
                             isError ? WNColor.intentionErrorContent : Color(nsColor: .labelColor)
                         )
                 }
             }
-            .frame(width: 20)
+            .frame(width: 22)
             .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(L10n.string(titleKey, locale: locale))
-                    .font(.headline)
-                    .foregroundStyle(isError ? WNColor.intentionErrorContent : Color(nsColor: .labelColor))
-                    .accessibilityAddTraits(.isHeader)
+                if let titleKey {
+                    Text(L10n.string(titleKey, locale: locale))
+                        .font(.headline)
+                        .foregroundStyle(isError ? WNColor.intentionErrorContent : Color(nsColor: .labelColor))
+                        .accessibilityAddTraits(.isHeader)
+                }
                 VStack(alignment: .leading, spacing: 6) {
                     lines
                 }
                 .font(.subheadline)
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .foregroundStyle(isError ? WNColor.textPrimary.opacity(0.85) : Color(nsColor: .secondaryLabelColor))
             }
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -281,7 +314,7 @@ struct AccountSetupCallout<Lines: View>: View {
         // A note box on the card takes the card's note fill (M-108); an error keeps its own.
         .background(
             isError ? WNCalloutIntent.error.background : noteFill,
-            in: .rect(cornerRadius: 10, style: .continuous)
+            in: .rect(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous)
         )
         .accessibilityElement(children: .combine)
     }
@@ -292,26 +325,65 @@ struct AccountSetupCallout<Lines: View>: View {
 /// answered) are left out, so they never read as errors.
 struct AccountSetupFindingLines: View {
     @Environment(\.locale) private var locale
+    @Environment(\.setupStepFeedback) private var feedback
     let findings: [OnboardingFindingFfi]
     var isFailure = false
+    var canResumePublication = false
+    var actionError: String?
 
-    /// The findings that print a line: each with its copy and the relay it was about.
-    static func problems(in findings: [OnboardingFindingFfi]) -> [(key: String, endpoint: String?)] {
-        findings.compactMap { finding in AccountSetupGuide.issueKey(finding.issue).map { ($0, finding.endpoint) } }
+    /// A failed action can carry its own recovery instructions. Keep the publication
+    /// checkpoint without telling the user to retry twice, or to press a missing button.
+    static func problems(
+        in findings: [OnboardingFindingFfi], feedback: AccountSetupStepFeedback? = nil,
+        canResumePublication: Bool = false, hasRetryError: Bool = false
+    ) -> [(key: String, endpoint: String?)] {
+        findings.compactMap { finding in
+            // Only a retry of this step supersedes its signer result. A session error can
+            // arrive independently, for example while subscribing to checkpoint updates.
+            if hasRetryError, [.signerRejected, .signerUnavailable].contains(finding.issue) { return nil }
+            let key = reasonKey(for: finding.issue, feedback: feedback, canResumePublication: canResumePublication)
+            return key.map { ($0, finding.endpoint) }
+        }
+    }
+
+    /// On a blocked step, only the checklist can offer a way forward. Its instruction
+    /// follows the findings, so each finding here should explain only what happened.
+    private static func reasonKey(
+        for issue: OnboardingIssueFfi, feedback: AccountSetupStepFeedback?, canResumePublication: Bool
+    ) -> String? {
+        switch (feedback?.step, issue) {
+        case (.profile, .missing): "We couldn’t get your profile details."
+        case (.profile, .malformed): "We found profile information, but couldn’t read it."
+        case (.profile, .unreachable): "We couldn’t connect to the service that provides your profile."
+        case (.profile, .timedOut), (.follows, .timedOut): "The service we checked took too long to respond."
+        case (.singleDevice, .discoveryIncomplete): "Other sign-ins could not be checked."
+        case (_, .rateLimited) where feedback?.recovery != nil: "A relay is limiting requests."
+        case (_, .recordChanged) where feedback?.recovery != nil: "The published settings changed."
+        case (_, .futureDated) where feedback?.recovery != nil: "The published settings have a future date."
+        case (_, .publicationFailed):
+            canResumePublication
+                ? "Publishing didn’t finish. Try again to continue where you left off."
+                : "Publishing didn’t finish. Your progress is saved."
+        default: AccountSetupGuide.issueKey(issue)
+        }
     }
 
     var body: some View {
-        let problems = Self.problems(in: findings)
-        if isFailure, problems.isEmpty {
+        let problems = Self.problems(
+            in: findings, feedback: feedback, canResumePublication: canResumePublication && actionError == nil,
+            hasRetryError: actionError != nil && feedback?.retryError != nil)
+        if let actionError { Text(actionError) }
+        if isFailure, problems.isEmpty, actionError == nil {
             Text(L10n.string("Couldn’t finish this step. Try again.", locale: locale))
         }
-        ForEach(Array(problems.enumerated()), id: \.offset) { _, problem in
+        let visible = problems.filter { $0.endpoint != nil || L10n.string($0.key, locale: locale) != actionError }
+        ForEach(Array(visible.enumerated()), id: \.offset) { _, problem in
             VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.string(problem.key, locale: locale))
+                let message = L10n.string(problem.key, locale: locale)
+                if message != actionError { Text(message) }
                 if let endpoint = problem.endpoint {
                     Text(String(endpoint.prefix(200)))
                         .font(.caption)
-                        .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
@@ -321,53 +393,153 @@ struct AccountSetupFindingLines: View {
     }
 }
 
-/// The error the last action pressed on a step screen ended with.
+/// Keep validation at its field. A failed submission belongs above the actions.
 struct AccountSetupErrorLine: View {
+    @Environment(\.setupStepFeedback) private var feedback
     let message: String?
 
     var body: some View {
-        if let message {
-            Text(message)
-                .font(.subheadline)
-                .foregroundStyle(WNColor.intentionErrorContent)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        let isProfile = feedback?.step == .profile
+        let actionError = isProfile ? feedback?.actionError : feedback?.error
+        if let message, message != actionError || feedback?.isWorking != true {
+            if isProfile, message == actionError, AccountSetupProfilePlan(snapshot: feedback?.snapshot).canEdit {
+                AccountSetupCallout(titleKey: nil, symbol: "exclamationmark.circle", isError: true) {
+                    Text(message)
+                }
+            } else {
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(WNColor.intentionErrorContent)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+/// A step retains its settled result while a command runs. Show the result again only
+/// after the new command has finished, including when it threw without a new snapshot.
+struct AccountSetupStepFeedback: Equatable {
+    let step: OnboardingStepFfi
+    let snapshot: OnboardingSnapshotFfi?
+    let guide: AccountSetupGuide
+    let error: String?
+    /// A repeated checkpoint can clear the checklist error without resolving this step's retry.
+    let retryError: String?
+    var actionError: String? { retryError ?? error }
+    let isWorking: Bool
+    let isExternalSigner: Bool
+    enum Recovery { case retry, cancelSignIn }
+    let recovery: Recovery?
+    let blockedRelays: AccountSetupRelayPlan?
+
+    init(model: OnboardingCoordinator, step: OnboardingStepFfi) {
+        self.step = step
+        snapshot = model.settledSnapshot
+        guide = AccountSetupGuide(
+            snapshot: snapshot, recoveryRequired: model.recoveryRequired,
+            acknowledgesSingleDeviceAutomatically: model.offersLinkingAfterSetup
+        )
+        error = step == .profile ? model.profileCommandError : model.error
+        retryError = model.retryError(for: step)
+        isExternalSigner = model.isExternalSigner
+        isWorking = model.isBusy || model.signerAuthChallenge != nil
+        if !model.canStartSessionCommand || isWorking || model.recoveryRequired || snapshot?.ready != false {
+            recovery = nil
+        } else if error != nil, guide.reviewStep == nil, model.currentStep?.step == step,
+            AccountSetupNoActionLines.offersNoAction(step, in: snapshot)
+        {
+            // A failed automatic check can leave this step pending. Only the checklist can restart it.
+            recovery = .retry
+        } else {
+            let keys = AccountSetupNoActionLines.messageKeys(step, in: snapshot, isExternalSigner: isExternalSigner)
+            recovery = keys.isEmpty ? nil : .cancelSignIn
+        }
+        blockedRelays =
+            recovery != nil && (step == .relays || step == .inboxRelays)
+            ? AccountSetupRelayPlan(model: model, step: step) : nil
+    }
+
+    @ViewBuilder func context(locale: Locale) -> some View {
+        if let plan = blockedRelays {
+            let issues = plan.issueLists.details
+            if issues.count > 1 {
+                AccountSetupRelayWarning(issues: issues, titleKey: plan.statusTitleKey, isWorking: false)
+            } else if issues.count == 1 {
+                AccountSetupRelayIssues(issues: issues)
+            }
+            if plan.proposal != nil, let list = plan.addressList(defaultRelays: [], searchRelays: []) {
+                AccountSetupRelayAddressList(headerKey: list.headerKey, entries: list.entries, isProposal: true)
+            }
+        }
+        if step == .keyPackage || step == .singleDevice || step == .inboxRelays {
+            Text(L10n.string(AccountSetupGuide.descriptionKey(step), locale: locale))
+                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
 
-/// What a step screen says when MarmotKit offers no action the Mac supports — only, say,
-/// reconnecting a signer or editing follows, as after an npub sign-in, which cannot sign. Without
-/// it the screen is a callout over a lone Close, under a checklist row that says "Fix to continue".
+/// The reason the step stopped and the way out. Cancellation still belongs to the checklist.
 struct AccountSetupNoActionLines: View {
     @Environment(\.locale) private var locale
+    @Environment(\.setupStepFeedback) private var feedback
     let step: OnboardingStepFfi
     let snapshot: OnboardingSnapshotFfi?
 
     var body: some View {
-        let keys = Self.messageKeys(step, in: snapshot)
-        if !keys.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(keys, id: \.self) { Text(L10n.string($0, locale: locale)) }
+        if let feedback, let recovery = feedback.recovery, let state = snapshot?.steps.first(where: { $0.step == step })
+        {
+            let title = recovery == .retry ? "Setup Didn’t Finish" : Self.unsupportedKey
+            AccountSetupCallout(titleKey: title, symbol: "exclamationmark.circle", isError: true) {
+                if snapshot?.proposal?.step == step, step == .profile {
+                    Text(L10n.string("Your Profile Update Didn’t Finish", locale: locale))
+                } else if snapshot?.proposal?.step == step, step == .relays || step == .inboxRelays {
+                    Text(L10n.string("Your Relay Update Didn’t Finish", locale: locale))
+                }
+                if state.status == .waitingForSigner, feedback.actionError == nil,
+                    !state.findings.contains(where: { [.signerRejected, .signerUnavailable].contains($0.issue) })
+                {
+                    let key = Self.signingFailureKey(isExternalSigner: feedback.isExternalSigner)
+                    Text(L10n.string(key, locale: locale))
+                }
+                if feedback.blockedRelays == nil {
+                    AccountSetupFindingLines(findings: state.findings, actionError: feedback.actionError)
+                } else if let error = feedback.actionError {
+                    // The same signer response can arrive both as a finding and a thrown error.
+                    // Keep the error visible when the finding is inside Details.
+                    let issues = feedback.blockedRelays?.issueLists.details
+                    let inlineKey =
+                        issues?.count == 1 ? issues?.groups.first?.reasons.first : issues?.publicationStatusKey
+                    if inlineKey.map({ L10n.string($0, locale: locale) }) != error {
+                        Text(error)
+                    }
+                }
+                let next =
+                    recovery == .retry
+                    ? "Go back to setup and choose Try Again." : "Go back to setup and choose Cancel Sign-In (×)."
+                Text(L10n.string(next, locale: locale))
             }
-            .font(.subheadline)
-            .foregroundStyle(WNColor.intentionErrorContent)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    static let unsupportedKey = "This step can’t be finished on this Mac yet. Cancel sign-in and try again."
-    static let signerKey = "Couldn’t access your private key"
+    static let unsupportedKey = "Can’t Finish This Step on This Mac"
+    static let signerKey = "Your signer is unavailable."
+    static func signingFailureKey(isExternalSigner: Bool) -> String {
+        isExternalSigner ? signerKey : "Couldn’t access your private key"
+    }
 
     /// The lines, as catalog keys, or none while the step offers something to press — or is not
     /// waiting on the user at all, as while it is being checked again.
-    static func messageKeys(_ step: OnboardingStepFfi, in snapshot: OnboardingSnapshotFfi?) -> [String] {
+    static func messageKeys(
+        _ step: OnboardingStepFfi, in snapshot: OnboardingSnapshotFfi?, isExternalSigner: Bool = false
+    ) -> [String] {
         guard let state = snapshot?.steps.first(where: { $0.step == step }),
             [.needsInput, .retryableFailure, .waitingForSigner].contains(state.status),
             offersNoAction(step, in: snapshot)
         else { return [] }
-        return state.status == .waitingForSigner ? [signerKey, unsupportedKey] : [unsupportedKey]
+        guard state.status == .waitingForSigner else { return [unsupportedKey] }
+        return [signingFailureKey(isExternalSigner: isExternalSigner), unsupportedKey]
     }
 
     /// Whether `step`'s screen would draw no action button: the same conditions each screen
@@ -399,6 +571,7 @@ struct AccountSetupNoActionLines: View {
 /// Neither holds a key while the button is disabled, so a disabled action cannot run from the
 /// keyboard.
 struct AccountSetupStepButton: View {
+    @Environment(\.pendingPhotoImport) private var pendingPhotoImport
     @Environment(\.locale) private var locale
     let titleKey: String
     var tier: OnboardingActionTier = .primary
@@ -407,10 +580,11 @@ struct AccountSetupStepButton: View {
     var isEnabled = true
     var isDefault = false
     var isCancel = false
+    var progressKey: String?
     let action: () async -> Void
 
     private var canRun: Bool {
-        isEnabled && !model.isBusy && active == nil
+        pendingPhotoImport == nil && isEnabled && !model.isBusy && active == nil
     }
 
     private var shortcut: KeyboardShortcut? {
@@ -421,10 +595,12 @@ struct AccountSetupStepButton: View {
     }
 
     var body: some View {
+        let isLoading = active == titleKey
         OnboardingActionButton(
-            title: L10n.string(titleKey, locale: locale), tier: tier, isLoading: active == titleKey
+            title: L10n.string(isLoading ? progressKey ?? titleKey : titleKey, locale: locale),
+            tier: tier, isLoading: isLoading
         ) {
-            guard active == nil else { return }
+            guard canRun else { return }
             active = titleKey
             Task {
                 await action()
@@ -436,213 +612,159 @@ struct AccountSetupStepButton: View {
     }
 }
 
-// MARK: - Single device
+// MARK: - Setup checks
 
-/// iOS's `AccountSetupDeviceView`: the single-device notice and its consent.
-struct AccountSetupDeviceStep: View {
+/// Checks that need no editor. Keep the working button in this view so a signer approval
+/// can temporarily take its place without losing which action is running.
+struct AccountSetupCheckStep: View {
     @Environment(\.locale) private var locale
     let model: OnboardingCoordinator
+    let check: Check
+    let feedback: AccountSetupStepFeedback
     @State private var active: String?
 
-    private var step: OnboardingStepStateFfi? {
-        model.settledSnapshot?.steps.first { $0.step == .singleDevice }
+    struct Check {
+        let step: OnboardingStepFfi
+        let failureKey: String
+        let progressKey: String
+
+        static let devices = Check(
+            step: .singleDevice, failureKey: "Couldn’t Check for Other Devices",
+            progressKey: "Checking for Other Devices…")
+        static let secureMessaging = Check(
+            step: .keyPackage, failureKey: "Couldn’t Prepare Secure Messaging", progressKey: "Preparing…")
+        static let follows = Check(
+            step: .follows, failureKey: "Couldn’t Check Who You Follow", progressKey: "Checking…")
     }
 
-    private var failureFindings: [OnboardingFindingFfi]? {
-        guard let step, step.status == .retryableFailure else { return nil }
-        return step.findings
-    }
+    private var isWorking: Bool { model.isBusy || active != nil }
 
     var body: some View {
-        let notice = model.settledSnapshot?.singleDeviceNotice
-        let hasFailure = failureFindings != nil
-        let showsNotice = notice != nil && (!hasFailure || step?.actions.contains(.continueAnyway) == true)
+        if let challenge = model.signerAuthChallenge {
+            AccountSetupSignerApproval(model: model, challenge: challenge)
+        } else {
+            let state = model.settledSnapshot?.steps.first { $0.step == check.step }
+            AccountSetupStepLayout(step: check.step) {
+                guidance()
+                if let state { result(state) }
+            } actions: {
+                if model.isBusy && active == nil {
+                    // Reconnection started a new check. The old choices no longer apply.
+                    OnboardingActionButton(title: L10n.string(check.progressKey, locale: locale), isLoading: true) {}
+                        .disabled(true)
+                } else if let state {
+                    buttons(state.actions)
+                }
+            }
+        }
+    }
 
-        AccountSetupStepLayout(step: .singleDevice) {
-            AccountSetupCallout(
-                titleKey: hasFailure ? "Couldn’t Check for Other Devices" : AccountSetupGuide.headingKey(.singleDevice),
-                symbol: "laptopcomputer",
-                isError: hasFailure,
-                isLoading: model.isBusy && active == nil
-            ) {
-                if let failureFindings {
-                    AccountSetupFindingLines(findings: failureFindings, isFailure: true)
-                }
-                if showsNotice, let notice {
-                    Text(L10n.string(AccountSetupGuide.deviceNoticeKey(notice.discovery), locale: locale))
-                }
-                if hasFailure || showsNotice { Divider() }
+    private func guidance() -> some View {
+        Group {
+            if check.step == .singleDevice {
+                let notice = model.settledSnapshot?.singleDeviceNotice
                 Text(L10n.string(AccountSetupGuide.descriptionKey(.singleDevice), locale: locale))
                 if model.offersLinkingAfterSetup, notice?.discovery != .noneFound {
                     Text(
                         L10n.string(
-                            "When setup finishes, you can link this Mac to your other device.", locale: locale))
+                            "If you already use White Noise on another device, you can link this Mac to it after setup.",
+                            locale: locale))
                 }
+            } else if check.step == .keyPackage {
+                Text(L10n.string(AccountSetupGuide.descriptionKey(check.step), locale: locale))
             }
-            if let challenge = model.signerAuthChallenge {
-                RemoteSignerAuthChallengeCard(
-                    challenge: challenge,
-                    hasAcknowledged: model.hasAcknowledgedSignerAuth,
-                    onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
-                    onCancel: { model.cancelSignerAuthChallenge() }
-                )
-            }
-            AccountSetupNoActionLines(step: .singleDevice, snapshot: model.settledSnapshot)
-            AccountSetupErrorLine(message: model.error)
-        } actions: {
-            if let step {
-                if step.actions.contains(.reconnectSigner) {
-                    AccountSetupStepButton(
-                        titleKey: "Reconnect Signer",
-                        tier: step.actions.contains(.continueAnyway) || step.actions.contains(.retry)
-                            ? .secondary : .primary,
-                        model: model,
-                        active: $active,
-                        isDefault: !step.actions.contains(.continueAnyway) && !step.actions.contains(.retry)
-                    ) { model.beginReconnectSigner(for: .singleDevice) }
-                }
-                if step.actions.contains(.continueAnyway) {
-                    AccountSetupStepButton(
-                        titleKey: AccountSetupGuide.deviceActionKey(notice?.discovery),
-                        model: model,
-                        active: $active
-                    ) { await model.acknowledgeSingleDevice() }
-                } else if step.actions.contains(.retry) {
-                    AccountSetupStepButton(titleKey: "Try Again", model: model, active: $active, isDefault: true) {
-                        await model.retry(.singleDevice)
-                    }
+        }
+        .font(.body)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func choiceKey(_ actions: [OnboardingActionFfi]) -> String? {
+        if check.step == .singleDevice, actions.contains(.continueAnyway) {
+            return AccountSetupGuide.deviceNoticeKey(model.settledSnapshot?.singleDeviceNotice?.discovery ?? .unknown)
+        }
+        guard check.step == .follows else { return nil }
+        if actions.contains(.continueWithout) { return AccountSetupGuide.descriptionKey(.follows) }
+        return actions.contains(.cancelRepair) ? "You can discard the proposed changes to who you follow." : nil
+    }
+
+    @ViewBuilder private func result(_ state: OnboardingStepStateFfi) -> some View {
+        let error = feedback.actionError
+        let choice = choiceKey(state.actions)
+        let problems = AccountSetupFindingLines.problems(in: state.findings, feedback: feedback)
+        let hasReason = !problems.isEmpty
+        let failed =
+            state.status == .retryableFailure || state.status == .waitingForSigner
+            || (check.step == .follows && hasReason)
+        let showFailure = !isWorking && (failed || error != nil)
+        // When a check supplied no reason, explain the available choice in the notice itself.
+        let explainChoice = showFailure && !hasReason && error == nil && choice != nil
+        // Keep the finding and its relay when the notice already explains the choice.
+        let choiceInFindings = showFailure && problems.contains { $0.key == choice }
+        if let choice, !explainChoice, !choiceInFindings {
+            Text(L10n.string(choice, locale: locale)).foregroundStyle(.secondary)
+        }
+        if showFailure {
+            let title = failed ? check.failureKey : "Setup Didn’t Finish"
+            let canRetry = state.actions.contains(.retry) && !state.actions.contains(.continueAnyway)
+            let deviceCheckOnly =
+                check.step == .singleDevice && error == nil && hasReason
+                && problems.allSatisfy { $0.key == AccountSetupGuide.deviceNoticeKey(.unknown) }
+            // The device failure heading already explains an incomplete check. Keep
+            // any named relay and the new error that explains why the check failed.
+            let findings =
+                check.step == .singleDevice && failed && error != nil
+                ? state.findings.filter { $0.issue != .discoveryIncomplete || $0.endpoint != nil }
+                : state.findings
+            AccountSetupCallout(
+                titleKey: deviceCheckOnly ? nil : title, symbol: "exclamationmark.circle", isError: true
+            ) {
+                AccountSetupFindingLines(
+                    findings: findings, canResumePublication: canRetry, actionError: error)
+                if let choice, explainChoice {
+                    Text(L10n.string(choice, locale: locale))
+                } else if error == nil, state.actions.contains(.reconnectSigner) {
+                    let key = canRetry ? "Reconnect your signer or try again." : "Reconnect your signer to continue."
+                    Text(L10n.string(key, locale: locale))
+                } else if error == nil, canRetry, !hasReason {
+                    Text(L10n.string("Try again to continue.", locale: locale))
                 }
             }
         }
     }
-}
 
-// MARK: - Secure messaging
-
-/// iOS's `AccountSetupSecureMessagingView`: the key package has to be published before chats open.
-struct AccountSetupSecureMessagingStep: View {
-    @Environment(\.locale) private var locale
-    let model: OnboardingCoordinator
-    @State private var active: String?
-
-    private var step: OnboardingStepStateFfi? {
-        model.settledSnapshot?.steps.first { $0.step == .keyPackage }
-    }
-
-    var body: some View {
-        let failed = step.map { $0.status == .retryableFailure || $0.status == .waitingForSigner } ?? false
-
-        AccountSetupStepLayout(step: .keyPackage) {
-            AccountSetupCallout(
-                titleKey: failed && !model.isBusy
-                    ? "Couldn’t Prepare Secure Messaging" : AccountSetupGuide.headingKey(.keyPackage),
-                symbol: "lock.shield",
-                isError: failed && !model.isBusy,
-                isLoading: model.isBusy
-            ) {
-                if model.isBusy {
-                    Text(L10n.string("Preparing secure messaging…", locale: locale))
-                } else if failed, let step {
-                    AccountSetupFindingLines(findings: step.findings, isFailure: true)
-                }
-                Divider()
-                Text(L10n.string(AccountSetupGuide.descriptionKey(.keyPackage), locale: locale))
-            }
-            if let challenge = model.signerAuthChallenge {
-                RemoteSignerAuthChallengeCard(
-                    challenge: challenge,
-                    hasAcknowledged: model.hasAcknowledgedSignerAuth,
-                    onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
-                    onCancel: { model.cancelSignerAuthChallenge() }
-                )
-            }
-            AccountSetupNoActionLines(step: .keyPackage, snapshot: model.settledSnapshot)
-            AccountSetupErrorLine(message: model.error)
-        } actions: {
-            if step?.actions.contains(.reconnectSigner) == true {
-                AccountSetupStepButton(
-                    titleKey: "Reconnect Signer",
-                    tier: step?.actions.contains(.retry) == true ? .secondary : .primary,
-                    model: model,
-                    active: $active,
-                    isDefault: step?.actions.contains(.retry) != true
-                ) {
-                    model.beginReconnectSigner(for: .keyPackage)
-                }
-            }
-            if step?.actions.contains(.retry) == true {
-                AccountSetupStepButton(titleKey: "Try Again", model: model, active: $active, isDefault: true) {
-                    await model.retry(.keyPackage)
-                }
+    @ViewBuilder private func buttons(_ actions: [OnboardingActionFfi]) -> some View {
+        let retry = actions.contains(.retry)
+        let consent = check.step == .singleDevice && actions.contains(.continueAnyway)
+        let reconnect = actions.contains(.reconnectSigner)
+        if check.step == .follows, actions.contains(.cancelRepair) {
+            AccountSetupStepButton(titleKey: "Discard Changes", tier: .secondary, model: model, active: $active) {
+                await model.cancelRepair()
             }
         }
-    }
-}
-
-// MARK: - Follows
-
-/// The follows step, which the coordinator normally settles on its own (see
-/// `OnboardingCoordinator.automaticFollowsAction`). Shown only when that could not happen.
-struct AccountSetupFollowsStep: View {
-    @Environment(\.locale) private var locale
-    let model: OnboardingCoordinator
-    @State private var active: String?
-
-    private var step: OnboardingStepStateFfi? {
-        model.settledSnapshot?.steps.first { $0.step == .follows }
-    }
-
-    var body: some View {
-        AccountSetupStepLayout(step: .follows) {
-            AccountSetupCallout(
-                titleKey: AccountSetupGuide.headingKey(.follows),
-                symbol: "person.2",
-                isLoading: model.isBusy
-            ) {
-                Text(L10n.string(AccountSetupGuide.descriptionKey(.follows), locale: locale))
-                AccountSetupFindingLines(findings: step?.findings ?? [])
-            }
-            if let challenge = model.signerAuthChallenge {
-                RemoteSignerAuthChallengeCard(
-                    challenge: challenge,
-                    hasAcknowledged: model.hasAcknowledgedSignerAuth,
-                    onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
-                    onCancel: { model.cancelSignerAuthChallenge() }
-                )
-            }
-            AccountSetupNoActionLines(step: .follows, snapshot: model.settledSnapshot)
-            AccountSetupErrorLine(message: model.error)
-        } actions: {
-            if let step {
-                if step.actions.contains(.reconnectSigner) {
-                    AccountSetupStepButton(
-                        titleKey: "Reconnect Signer",
-                        tier: step.actions.contains(.retry) ? .secondary : .primary,
-                        model: model,
-                        active: $active,
-                        isDefault: !step.actions.contains(.retry)
-                    ) { model.beginReconnectSigner(for: .follows) }
-                }
-                if step.actions.contains(.retry) {
-                    AccountSetupStepButton(titleKey: "Try Again", model: model, active: $active, isDefault: true) {
-                        await model.retry(.follows)
-                    }
-                }
-                if step.actions.contains(.continueWithout) {
-                    AccountSetupStepButton(
-                        titleKey: "Continue",
-                        tier: step.actions.contains(.retry) ? .secondary : .primary,
-                        model: model,
-                        active: $active,
-                        isDefault: !step.actions.contains(.retry)
-                    ) { await model.skip(.follows) }
-                }
-                if step.actions.contains(.cancelRepair) {
-                    AccountSetupStepButton(titleKey: "Back", tier: .secondary, model: model, active: $active) {
-                        await model.cancelRepair()
-                    }
-                }
-            }
+        if check.step == .follows, actions.contains(.continueWithout) {
+            let primary = !retry && !reconnect
+            AccountSetupStepButton(
+                titleKey: "Continue", tier: primary ? .primary : .secondary, model: model, active: $active,
+                isDefault: primary, progressKey: "Finishing…"
+            ) { await model.skip(.follows) }
+        }
+        if reconnect {
+            let primary = !retry && !consent
+            AccountSetupStepButton(
+                titleKey: "Reconnect Signer", tier: primary ? .primary : .secondary, model: model, active: $active,
+                isDefault: primary
+            ) { model.beginReconnectSigner(for: check.step) }
+        }
+        if consent {
+            AccountSetupStepButton(
+                titleKey: AccountSetupGuide.deviceActionKey(model.settledSnapshot?.singleDeviceNotice?.discovery),
+                model: model, active: $active, progressKey: "Finishing…"
+            ) { await model.acknowledgeSingleDevice() }
+        } else if retry {
+            AccountSetupStepButton(
+                titleKey: "Try Again", model: model, active: $active, isDefault: true, progressKey: check.progressKey
+            ) { await model.retry(check.step) }
         }
     }
 }

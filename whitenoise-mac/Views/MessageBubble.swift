@@ -329,6 +329,7 @@ struct MessageBubble: View {
                         initials: message.senderName,
                         sanitizedPictureURL: message.senderSanitizedPictureURL,
                         localImagePayload: message.senderImagePayload,
+                        profileID: message.senderAccountIdHex,
                         size: 28,
                         isSelected: false
                     )

@@ -131,8 +131,24 @@
         var attachmentAssetReadHook: (@Sendable (String) async -> Void)?
         var avatarAssets: [AvatarAssetFfi] = []
         var avatarBytes: [AvatarBytesFfi] = []
-        var requestedAvatarTargetBatches: [[String]] = []
-        var readAvatarReferenceBatches: [[String]] = []
+        var requestedAvatarTargetBatches: [[String]] {
+            recordedStateLock.withLock { recordedAvatarTargetBatches }
+        }
+        var recordedAvatarTargetBatches: [[String]] = []
+        var explicitAvatarRequests: [(accountRef: String, targets: [String])] {
+            recordedStateLock.withLock { recordedExplicitAvatarRequests }
+        }
+        var recordedExplicitAvatarRequests: [(accountRef: String, targets: [String])] = []
+        var requestExplicitAvatarAssetsHandler: (@Sendable (String, [String]) async throws -> [AvatarAssetFfi])? {
+            get { recordedStateLock.withLock { _requestExplicitAvatarAssetsHandler } }
+            set { recordedStateLock.withLock { _requestExplicitAvatarAssetsHandler = newValue } }
+        }
+        private var _requestExplicitAvatarAssetsHandler:
+            (@Sendable (String, [String]) async throws -> [AvatarAssetFfi])?
+        var readAvatarReferenceBatches: [[String]] {
+            recordedStateLock.withLock { recordedAvatarReferenceBatches }
+        }
+        var recordedAvatarReferenceBatches: [[String]] = []
         var readAvatarAssetsGate: AsyncFfiGate {
             get { recordedStateLock.withLock { _readAvatarAssetsGate } }
             set { recordedStateLock.withLock { _readAvatarAssetsGate = newValue } }
@@ -225,6 +241,12 @@
         var accountDevicesReadiness: [String: AccountDevicesReadinessFfi] = [:]
         var enabledAccountDevicesGroupIds: [String] = []
         var groupRecoveryStatuses: [String: GroupRecoveryStatusFfi] = [:]
+        var groupRecoveryStatusError: Error?
+        var requestSiblingChatResyncHandler: (@Sendable (String, String) async throws -> GroupRecoveryStatusFfi)?
+        var requestSiblingChatResyncError: Error?
+        var requestSiblingChatResyncCalls: [String] = []
+        var contentReportsError: Error?
+        var contentReportsHandler: (@Sendable () throws -> ContentReportPageFfi)?
         /// The account's "history may be incomplete" notices. `dismissHistoryNotice` removes by id and
         /// answers `false` for an id it no longer holds, as the core does for a re-armed occurrence.
         var historyNoticeRecords: [HistoryNoticeFfi] = []
@@ -368,12 +390,23 @@
         var onboardingUpdates: [OnboardingSnapshotFfi] = []
         /// The subscription `subscribeOnboarding` handed out last, for a test to `deliver` to.
         var onboardingSubscription: FakeOnboardingSubscription?
+        /// Thrown by reading a profile's setup.
+        var onboardingReadError: MarmotKitError? {
+            get { recordedStateLock.withLock { _onboardingReadError } }
+            set { recordedStateLock.withLock { _onboardingReadError = newValue } }
+        }
+        private var _onboardingReadError: MarmotKitError?
         var begunOnboardingIdentities: [String] = []
         /// Thrown by `beginOnboarding` instead of starting one, for a test of how a refused sign-in
         /// is reported.
         var beginOnboardingError: Error?
         var onboardingDiscoveryRelayUpdates: [[String]] = []
+        var _recoveryCalls: [(accountRef: String, acknowledged: Bool)] = []
+        var recoveryCalls: [(accountRef: String, acknowledged: Bool)] {
+            recordedStateLock.withLock { _recoveryCalls }
+        }
         var cancelOnboardingCallCount = 0
+        var beforeOnboardingCancel: (@Sendable () async throws -> Void)?
         var runOnboardingCallCount = 0
         var proposedOnboardingProfiles: [UserProfileMetadataFfi] = []
         /// Thrown by `runOnboarding` in place of a checkpoint: storage failing, the account closed.
@@ -383,6 +416,7 @@
         var acknowledgeSingleDeviceError: Error?
         /// Armed, parks `runOnboarding` until released — a check MarmotKit is still working on.
         let onboardingRunGate = AsyncFfiGate()
+        let onboardingRetryGate = AsyncFfiGate()
         /// Next session returned by `nip46New(configJson:)`. When `nil`, a fresh `FakeNip46SessionHandle`
         /// is created automatically.
         var nextNip46Session: FakeNip46SessionHandle?
@@ -769,6 +803,16 @@
         var admittedGroupChangeAttempts: [String: Int] = [:]
         /// `catchingUp:` / `commitUndelivered:` plus the group, in acknowledgement order.
         var groupChangeAdvisoryAcknowledgements: [String] = []
+        /// Outcome returned by `catchUpGroup`; defaults to `.stillBehind` so tests simulating a
+        /// stuck `GroupCatchingUp` refusal still reach the consent prompt unless they opt in.
+        var catchUpGroupOutcome: GroupCatchUpOutcomeFfi = .stillBehind
+        var catchUpGroupError: Error?
+        /// When `catchUpGroupOutcome` is `.caughtUp` or `.notBehind`, clears a standing
+        /// `.GroupCatchingUp` refusal for that group unless a test sets this to `false` to model
+        /// a group that falls behind again immediately after catch-up.
+        var catchUpGroupClearsRefusal = true
+        var catchUpGroupCalls: [CatchUpGroupCall] = []
+        var catchUpGroupGate = AsyncFfiGate()
         var updatedGroupProfile: UpdatedGroupProfile?
         var updateGroupProfileCallCount = 0
         /// Thrown by `updateGroupProfile` after the call is counted and any advisory refusal is
@@ -1455,6 +1499,10 @@
         var chatNotificationNowMs: (@Sendable () -> Int64)?
         /// Optional synchronous hook called when `chatNotificationSettings` runs (e.g., to test races).
         var onChatNotificationSettingsRead: (@Sendable (_ accountRef: String, _ groupIdHex: String) -> Void)?
+        /// Optional synchronous hook called in `setChatNotificationMode` after updating state and
+        /// before returning the snapshot (e.g., to test concurrent mute/unmute reconciliation).
+        var onSetChatNotificationMode:
+            (@Sendable (_ accountRef: String, _ groupIdHex: String, _ mode: ChatNotificationModeFfi) -> Void)?
         var chatNotificationSettingsError: Error?
         var setChatNotificationModeError: Error?
         var recordedHostPerformance: [(HostPerformanceOperationFfi, UInt64, HostPerformanceOutcomeFfi)] = []

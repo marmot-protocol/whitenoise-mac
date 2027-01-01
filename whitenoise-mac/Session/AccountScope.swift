@@ -81,12 +81,10 @@ final class AccountScope {
     /// re-render a surface that rendered before the model existed.
     private(set) var endingGroupIds: Set<String> = []
     @ObservationIgnored private var attachmentPolicyTask: Task<Void, Never>?
-    /// Requests for the pictures of invitations the user chose to load, by chat id.
-    @ObservationIgnored private var invitationPictureLoads: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var cancellations: [UUID: @MainActor () -> Void] = [:]
     @ObservationIgnored private var conversations: [String: (model: ConversationViewModel, cancellation: UUID)] = [:]
     @ObservationIgnored private var attachments: [String: (model: AttachmentViewModel, cancellation: UUID)] = [:]
-    @ObservationIgnored private var groupSafety: [String: GroupSafetyViewModel] = [:]
+    @ObservationIgnored private var groupSafety: [String: (model: GroupSafetyViewModel, cancellation: UUID)] = [:]
     @ObservationIgnored private var groupDisband: [String: GroupDisbandViewModel] = [:]
     @ObservationIgnored private var groupAccountDevices: [String: GroupAccountDevicesViewModel] = [:]
     @ObservationIgnored private let linkedDevicesNotices: LinkedDevicesNoticeFileStore
@@ -382,8 +380,11 @@ final class AccountScope {
         deviceLinking.onDidEnableGroupAccountDevices = { [weak self] groupIdHex in
             await self?.groupAccountDevices[groupIdHex]?.markEnabledAndRefresh()
         }
-        inviteImageReveals.loadPictures = { [weak self] chatID in
-            self?.loadInvitationPictures(chatID: chatID)
+        chatListModel.updateChatAvatars = { [weak avatarAssets] in avatarAssets?.updateChatAvatars($0) }
+        avatarAssets.chatBytes = { [weak chatListModel] in chatListModel?.avatarBytesByReference[$0] }
+        avatarAssets.profileAsset = { [weak self] accountID in
+            guard let self, accountID != account.accountIdHex else { return nil }
+            return selectedConversationModel?.identityAvatars[accountID] ?? chatListModel.peerAvatars[accountID]
         }
     }
 
@@ -396,27 +397,6 @@ final class AccountScope {
                 "Failed to read Auto-Read choices: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
             )
             return []
-        }
-    }
-
-    /// Asks MDK for the pictures of an invitation the user chose to load: its chat-list avatar
-    /// and, when the invitation is open, its header and everyone in its transcript. MDK fetches a
-    /// pending invitation's avatars only once asked; a blocked person's stay held (`AvatarDemand`).
-    func loadInvitationPictures(chatID: String) {
-        let blocked = blockedUsers.knownBlockedAccountIDs
-        var demand = AvatarDemand()
-        if let row = chatListModel.presentedRow(groupIdHex: chatID) {
-            demand.addChat(row.avatarAsset, presentation: row.presentation, blockedAccountIDs: blocked)
-        }
-        if let model = selectedConversationModel, model.groupIdHex == chatID, let snapshot = model.snapshot {
-            demand.append(.conversation(snapshot, isHeldInvitation: false, blockedAccountIDs: blocked))
-        }
-        guard !demand.assets.isEmpty else { return }
-        invitationPictureLoads[chatID]?.cancel()
-        invitationPictureLoads[chatID] = Task { [weak self, avatarAssets] in
-            await avatarAssets.load(demand)
-            guard !Task.isCancelled else { return }
-            self?.invitationPictureLoads[chatID] = nil
         }
     }
 
@@ -571,7 +551,10 @@ final class AccountScope {
         releaseCancellation(owned.cancellation)
         owned.model.stop()
         releaseAttachments(groupIdHex: groupIdHex)
-        groupSafety[groupIdHex] = nil
+        if let owned = groupSafety.removeValue(forKey: groupIdHex) {
+            releaseCancellation(owned.cancellation)
+            owned.model.stop()
+        }
         groupDisband[groupIdHex] = nil
         groupAccountDevices[groupIdHex] = nil
     }
@@ -593,16 +576,18 @@ final class AccountScope {
     }
 
     func safetyModel(groupIdHex: String) -> GroupSafetyViewModel {
-        if let existing = groupSafety[groupIdHex] { return existing }
+        if let existing = groupSafety[groupIdHex]?.model { return existing }
         let model = GroupSafetyViewModel(
             accountRef: account.accountRef,
+            accountIdHex: account.accountIdHex,
             groupIdHex: groupIdHex,
             runtime: runtime,
             historyNotices: historyNotices,
             moderation: moderationReporter,
             chatWasDeleted: chatWasDeleted
         )
-        groupSafety[groupIdHex] = model
+        let cancellation = addCancellation { [model] in model.stop() }
+        groupSafety[groupIdHex] = (model, cancellation)
         return model
     }
 
@@ -652,10 +637,7 @@ final class AccountScope {
         readAloud.end()
         attachmentPolicyTask?.cancel()
         attachmentPolicyTask = nil
-        for load in invitationPictureLoads.values {
-            load.cancel()
-        }
-        invitationPictureLoads.removeAll()
+        avatarAssets.retire()
         let pending = Array(cancellations.values)
         cancellations.removeAll()
         selectedConversationModel = nil

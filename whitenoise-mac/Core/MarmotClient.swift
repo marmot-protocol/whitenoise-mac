@@ -137,6 +137,7 @@ nonisolated protocol MarmotRuntime: Sendable {
     func readAttachmentAsset(accountRef: String, reference: String, offset: UInt64, limit: UInt32) async throws
         -> AttachmentLocalBytesFfi
     func requestAvatarAssets(accountRef: String, targets: [String]) async throws -> [AvatarAssetFfi]
+    func requestExplicitAvatarAssets(accountRef: String, targets: [String]) async throws -> [AvatarAssetFfi]
     func readAvatarAssets(accountRef: String, references: [String], maxBytes: UInt64) async throws -> [AvatarBytesFfi]
     func clearAvatarCache(accountRef: String) async throws
     /// Fetches one untrusted kind:0 `picture` URL under MDK's dial-safe HTTPS policy, address
@@ -176,6 +177,10 @@ nonisolated protocol MarmotRuntime: Sendable {
     func quarantinedGroups(accountRef: String) async throws -> [AppQuarantinedGroupFfi]
     func retryHydrateQuarantinedGroup(accountRef: String, groupIdHex: String) async throws -> Bool
     func groupRecoveryStatus(accountRef: String, groupIdHex: String) async throws -> GroupRecoveryStatusFfi
+    /// Explicitly requests trusted device-group sibling chat healing for `groupIdHex`. Broadcasts a
+    /// read-only probe inside the account's trusted device group and returns the updated recovery
+    /// status. Re-read `groupRecoveryStatus` on `GroupStateUpdated`.
+    func requestSiblingChatResync(accountRef: String, groupIdHex: String) async throws -> GroupRecoveryStatusFfi
     func historyNotices(accountRef: String) async throws -> [HistoryNoticeFfi]
     func dismissHistoryNotice(accountRef: String, noticeId: String) async throws -> Bool
     /// Groups still fetching history, whether the inbox is, and every history notice (0.15).
@@ -189,10 +194,12 @@ nonisolated protocol MarmotRuntime: Sendable {
     func deviceSecurityStatus(accountRef: String) async throws -> DeviceSecurityStatusFfi
     func startDeviceLink(accountRef: String) async throws -> DeviceLinkSnapshotFfi
     func confirmDeviceLinkMatch(accountRef: String) async throws -> DeviceLinkSnapshotFfi
+    func reportDeviceLinkMismatch(accountRef: String) async throws -> DeviceLinkSnapshotFfi
     func cancelDeviceLink(accountRef: String) async throws -> DeviceLinkSnapshotFfi
     func linkDevice(
         accountRef: String, promptId: String, label: String, addToAllChats: Bool, bringHistory: Bool
     ) async throws -> DeviceLinkSnapshotFfi
+    func reportDeviceLinkPromptMismatch(accountRef: String, promptId: String) async throws -> DeviceLinkSnapshotFfi
     func declineDeviceLink(accountRef: String, promptId: String) async throws -> DeviceLinkSnapshotFfi
     func dismissDeviceGroupMoveSibling(accountRef: String, moveId: String, slotIdHex: String) async throws
         -> DeviceLinkSnapshotFfi
@@ -416,6 +423,12 @@ nonisolated protocol MarmotRuntime: Sendable {
     /// Clears a `failed` disband request once the user has seen it. `false` means there was no
     /// failure left to clear.
     func acknowledgeDisbandFailure(accountRef: String, groupIdHex: String) async throws -> Bool
+    /// Runs a bounded, targeted history catch-up for a single group's routes (mdk#2283), bypassing
+    /// per-route recovery backoff for that group alone. Call after `GroupCatchingUp`: if this
+    /// returns `.caughtUp` or `.notBehind`, retry the group change once before prompting to call
+    /// `acknowledgeGroupCatchingUp`.
+    func catchUpGroup(accountRef: String, groupIdHex: String, maxWaitMs: UInt32?) async throws
+        -> GroupCatchUpOutcomeFfi
     /// Admits one group-change attempt after the user accepts a `GroupCatchingUp` refusal. Not
     /// persisted; `false` means the group is no longer catching up, and retrying is still correct.
     func acknowledgeGroupCatchingUp(accountRef: String, groupIdHex: String) async throws -> Bool
@@ -704,9 +717,7 @@ nonisolated final class MarmotClient: Marmot, MarmotRuntime, @unchecked Sendable
             attachmentAcquisitionMode: .hostManaged,
             // Kept on, as on iOS: MDK's background acquisition of public avatar URLs is what
             // fills the retained assets chat rows, the conversation header and identity sidecars
-            // draw (`AvatarAssetStore`). Turning it off would leave those empty and push every
-            // avatar onto on-demand `downloadProfileImage`. The app has no "load remote images"
-            // preference for it to follow; if one returns, it maps here.
+            // draw (`AvatarAssetStore`). An asset never falls back to a URL download.
             disablePublicAvatarAcquisition: false,
             // White Noise's deployment keeps the keychain service existing installs
             // already use (`com.marmot.whitenoise`); never substitute the neutral one.

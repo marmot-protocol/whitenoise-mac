@@ -611,7 +611,12 @@ struct ConversationView: View {
                 // live edit and the restore would discard the saved draft for it. A chat with no
                 // composer (pending invite, membership ended) leaves the request pending until
                 // one appears.
-                .task(id: session.accountScope.map { "\($0.chatNotifications.accountId):\(chat.id)" }) {
+                .task(
+                    id: session.accountScope.map {
+                        "\($0.chatNotifications.accountId):\(chat.id):\(ChatNotificationMode.isSupported(for: chat))"
+                    }
+                ) {
+                    guard ChatNotificationMode.isSupported(for: chat) else { return }
                     await session.accountScope?.chatNotifications.loadIfNeeded(
                         groupIdHex: chat.id, expectedMuted: chat.muted)
                 }
@@ -1203,15 +1208,17 @@ struct ConversationView: View {
         }
     }
 
-    /// `chat`, drawing the conversation header's retained MDK avatar when its chat-list row
-    /// carried no local picture (a chat opened from search, or one outside the list window), so
-    /// the toolbar does not fall back to fetching a URL MDK already holds bytes for.
+    /// Prefer the live header's selected avatar, keeping the row's picture only for the same target.
     private var chatWithHeaderAvatar: ChatItem {
-        guard chat.groupImagePayload == nil,
-            let reference = model.snapshot?.header.avatarAsset?.reference,
-            let payload = AvatarAssetReads.drawablePayload(avatarAssets.bytesByReference[reference])
+        guard let header = model.snapshot?.header, let asset = header.avatarAsset,
+            !(header.selected.avatarSource == .peerProfile && !chat.isDirect)
         else { return chat }
-        return chat.replacingGroupImagePayload(payload)
+        var result = chat
+        result.avatarAsset = ChatAvatarAsset(asset, selected: header.selected.avatar, pending: chat.pendingConfirmation)
+        if chat.avatarAsset?.metadata.target != asset.target {
+            return result.replacingGroupImagePayload(nil)
+        }
+        return result
     }
 
     /// Runs one staging batch and keeps what it refused next to the composer it was meant for.

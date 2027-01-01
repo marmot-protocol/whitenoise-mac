@@ -780,8 +780,412 @@ struct ChatNotificationModeTests: WorkspaceTestSupport {
         defer { host.close() }
         let rep = try #require(await host.steadyDrawing(timeout: .seconds(5)))
         #expect(DrawnText.contains("Retry", in: rep))
-        _ = await host.clickLabel("Retry")
+        #expect(await host.clickLabel("Retry"))
         try? await Task.sleep(for: .milliseconds(100))
         #expect(runtime.setChatNotificationModeCallCount == writesBeforeDisabledClick)
+    }
+
+    @Test func concurrentBulkUnmuteDuringInFlightModeWriteReconcilesAfterCompletion() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        var group = messageGroup()
+        group.groupIdHex = "concurrent-group"
+        runtime.installGroups([group])
+        runtime.installChatNotificationSettings(
+            accountRef: account.label,
+            groupIdHex: "concurrent-group",
+            muted: true,
+            mutedUntilMs: nil,
+            mode: .all
+        )
+        let enteredSetMode = DispatchSemaphore(value: 0)
+        let releaseSetMode = DispatchSemaphore(value: 0)
+        defer { releaseSetMode.signal() }
+        runtime.onSetChatNotificationMode = { _, groupIdHex, _ in
+            guard groupIdHex == "concurrent-group" else { return }
+            enteredSetMode.signal()
+            _ = releaseSetMode.wait(timeout: .now() + 5)
+        }
+
+        let controller = ChatNotificationSettingsController(
+            accountId: account.accountIdHex,
+            accountRef: account.label,
+            runtime: runtime
+        )
+        await controller.load(groupIdHex: "concurrent-group")
+        #expect(controller.settings(for: "concurrent-group")?.muted == true)
+        #expect(controller.mode(for: "concurrent-group") == .all)
+
+        let versionBefore = controller.currentMutationVersion(for: "concurrent-group")
+        let setModeTask = Task {
+            await controller.setMode(.directMentionsOnly, for: "concurrent-group")
+        }
+
+        let reachedSetMode = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: enteredSetMode.wait(timeout: .now() + 5) == .success)
+            }
+        }
+        #expect(reachedSetMode)
+        #expect(controller.isMutating(groupIdHex: "concurrent-group"))
+
+        // While `setMode` is holding its pre-unmute (`muted == true`) snapshot, a concurrent bulk
+        // unmute commits in MDK and reports its result via `record(_:expectedVersion:)`, and Chat
+        // Info may also request a forced reload on `isMuted` changing. Neither may apply a stale
+        // mode directly, and both must schedule a post-mutation reconciliation read.
+        let selection = ChatListSelectionViewModel(accountRef: account.label, runtime: runtime)
+        selection.updateVisibleChats(["concurrent-group"])
+        selection.begin(with: "concurrent-group")
+        selection.chatNotificationsMutationVersion = { groupIdHex in
+            controller.currentMutationVersion(for: groupIdHex)
+        }
+        selection.chatNotificationsDidUpdate = { settings, expectedVersion in
+            controller.record(settings, expectedVersion: expectedVersion)
+        }
+        let bulkTask = try #require(selection.setMuted(nil, groupIds: ["concurrent-group"]))
+        await bulkTask.value
+        #expect(runtime.clearChatMutedCallCount == 1)
+
+        // Also deliver an out-of-order stale `.all` snapshot and a forced refresh while mutating.
+        controller.record(
+            ChatNotificationSettings(
+                groupIdHex: "concurrent-group",
+                muted: false,
+                mutedUntilMs: nil,
+                mode: .all
+            ),
+            expectedVersion: versionBefore
+        )
+        await controller.load(groupIdHex: "concurrent-group", force: true)
+        #expect(controller.mode(for: "concurrent-group") == .all)
+
+        let readsBeforeRelease = runtime.chatNotificationSettingsCallCount
+        releaseSetMode.signal()
+        let saved = await setModeTask.value
+        #expect(saved)
+        #expect(!controller.isMutating(groupIdHex: "concurrent-group"))
+        #expect(runtime.chatNotificationSettingsCallCount > readsBeforeRelease)
+        #expect(controller.mode(for: "concurrent-group") == .directMentionsOnly)
+        #expect(controller.settings(for: "concurrent-group")?.muted == false)
+    }
+
+    @Test func onlyDirectMentionsIsExposedForGroupsAndHiddenForDirectChats() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.notificationSettings = notificationSettings(for: account, localEnabled: true)
+
+        let selfMember = GroupMemberDetailsFfi(
+            memberIdHex: account.accountIdHex,
+            account: account.label,
+            local: true,
+            isAdmin: true,
+            isSelf: true,
+            npub: "npub1self",
+            displayName: account.label
+        )
+        let aliceIdHex = String(repeating: "a", count: 64)
+        let aliceMember = GroupMemberDetailsFfi(
+            memberIdHex: aliceIdHex,
+            account: nil,
+            local: false,
+            isAdmin: false,
+            isSelf: false,
+            npub: "npub1alice",
+            displayName: "Alice"
+        )
+        let bobIdHex = String(repeating: "b", count: 64)
+        let bobMember = GroupMemberDetailsFfi(
+            memberIdHex: bobIdHex,
+            account: nil,
+            local: false,
+            isAdmin: false,
+            isSelf: false,
+            npub: "npub1bob",
+            displayName: "Bob"
+        )
+
+        var groupRecord = messageGroup()
+        groupRecord.groupIdHex = "group-chat"
+        groupRecord.name = "Design Team"
+        runtime.installGroupDetailsRecord(
+            GroupDetailsFfi(group: groupRecord, members: [selfMember, aliceMember, bobMember])
+        )
+
+        var dmRecord = messageGroup()
+        dmRecord.groupIdHex = "dm-chat"
+        dmRecord.name = ""
+        runtime.installGroupDetailsRecord(
+            GroupDetailsFfi(group: dmRecord, members: [selfMember, aliceMember])
+        )
+
+        var mutedDmRecord = messageGroup()
+        mutedDmRecord.groupIdHex = "dm-muted"
+        mutedDmRecord.name = ""
+        runtime.installGroupDetailsRecord(
+            GroupDetailsFfi(group: mutedDmRecord, members: [selfMember, bobMember])
+        )
+
+        var ordinaryDmRecord = messageGroup()
+        ordinaryDmRecord.groupIdHex = "dm-ordinary"
+        ordinaryDmRecord.name = ""
+        runtime.installGroupDetailsRecord(
+            GroupDetailsFfi(group: ordinaryDmRecord, members: [selfMember, aliceMember])
+        )
+
+        // Pre-seed `.directMentionsOnly` on both the group and `dm-chat`/`dm-muted` to verify the
+        // DM UI neither exposes the option nor silently overwrites an existing persisted MDK value.
+        runtime.installChatNotificationSettings(
+            accountRef: account.label,
+            groupIdHex: "group-chat",
+            muted: false,
+            mutedUntilMs: nil,
+            mode: .directMentionsOnly
+        )
+        runtime.installChatNotificationSettings(
+            accountRef: account.label,
+            groupIdHex: "dm-chat",
+            muted: false,
+            mutedUntilMs: nil,
+            mode: .directMentionsOnly
+        )
+        runtime.installChatNotificationSettings(
+            accountRef: account.label,
+            groupIdHex: "dm-muted",
+            muted: true,
+            mutedUntilMs: nil,
+            mode: .directMentionsOnly
+        )
+        runtime.installChatNotificationSettings(
+            accountRef: account.label,
+            groupIdHex: "dm-ordinary",
+            muted: false,
+            mutedUntilMs: nil,
+            mode: .all
+        )
+
+        let notificationCenter = FakeLocalNotificationCenter(status: .authorized)
+        let workspace = WorkspaceState(
+            localNotificationCenter: notificationCenter,
+            appActivityProvider: { false },
+            clientFactory: { runtime }
+        )
+        await workspace.bootstrap()
+        let activeAccount = try #require(workspace.activeAccount)
+        let session = SessionState()
+        await session.activate(account: activeAccount, runtime: runtime, connectivityAvailable: true)
+        let scope = try #require(session.accountScope)
+
+        let groupChat = try #require(workspace.activeChats.first { $0.id == "group-chat" })
+        let dmChat = try #require(workspace.activeChats.first { $0.id == "dm-chat" })
+        let mutedDmChat = ChatItem(
+            id: "dm-muted",
+            title: "Bob",
+            subtitle: "",
+            preview: "",
+            updatedAt: nil,
+            avatarSeed: bobIdHex,
+            directPeerAccountIdHex: bobIdHex,
+            pictureURL: nil,
+            unreadCount: 0,
+            isDirect: true,
+            muted: true
+        )
+
+        #expect(!groupChat.isDirect)
+        #expect(dmChat.isDirect)
+        #expect(ChatNotificationMode.isSupported(for: groupChat))
+        #expect(!ChatNotificationMode.isSupported(for: dmChat))
+        #expect(!ChatNotificationMode.isSupported(for: mutedDmChat))
+
+        // 1. Sidebar context menu & Conversation menu (`ChatMuteMenu`): groups show `Notifications`,
+        //    whereas unmuted/muted DMs keep ordinary `Mute` / `Unmute` controls only.
+        let groupMenuHost = HostedViewWindow(
+            ChatMuteMenu(
+                actions: ChatMenuActions(workspace: workspace, chat: groupChat),
+                locale: Locale(identifier: "en"),
+                notifications: scope.chatNotifications,
+                isCurrent: { true }
+            )
+            .padding(),
+            size: CGSize(width: 240, height: 80)
+        )
+        defer { groupMenuHost.close() }
+        let groupMenuRep = try #require(await groupMenuHost.steadyDrawing(timeout: .seconds(5)))
+        #expect(DrawnText.contains("Notifications", in: groupMenuRep))
+
+        let dmMenuHost = HostedViewWindow(
+            ChatMuteMenu(
+                actions: ChatMenuActions(workspace: workspace, chat: dmChat),
+                locale: Locale(identifier: "en"),
+                notifications: scope.chatNotifications,
+                isCurrent: { true }
+            )
+            .padding(),
+            size: CGSize(width: 240, height: 80)
+        )
+        defer { dmMenuHost.close() }
+        let dmMenuRep = try #require(await dmMenuHost.steadyDrawing(timeout: .seconds(5)))
+        #expect(DrawnText.contains("Mute", in: dmMenuRep))
+        #expect(!DrawnText.contains("Notifications", in: dmMenuRep))
+
+        let mutedDmMenuHost = HostedViewWindow(
+            ChatMuteMenu(
+                actions: ChatMenuActions(workspace: workspace, chat: mutedDmChat),
+                locale: Locale(identifier: "en"),
+                notifications: scope.chatNotifications,
+                isCurrent: { true }
+            )
+            .padding(),
+            size: CGSize(width: 240, height: 80)
+        )
+        defer { mutedDmMenuHost.close() }
+        let mutedDmMenuRep = try #require(await mutedDmMenuHost.steadyDrawing(timeout: .seconds(5)))
+        #expect(DrawnText.contains("Unmute", in: mutedDmMenuRep))
+        #expect(!DrawnText.contains("Notifications", in: mutedDmMenuRep))
+        #expect(await mutedDmMenuHost.clickLabel("Unmute"))
+        let unmutedViaMenu = await waitFor { runtime.clearChatMutedCallCount == 1 }
+        #expect(unmutedViaMenu)
+        #expect(runtime.setChatNotificationModeCallCount == 0)
+
+        // 2. Quick Actions (`GroupDetailsQuickActionsRow`): groups preload & reflect
+        //    `Notifications: Only Direct Mentions`; DMs skip mode preloading and stay `Mute`.
+        let english = Locale(identifier: "en")
+        #expect(
+            GroupDetailsQuickActionsRow.muteHelp(
+                for: groupChat, notificationMode: .directMentionsOnly, locale: english
+            ) == "Notifications: Only Direct Mentions"
+        )
+        #expect(
+            GroupDetailsQuickActionsRow.muteHelp(
+                for: dmChat, notificationMode: .directMentionsOnly, locale: english
+            ) == "Mute"
+        )
+        #expect(
+            GroupDetailsQuickActionsRow.muteHelp(
+                for: mutedDmChat, notificationMode: .directMentionsOnly, locale: english
+            ) == "Unmute"
+        )
+
+        let groupActionsHost = HostedViewWindow(
+            GroupDetailsQuickActionsRow(
+                chat: groupChat,
+                groupIdHex: groupChat.id,
+                isArchived: false,
+                disappearingMessageSecs: 0,
+                timerCapabilities: { nil }
+            )
+            .environment(workspace)
+            .environment(session)
+            .padding(),
+            size: CGSize(width: 360, height: 110)
+        )
+        defer { groupActionsHost.close() }
+        let groupLoaded = await groupActionsHost.settle {
+            scope.chatNotifications.mode(for: groupChat.id) == .directMentionsOnly
+        }
+        #expect(groupLoaded)
+        let groupActionsRep = try #require(await groupActionsHost.steadyDrawing(timeout: .seconds(5)))
+        #expect(DrawnText.contains("Mute", in: groupActionsRep))
+
+        let readsBeforeDmQuickActions = runtime.chatNotificationSettingsCallCount
+        let dmActionsHost = HostedViewWindow(
+            GroupDetailsQuickActionsRow(
+                chat: dmChat,
+                groupIdHex: dmChat.id,
+                isArchived: false,
+                disappearingMessageSecs: 0,
+                timerCapabilities: { nil }
+            )
+            .environment(workspace)
+            .environment(session)
+            .padding(),
+            size: CGSize(width: 360, height: 110)
+        )
+        defer { dmActionsHost.close() }
+        let dmActionsRep = try #require(await dmActionsHost.steadyDrawing(timeout: .seconds(5)))
+        #expect(DrawnText.contains("Mute", in: dmActionsRep))
+        #expect(runtime.chatNotificationSettingsCallCount == readsBeforeDmQuickActions)
+
+        // 3. Chat Info (`GroupDetailsSheet`): groups render `ChatNotificationModeSection`, while
+        //    DMs omit it completely.
+        workspace.selectChat(groupChat)
+        await workspace.loadGroupDetails(groupIdHex: groupChat.id)
+        #expect(workspace.groupDetailsSnapshot?.groupIdHex == groupChat.id)
+        let groupDetailsHost = HostedViewWindow(
+            GroupDetailsSheet(
+                chat: groupChat,
+                conversationModel: scope.conversationModel(groupIdHex: groupChat.id),
+                attachmentModel: scope.attachmentModel(groupIdHex: groupChat.id),
+                safetyModel: scope.safetyModel(groupIdHex: groupChat.id),
+                disbandModel: scope.disbandModel(groupIdHex: groupChat.id),
+                accountDevicesModel: scope.accountDevicesModel(groupIdHex: groupChat.id),
+                blockedUsersModel: scope.blockedUsers,
+                isSharedMediaLibraryPresented: false,
+                onOpenSharedMediaLibrary: {},
+                onOpenSharedMediaViewer: { _ in }
+            )
+            .environment(workspace)
+            .environment(session)
+            .frame(width: 420, height: 920),
+            size: CGSize(width: 420, height: 920)
+        )
+        defer { groupDetailsHost.close() }
+        let groupDetailsDrawn = await groupDetailsHost.settleDrawing(timeout: .seconds(5)) {
+            DrawnText.contains("Only Direct Mentions", in: $0)
+        }
+        #expect(groupDetailsDrawn != nil)
+
+        workspace.selectChat(dmChat)
+        await workspace.loadGroupDetails(groupIdHex: dmChat.id)
+        #expect(workspace.groupDetailsSnapshot?.groupIdHex == dmChat.id)
+        let dmDetailsHost = HostedViewWindow(
+            GroupDetailsSheet(
+                chat: dmChat,
+                conversationModel: scope.conversationModel(groupIdHex: dmChat.id),
+                attachmentModel: scope.attachmentModel(groupIdHex: dmChat.id),
+                safetyModel: scope.safetyModel(groupIdHex: dmChat.id),
+                disbandModel: scope.disbandModel(groupIdHex: dmChat.id),
+                accountDevicesModel: scope.accountDevicesModel(groupIdHex: dmChat.id),
+                blockedUsersModel: scope.blockedUsers,
+                isSharedMediaLibraryPresented: false,
+                onOpenSharedMediaLibrary: {},
+                onOpenSharedMediaViewer: { _ in }
+            )
+            .environment(workspace)
+            .environment(session)
+            .frame(width: 420, height: 920),
+            size: CGSize(width: 420, height: 920)
+        )
+        defer { dmDetailsHost.close() }
+        let dmDetailsRep = try #require(await dmDetailsHost.steadyDrawing(timeout: .seconds(5)))
+        #expect(!DrawnText.contains("Only Direct Mentions", in: dmDetailsRep))
+        #expect(!DrawnText.contains("All Messages", in: dmDetailsRep))
+
+        // 4. Ordinary DM notifications and mute/unmute stay intact without overwriting persisted
+        //    MDK mode values.
+        await workspace.handleNotificationUpdate(
+            makeNotificationUpdate(
+                account: account,
+                notificationKey: "dm-ordinary-msg",
+                groupIdHex: "dm-ordinary",
+                groupName: "Alice",
+                previewText: "Ping",
+                isMention: false,
+                isDm: true
+            )
+        )
+        #expect(notificationCenter.postedRequests.map(\.identifier) == ["dm-ordinary-msg"])
+
+        let mutedSnapshot = await workspace.setChatMuted(dmChat, duration: nil)
+        #expect(mutedSnapshot?.muted == true)
+        #expect(mutedSnapshot?.mode == .directMentionsOnly)
+        let unmutedSnapshot = await workspace.clearChatMuted(dmChat)
+        #expect(unmutedSnapshot?.muted == false)
+        #expect(unmutedSnapshot?.mode == .directMentionsOnly)
+        #expect(runtime.setChatNotificationModeCallCount == 0)
+        let persistedDm = try runtime.chatNotificationSettings(accountRef: account.label, groupIdHex: dmChat.id)
+        #expect(persistedDm.mode == .directMentionsOnly)
+
+        await session.deactivate()
     }
 }

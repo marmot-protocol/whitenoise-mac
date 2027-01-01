@@ -722,7 +722,7 @@
             if let setChatNotificationModeError { throw setChatNotificationModeError }
             let key = chatNotificationSettingsKey(accountRef: accountRef, groupIdHex: groupIdHex)
             let nowMs = currentChatNotificationNowMs()
-            return recordedStateLock.withLock {
+            let updated = recordedStateLock.withLock { () -> ChatNotificationSettingsFfi in
                 let existing = chatNotificationSettingsByKey[key]
                 var muted = existing?.muted ?? false
                 var mutedUntilMs = existing?.mutedUntilMs
@@ -742,6 +742,9 @@
                 chatNotificationSettingsByKey[key] = updated
                 return updated
             }
+            let hook = recordedStateLock.withLock { onSetChatNotificationMode }
+            hook?(accountRef, groupIdHex, mode)
+            return updated
         }
         func setChatPinned(accountRef: String, groupIdHex: String, pinned: Bool) throws -> ChatPinStateFfi {
             setChatPinnedCalls.append((accountRef, groupIdHex, pinned))

@@ -1163,10 +1163,18 @@ struct AgentSessionControls: View {
     }
 
     private var isViewerNonOwner: Bool {
-        guard let owner = session.owner?.lowercased(), !owner.isEmpty,
-            !actions.localAccountIdHex.isEmpty
-        else { return false }
-        return owner != actions.localAccountIdHex.lowercased()
+        AgentItemPresentation.isViewerNonOwner(
+            ownerAccountIdHex: session.owner,
+            localAccountIdHex: actions.localAccountIdHex
+        )
+    }
+
+    private func canEdit(_ setting: AgentSetting) -> Bool {
+        AgentItemPresentation.canEditSetting(
+            setting,
+            ownerAccountIdHex: session.owner,
+            localAccountIdHex: actions.localAccountIdHex
+        )
     }
 
     var body: some View {
@@ -1181,7 +1189,12 @@ struct AgentSessionControls: View {
             let harnessActions = session.actions ?? []
             AgentFlowLayout(spacing: 6) {
                 ForEach(standardSettings) { setting in
-                    AgentSettingMenu(item: item, setting: setting, actions: actions)
+                    AgentSettingControl(
+                        item: item,
+                        setting: setting,
+                        canEdit: canEdit(setting),
+                        actions: actions
+                    )
                 }
                 ForEach(harnessActions) { action in
                     let request = AgentRequest(
@@ -1225,7 +1238,12 @@ struct AgentSessionControls: View {
                     if !permissionSettings.isEmpty {
                         AgentFlowLayout(spacing: 6) {
                             ForEach(permissionSettings) { setting in
-                                AgentSettingMenu(item: item, setting: setting, actions: actions)
+                                AgentSettingControl(
+                                    item: item,
+                                    setting: setting,
+                                    canEdit: canEdit(setting),
+                                    actions: actions
+                                )
                             }
                         }
                     }
@@ -1241,6 +1259,71 @@ struct AgentSessionControls: View {
                 AgentDetailLine(text: capabilitiesLine)
             }
         }
+    }
+}
+
+/// Renders an agent setting as an interactive menu/editor when the viewer can change it, or as a
+/// non-interactive read-only value when `owner_only` restricts it to the session owner.
+struct AgentSettingControl: View {
+    let item: AgentItem
+    let setting: AgentSetting
+    let canEdit: Bool
+    let actions: AgentRowActions
+
+    var body: some View {
+        if canEdit {
+            AgentSettingMenu(item: item, setting: setting, actions: actions)
+        } else {
+            AgentReadOnlySettingValue(setting: setting)
+        }
+    }
+}
+
+/// Non-interactive display for an `owner_only` setting viewed by someone other than the agent's
+/// owner. Exposed to VoiceOver as static text carrying the label and current value, never a button.
+private struct AgentReadOnlySettingValue: View {
+    let setting: AgentSetting
+
+    private var activeDisplay: AgentSettingOptionDisplay? {
+        setting.value.map { AgentItemPresentation.settingOptionDisplay(setting: setting, value: $0) }
+    }
+
+    private var valueTitle: String {
+        activeDisplay?.title ?? "—"
+    }
+
+    private var accessibility: (label: String, value: String) {
+        AgentItemPresentation.readOnlySettingAccessibility(for: setting)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: "\(setting.label): \(valueTitle)")
+                .font(.caption)
+                .foregroundStyle(WNColor.backgroundContentSecondary)
+                .lineLimit(1)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(WNColor.fillQuaternary)
+                )
+                .help(AgentItemPresentation.readOnlySettingHelpText(for: setting))
+
+            if let subtitle = activeDisplay?.parameterSubtitle {
+                Text(verbatim: subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(WNColor.backgroundContentTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.leading, 2)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isStaticText)
+        .accessibilityLabel(Text(verbatim: accessibility.label))
+        .accessibilityValue(Text(verbatim: accessibility.value))
+        .accessibilityIdentifier("agent.setting.readonly.\(setting.id)")
     }
 }
 
@@ -1429,4 +1512,60 @@ struct AgentFlowLayout: Layout {
         .padding(16)
         .frame(width: 360)
     }
+
+    #Preview("Agent settings editable vs read-only") {
+        let record = AgentPreviewFixtures.record(
+            id: AgentPreviewFixtures.eventId(99),
+            event: ["type": "session", "state": "done", "title": "Session", "body": [:]]
+        )
+        let ownerOnlySetting = AgentSetting(
+            id: "answers",
+            label: "Answers in this group",
+            value: "mentions",
+            options: ["mentions", "all"],
+            option_labels: ["mentions": "Mentions", "all": "All messages"],
+            owner_only: true
+        )
+        let unrestrictedSetting = AgentSetting(
+            id: "model",
+            label: "Model",
+            value: "claude-opus",
+            options: ["claude-opus", "claude-sonnet"],
+            owner_only: false
+        )
+        VStack(alignment: .leading, spacing: 10) {
+            if let item = MessageAgentContext.make(record: record)?.item {
+                AgentSettingControl(item: item, setting: ownerOnlySetting, canEdit: true, actions: .inert)
+                AgentSettingControl(item: item, setting: ownerOnlySetting, canEdit: false, actions: .inert)
+                AgentSettingControl(item: item, setting: unrestrictedSetting, canEdit: true, actions: .inert)
+            }
+        }
+        .padding(16)
+        .frame(width: 360)
+    }
 #endif
+
+#Preview("Read-only agent setting") {
+    VStack(alignment: .leading, spacing: 8) {
+        AgentReadOnlySettingValue(
+            setting: AgentSetting(
+                id: "answers",
+                label: "Answers in this group",
+                value: "mentions",
+                options: ["mentions", "all"],
+                option_labels: ["mentions": "Mentions", "all": "All messages"],
+                owner_only: true
+            )
+        )
+        AgentReadOnlySettingValue(
+            setting: AgentSetting(
+                id: "model",
+                label: "Model",
+                value: "grok[reasoning_effort=high]",
+                option_labels: ["grok[reasoning_effort=high]": "grok-4.7"],
+                owner_only: true
+            )
+        )
+    }
+    .padding(16)
+}
