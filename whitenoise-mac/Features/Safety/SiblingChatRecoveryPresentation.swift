@@ -66,6 +66,18 @@ nonisolated struct SiblingChatRecoveryPresentation: Equatable, Sendable {
             tone = .neutral
             isInFlight = true
             showsProgress = true
+        case .awaitingGrantConfirmation:
+            message = L10n.string(
+                "Another device offered a working copy of this chat. Confirmation is required before repairing it."
+            )
+            tone = .neutral
+            isInFlight = true
+            showsProgress = false
+        case .cancelled:
+            message = L10n.string("Repair from another device was cancelled.")
+            tone = .neutral
+            isInFlight = false
+            showsProgress = false
         case .failed:
             message = L10n.string("Couldn't repair this chat from another device. Try again later.")
             tone = .error

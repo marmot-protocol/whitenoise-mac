@@ -22382,6 +22382,72 @@
         }
       }
     },
+    "Another device offered a working copy of this chat. Confirmation is required before repairing it.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein anderes Gerät hat eine funktionierende Kopie dieses Chats angeboten. Vor der Reparatur ist eine Bestätigung erforderlich."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otro dispositivo ofreció una copia funcional de este chat. Se requiere confirmación antes de repararlo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toinen laite tarjosi toimivan kopion tästä keskustelusta. Korjaaminen vaatii vahvistuksen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un autre appareil a proposé une copie fonctionnelle de cette discussion. Une confirmation est requise avant de la réparer."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un altro dispositivo ha offerto una copia funzionante di questa chat. È richiesta una conferma prima di ripristinarla."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outro dispositivo ofereceu uma cópia funcional desta conversa. É necessária confirmação antes de repará-la."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Другое устройство предложило рабочую копию этого чата. Перед восстановлением требуется подтверждение."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir cihaz bu sohbetin çalışan bir kopyasını önerdi. Onarmadan önce onay gerekiyor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一台设备提供了此聊天的正常副本。修复前需要确认。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一台裝置提供了此聊天的正常副本。修復前需要確認。"
+          }
+        }
+      }
+    },
     "Another device sent a working copy of this chat. Accept the invitation below to finish repairing it.": {
       "comment": "Group recovery: Repair from Another Device in Chat Details.",
       "extractionState": "manual",
@@ -124563,6 +124629,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "要從其他裝置修復嗎？"
+          }
+        }
+      }
+    },
+    "Repair from another device was cancelled.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Reparatur von einem anderen Gerät wurde abgebrochen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se canceló la reparación desde otro dispositivo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Korjaus toiselta laitteelta peruutettiin."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La réparation depuis un autre appareil a été annulée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il ripristino da un altro dispositivo è stato annullato."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A reparação a partir de outro dispositivo foi cancelada."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановление с другого устройства было отменено."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir cihazdan onarım iptal edildi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已取消从其他设备修复。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已取消從其他裝置修復。"
           }
         }
       }

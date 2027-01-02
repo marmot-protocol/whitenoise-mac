@@ -27,8 +27,9 @@ struct SiblingChatRecoveryTests {
 
     @Test func everySiblingRecoveryStateMapsToDistinctPlainLanguageCopy() {
         let allStates: [SiblingChatRecoveryStateFfi] = [
-            .probing, .granted, .awaitingConfirmation, .healed, .alreadyConverged,
-            .requiresAdminResync, .noHealthySibling, .fallbackNip59, .failed,
+            .probing, .granted, .awaitingConfirmation, .awaitingGrantConfirmation,
+            .healed, .alreadyConverged, .requiresAdminResync, .noHealthySibling,
+            .fallbackNip59, .cancelled, .failed,
         ]
         let presentations = allStates.map { SiblingChatRecoveryPresentation(Self.makeStatus(state: $0)) }
         #expect(Set(presentations.map(\.message)).count == allStates.count)
@@ -40,6 +41,9 @@ struct SiblingChatRecoveryTests {
         #expect(byState[.granted]?.showsProgress == true)
         #expect(byState[.awaitingConfirmation]?.isInFlight == true)
         #expect(byState[.awaitingConfirmation]?.showsProgress == false)
+        #expect(byState[.awaitingGrantConfirmation]?.isInFlight == true)
+        #expect(byState[.awaitingGrantConfirmation]?.showsProgress == false)
+        #expect(byState[.awaitingGrantConfirmation]?.tone == .neutral)
         #expect(byState[.fallbackNip59]?.isInFlight == true)
         #expect(byState[.fallbackNip59]?.showsProgress == true)
         #expect(byState[.fallbackNip59]?.tone != .success)
@@ -48,6 +52,9 @@ struct SiblingChatRecoveryTests {
         #expect(byState[.alreadyConverged]?.isInFlight == false)
         #expect(byState[.requiresAdminResync]?.tone == .warning)
         #expect(byState[.noHealthySibling]?.tone == .warning)
+        #expect(byState[.cancelled]?.tone == .neutral)
+        #expect(byState[.cancelled]?.isInFlight == false)
+        #expect(byState[.cancelled]?.showsProgress == false)
         #expect(byState[.failed]?.tone == .error)
     }
 
