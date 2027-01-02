@@ -192,7 +192,7 @@ versions="$HOME/Library/Application Support/White Noise Debug Notes/bin/versions
 `build` fetches origin, checks develop and master before advancing either with fast-forward only, and stops if either has local edits or has diverged. Commit a task's edits before building it individually. All current work and the Debug Screens code use committed changes only and warn about pending edits. It combines pinned commits in a fresh private checkout with no remotes and a hook that rejects pushes. Builds run one at a time and never open an app. Conflicts stop the build and leave the previous version available. Each finished app has its own folder under `Versions`. The compiler log is in `~/Library/Caches/White Noise Debug Builds/build.log`. Choose Reload to see a new build.
 
 After a successful build, the tool keeps the latest app for that branch and removes older copies.
-It skips running copies and tries again on the next successful build of that branch. A failed
+It skips copies that are opening or running and retries after the next successful build. A failed
 build leaves the previous app available. Notes, pictures, fixtures, changed-state lists and
 validation receipts stay in place. This also applies to `develop` and `@all`.
 

@@ -549,7 +549,8 @@ class Versions:
                 and path.resolve() == path, "Invalid build location.")
         if path.exists():
             info = plistlib.loads((path / "Contents/Info.plist").read_bytes())
-            require(info.get("CFBundleIdentifier") == BUNDLE and json.loads(info["WNDebugVersion"]) == item,
+            require(isinstance(info, dict) and info.get("CFBundleIdentifier") == BUNDLE
+                    and json.loads(info["WNDebugVersion"]) == item,
                     "The cached app has changed. Leave it in place.")
         return path
 
@@ -570,10 +571,28 @@ class Versions:
         else:
             require(branch not in SPECIAL and branch not in self.active, "This branch is still active.")
             require(builds and builds[-1]["inputs"][branch] in self.merged, "The last build has not merged.")
+        # DebugHandoff shares the version directory lock until launch. Take exclusive
+        # locks before checking processes so no new handoff can start during removal.
+        with contextlib.ExitStack() as locks:
+            candidates = []
+            for item in builds:
+                path = self.checked_app(item)
+                if path.exists():
+                    fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                    locks.callback(os.close, fd)
+                    try:
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        require(automatic, "Wait for the version to finish opening before removing it.")
+                        continue
+                candidates.append(item)
+            self.remove_idle(candidates, automatic)
+
+    def remove_idle(self, candidates, automatic):
         processes = subprocess.check_output(["ps", "-axww", "-o", "command="], text=True)
         removable = []
-        for item in builds:
-            path = self.checked_app(item)
+        for item in candidates:
+            path = Path(item["app"])
             if str(path) in processes:
                 require(automatic, "Close the running branch version before removing it.")
                 continue

@@ -1,6 +1,7 @@
 // coverage:ignore-file
 #if DEBUG
     import AppKit
+    import Darwin
 
     /// Version switches always leave the original White Noise Dev and its windows alone.
     struct DebugHandoff: Codable {
@@ -113,7 +114,17 @@
             async throws
         {
             let url = URL(fileURLWithPath: build.app, isDirectory: true)
-            guard build.matches(root), let bundle = Bundle(url: url), bundle.bundleIdentifier == mixID,
+            guard build.matches(root) else { throw DebugBuildError(message: "Rebuild this version before opening it.") }
+            // Keep versions.py from pruning the bundle between validation and launch.
+            let lock = Darwin.open(
+                url.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
+            guard lock >= 0 else { throw DebugBuildError(message: "Rebuild this version before opening it.") }
+            defer { Darwin.close(lock) }
+            guard flock(lock, LOCK_SH | LOCK_NB) == 0 else {
+                throw DebugBuildError(message: "This version is being cleaned up. Reload the list and try again.")
+            }
+            guard FileManager.default.fileExists(atPath: url.path),
+                let bundle = Bundle(url: url), bundle.bundleIdentifier == mixID,
                 DebugBuild.read(bundle) == build
             else { throw DebugBuildError(message: "Rebuild this version before opening it.") }
             let opener = DebugScreensLauncher.opener

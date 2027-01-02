@@ -1,4 +1,5 @@
 """Run /usr/bin/python3 -B -m unittest discover -s scripts/debug-screens -p test_versions.py."""
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -186,6 +187,34 @@ class VersionsTests(unittest.TestCase):
         self.assertEqual(receipt.read_text(), first["id"])
         self.assertTrue(Path(other["app"]).exists())
         self.assertEqual(v.read(self.store.index)["builds"], [other, latest])
+
+    def test_rebuild_during_handoff_keeps_launching_copy_until_next_cleanup(self):
+        branch = "task/one"
+        old = Path(self.mix(branch)["app"])
+        # The picker has reserved this version, but the process is not visible to ps yet.
+        fd = os.open(old.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH)
+            latest = self.mix(branch)
+            self.assertTrue(old.is_dir())
+            self.assertEqual(v.read(self.store.index)["builds"][-1], latest)
+            with self.assertRaisesRegex(RuntimeError, "opening"):
+                self.store.cleanup(branch, prune=True)
+        finally:
+            os.close(fd)
+        self.store.cleanup(branch, prune=True)
+        self.assertFalse(old.exists())
+        self.assertTrue(Path(latest["app"]).is_dir())
+
+    def test_bad_cached_plist_cannot_hide_a_successful_rebuild(self):
+        branch = "task/one"
+        first = self.mix(branch)
+        old = Path(first["app"])
+        (old / "Contents/Info.plist").write_bytes(plistlib.dumps(["not a dictionary"]))
+        latest = self.mix(branch)
+        self.assertTrue(old.is_dir())
+        self.assertTrue(Path(latest["app"]).is_dir())
+        self.assertEqual(v.read(self.store.index)["builds"], [first, latest])
 
     def test_prune_only_superseded_apps_with_approval(self):
         for branch in (v.BASE, v.ALL):
