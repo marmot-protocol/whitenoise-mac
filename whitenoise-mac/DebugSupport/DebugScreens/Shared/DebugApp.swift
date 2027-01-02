@@ -174,10 +174,17 @@
             }
         }
 
+        // Settings can reuse its content view even after the user closes its window.
+        func removeDeviceSheetAnchor() {
+            deviceSheetAnchor?.removeFromSuperview()
+            deviceSheetAnchor = nil
+        }
+
         /// Stops everything the state started and lets go of anything it holds open.
         func finish() {
             guard !isFinished else { return }
             isFinished = true
+            removeDeviceSheetAnchor()
             durationPanel.close()
             reportDraft = nil
             groupDraft = nil
@@ -325,6 +332,18 @@
                 isRecordingVoiceMessage: { [weak workspace] in
                     guard let workspace else { return false }
                     return workspace.isRecordingVoiceMessage || workspace.isPreparingVoiceRecording
+                },
+                chatNotificationsMuteDidChange: { [weak workspace] in
+                    guard let workspace, let accountID = activatingAccountID,
+                        workspace.activeAccountId == accountID
+                    else { return }
+                    await workspace.reloadChats(forceFreshSnapshot: true)
+                },
+                chatNotificationsErrorDidOccur: { [weak workspace] message in
+                    guard let workspace, let accountID = activatingAccountID,
+                        workspace.activeAccountId == accountID
+                    else { return }
+                    workspace.setBackgroundStatus(message)
                 },
                 isConversationVisible: { [weak workspace, weak appLock] groupIdHex in
                     guard let workspace, workspace.activeAccountId == activatingAccountID, appLock?.isLocked != true

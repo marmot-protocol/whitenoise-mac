@@ -62,6 +62,9 @@
 
         private static func isWindowCommand(_ event: NSEvent) -> Bool {
             let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            if flags == [.control, .option, .command] {
+                return event.charactersIgnoringModifiers?.lowercased() == "t"
+            }
             if flags == [.command, .option] {
                 return event.specialKey == .upArrow || event.specialKey == .downArrow
                     || event.charactersIgnoringModifiers?.lowercased() == "r"

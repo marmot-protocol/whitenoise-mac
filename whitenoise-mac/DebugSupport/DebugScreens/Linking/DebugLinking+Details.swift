@@ -260,7 +260,7 @@
     extension DebugLinking.Stage {
         /// Present a sheet whose original row is gone or outside the visible sidebar.
         func showInSettings(_ sheet: some View) {
-            guard let root = app.settingsWindow?.contentView else { return }
+            guard !app.isFinished, !Task.isCancelled, let root = app.settingsWindow?.contentView else { return }
             @Bindable var presentation = DebugSettingsPresentation()
             let anchor = NSHostingView(
                 rootView: Color.clear.sheet(isPresented: $presentation.isPresented) { [weak app] in

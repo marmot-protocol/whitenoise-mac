@@ -157,14 +157,14 @@
                     guard let error = app.session.accountScope?.deviceLinking.actionError else { return false }
                     return app.settings.page == .devices && app.showsText(error)
                 },
-                reset("reset done", "Reset Device Group went through.") { _ in },
+                reset("reset done", "The reset succeeded.") { _ in },
                 reset("reset has to wait", "The devices are still syncing an earlier change.") {
                     $0.nextActionError = refusal("device_group_busy")
                 },
                 reset("reset half done", "The group was reset, but this Mac’s new key didn’t go out.") {
                     $0.keyPackageRotationError = MarmotKitError.TransportClosed
                 },
-                reset("reset failed", "Nothing was reset. The error appears in Device List Repair.") {
+                reset("reset failed", "Nothing was reset. The repair section shows the error.") {
                     $0.nextActionError = MarmotKitError.TransportClosed
                 },
             ]

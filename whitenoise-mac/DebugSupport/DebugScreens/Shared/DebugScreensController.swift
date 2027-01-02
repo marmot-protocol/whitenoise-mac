@@ -178,6 +178,10 @@
                     next.finish()
                     return
                 }
+                // The appearance command stays available while the new fixture opens.
+                if next.workspace.appearancePreference != chosenAppearance {
+                    next.workspace.appearancePreference = chosenAppearance
+                }
                 await show(next, keepingPickerKey: keepsPickerKey)
             }
         }
@@ -436,9 +440,8 @@
 
         private func closeOtherWindows(of app: DebugApp) {
             app.mediaLibrary.close()
+            app.removeDeviceSheetAnchor()
             guard app.settings.isPresented, let window = SettingsWindowIdentity.window else { return }
-            // A fixture-only sheet host otherwise stays in the reused Settings window.
-            app.deviceSheetAnchor?.removeFromSuperview()
             if let sheet = window.attachedSheet {
                 if let confirmation = sheet.attachedSheet { sheet.endSheet(confirmation) }
                 window.endSheet(sheet)

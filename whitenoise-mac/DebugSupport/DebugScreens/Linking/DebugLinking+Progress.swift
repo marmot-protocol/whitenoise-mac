@@ -39,6 +39,9 @@
                             requestLedger: DeviceLinkRequestLedger(defaults: app.workspace.preferences.defaults),
                             ownerAuthenticator: app.scenario.ownerAuthenticator)
                         await model.refreshAll()
+                        guard !app.isFinished, !Task.isCancelled, app.settingsWindow?.contentView === root else {
+                            return
+                        }
                         let anchor = NSHostingView(
                             rootView: Color.clear.deviceLinkSheet(
                                 model, profileName: DebugFixtures.profileName, locale: app.workspace.preferredLocale,
