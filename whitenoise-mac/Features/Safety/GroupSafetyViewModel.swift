@@ -16,6 +16,7 @@ final class GroupSafetyViewModel {
     private(set) var nextReportCursor: String?
     private(set) var isApplyingRecoveryDecision = false
     private(set) var isRequestingSiblingResync = false
+    private(set) var isApplyingSiblingDecision = false
     private(set) var siblingResyncError: String?
     private(set) var isLoadingReports = false
     private(set) var isModerating = false
@@ -34,8 +35,9 @@ final class GroupSafetyViewModel {
     /// Removes what the app kept of the group once MDK has deleted it.
     @ObservationIgnored private let chatWasDeleted: @MainActor (_ groupIdHex: String) async -> Void
     /// Serializes all recovery-status FFI calls (`groupRecoveryStatus`, `requestSiblingChatResync`,
-    /// `confirmGroupRejoin`, `declineGroupRejoin`) one at a time in FIFO order so no concurrent
-    /// refresh can overtake an in-flight repair or rejoin and no generation guessing is needed.
+    /// `confirmSiblingChatResync`, `cancelSiblingChatResync`, `confirmGroupRejoin`,
+    /// `declineGroupRejoin`) one at a time in FIFO order so no concurrent refresh can overtake an
+    /// in-flight repair or rejoin and no generation guessing is needed.
     @ObservationIgnored private var recoveryTail: Task<Void, Never>?
     /// Task cancellation cannot replace `reportsGeneration`: `load()` runs on caller-owned `.task`s,
     /// so overlapping `load(canModerate:)` calls must discard older `contentReports` reads without
@@ -70,7 +72,11 @@ final class GroupSafetyViewModel {
     }
 
     var isSiblingRepairInFlight: Bool {
-        isRequestingSiblingResync || siblingRecoveryPresentation?.isInFlight == true
+        isRequestingSiblingResync || isApplyingSiblingDecision || siblingRecoveryPresentation?.isInFlight == true
+    }
+
+    var showsSiblingGrantConfirmationActions: Bool {
+        canRepairFromAnotherDevice && siblingRecoveryPresentation?.awaitsGrantConfirmation == true
     }
 
     /// Observes `GroupStateUpdated` for this group while recovery UI is hosted on a stable view
@@ -158,6 +164,66 @@ final class GroupSafetyViewModel {
         } catch {
             guard !isStopped else { return }
             siblingResyncError = SiblingChatRecoveryPresentation.errorMessage(for: error)
+        }
+    }
+
+    /// Explicitly confirms a pending pre-grant sibling chat recovery offer (`.awaitingGrantConfirmation`).
+    func confirmSiblingChatResync() async {
+        guard canRepairFromAnotherDevice, !isStopped, !isApplyingSiblingDecision else { return }
+        guard let expectedSibling = recovery?.siblingRecovery,
+            expectedSibling.state == .awaitingGrantConfirmation
+        else { return }
+        isApplyingSiblingDecision = true
+        siblingResyncError = nil
+        defer { isApplyingSiblingDecision = false }
+        do {
+            let updated = try await serializedRecovery {
+                guard !isStopped, recovery?.siblingRecovery == expectedSibling else {
+                    throw CancellationError()
+                }
+                return try await runtime.confirmSiblingChatResync(accountRef: accountRef, groupIdHex: groupIdHex)
+            }
+            guard !Task.isCancelled, !isStopped else { return }
+            applyRecovery(updated)
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !isStopped else { return }
+            siblingResyncError = SiblingChatRecoveryPresentation.errorMessage(
+                for: error,
+                fallback: L10n.string("Couldn't confirm repair from another device. Try again.")
+            )
+            await refreshRecovery()
+        }
+    }
+
+    /// Explicitly cancels a pending pre-grant sibling chat recovery offer (`.awaitingGrantConfirmation`).
+    func cancelSiblingChatResync() async {
+        guard canRepairFromAnotherDevice, !isStopped, !isApplyingSiblingDecision else { return }
+        guard let expectedSibling = recovery?.siblingRecovery,
+            expectedSibling.state == .awaitingGrantConfirmation
+        else { return }
+        isApplyingSiblingDecision = true
+        siblingResyncError = nil
+        defer { isApplyingSiblingDecision = false }
+        do {
+            let updated = try await serializedRecovery {
+                guard !isStopped, recovery?.siblingRecovery == expectedSibling else {
+                    throw CancellationError()
+                }
+                return try await runtime.cancelSiblingChatResync(accountRef: accountRef, groupIdHex: groupIdHex)
+            }
+            guard !Task.isCancelled, !isStopped else { return }
+            applyRecovery(updated)
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !isStopped else { return }
+            siblingResyncError = SiblingChatRecoveryPresentation.errorMessage(
+                for: error,
+                fallback: L10n.string("Couldn't cancel repair from another device. Try again.")
+            )
+            await refreshRecovery()
         }
     }
 

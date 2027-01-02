@@ -126,6 +126,11 @@
             return wasPresent
         }
         func groupRecoveryStatus(accountRef: String, groupIdHex: String) async throws -> GroupRecoveryStatusFfi {
+            if let groupRecoveryStatusHandler {
+                let updated = try await groupRecoveryStatusHandler(accountRef, groupIdHex)
+                groupRecoveryStatuses[groupIdHex] = updated
+                return updated
+            }
             if let groupRecoveryStatusError { throw groupRecoveryStatusError }
             return groupRecoveryStatuses[groupIdHex]
                 ?? GroupRecoveryStatusFfi(
@@ -164,6 +169,46 @@
                     requiresAdminResync: false
                 )
             }
+            groupRecoveryStatuses[groupIdHex] = status
+            return status
+        }
+        func confirmSiblingChatResync(accountRef: String, groupIdHex: String) async throws -> GroupRecoveryStatusFfi {
+            confirmSiblingChatResyncCalls.append(groupIdHex)
+            if let confirmSiblingChatResyncHandler {
+                let updated = try await confirmSiblingChatResyncHandler(accountRef, groupIdHex)
+                groupRecoveryStatuses[groupIdHex] = updated
+                return updated
+            }
+            if let confirmSiblingChatResyncError { throw confirmSiblingChatResyncError }
+            return transitionSiblingRecovery(groupIdHex: groupIdHex, to: .granted)
+        }
+        func cancelSiblingChatResync(accountRef: String, groupIdHex: String) async throws -> GroupRecoveryStatusFfi {
+            cancelSiblingChatResyncCalls.append(groupIdHex)
+            if let cancelSiblingChatResyncError { throw cancelSiblingChatResyncError }
+            return transitionSiblingRecovery(groupIdHex: groupIdHex, to: .cancelled)
+        }
+        private func transitionSiblingRecovery(
+            groupIdHex: String,
+            to state: SiblingChatRecoveryStateFfi
+        ) -> GroupRecoveryStatusFfi {
+            var status =
+                groupRecoveryStatuses[groupIdHex]
+                ?? GroupRecoveryStatusFfi(
+                    groupIdHex: groupIdHex,
+                    automaticRecoveryFailed: false,
+                    pendingReinvites: 0,
+                    failedReinvites: 0,
+                    rejoinInvitations: []
+                )
+            status.siblingRecovery = SiblingChatRecoveryStatusFfi(
+                state: state,
+                trigger: status.siblingRecovery?.trigger ?? .manual,
+                startedAt: status.siblingRecovery?.startedAt ?? 1,
+                updatedAt: (status.siblingRecovery?.updatedAt ?? 1) + 1,
+                confirmedMissingOwnMessageIds: status.siblingRecovery?.confirmedMissingOwnMessageIds ?? [],
+                deliveryUnverified: status.siblingRecovery?.deliveryUnverified ?? false,
+                requiresAdminResync: status.siblingRecovery?.requiresAdminResync ?? false
+            )
             groupRecoveryStatuses[groupIdHex] = status
             return status
         }

@@ -181,6 +181,11 @@ nonisolated protocol MarmotRuntime: Sendable {
     /// read-only probe inside the account's trusted device group and returns the updated recovery
     /// status. Re-read `groupRecoveryStatus` on `GroupStateUpdated`.
     func requestSiblingChatResync(accountRef: String, groupIdHex: String) async throws -> GroupRecoveryStatusFfi
+    /// Explicitly confirms a pending pre-grant sibling chat recovery offer
+    /// (`.awaitingGrantConfirmation`) and signs/sends its grant.
+    func confirmSiblingChatResync(accountRef: String, groupIdHex: String) async throws -> GroupRecoveryStatusFfi
+    /// Cancels an active sibling chat recovery episode without discarding the local chat copy.
+    func cancelSiblingChatResync(accountRef: String, groupIdHex: String) async throws -> GroupRecoveryStatusFfi
     func historyNotices(accountRef: String) async throws -> [HistoryNoticeFfi]
     func dismissHistoryNotice(accountRef: String, noticeId: String) async throws -> Bool
     /// Groups still fetching history, whether the inbox is, and every history notice (0.15).

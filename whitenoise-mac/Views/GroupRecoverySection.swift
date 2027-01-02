@@ -33,6 +33,13 @@ struct GroupRecoverySection: View {
                         if let siblingPresentation {
                             SiblingChatRecoveryStatusRows(presentation: siblingPresentation)
                         }
+                        if model.showsSiblingGrantConfirmationActions {
+                            SiblingGrantConfirmationRow(
+                                isDisabled: model.isApplyingSiblingDecision,
+                                onConfirm: { Task { await model.confirmSiblingChatResync() } },
+                                onCancel: { Task { await model.cancelSiblingChatResync() } }
+                            )
+                        }
                         if let resyncError = model.siblingResyncError {
                             SettingsErrorView(error: resyncError)
                         }
@@ -104,6 +111,24 @@ private struct RepairFromAnotherDeviceButton: View {
             Label(L10n.string("Repair from Another Device"), systemImage: "arrow.triangle.2.circlepath")
         }
         .disabled(isDisabled)
+    }
+}
+
+private struct SiblingGrantConfirmationRow: View {
+    let isDisabled: Bool
+    let onConfirm: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Spacer()
+            Button(L10n.string("Cancel"), role: .cancel, action: onCancel)
+                .wnSecondaryButtonStyle()
+                .disabled(isDisabled)
+            Button(L10n.string("Confirm Repair"), action: onConfirm)
+                .wnPrimaryButtonStyle()
+                .disabled(isDisabled)
+        }
     }
 }
 
@@ -287,17 +312,18 @@ private extension GroupRecoveryStatusFfi {
             SiblingChatRecoveryStatusRows(
                 presentation: SiblingChatRecoveryPresentation(
                     SiblingChatRecoveryStatusFfi(
-                        state: .probing,
+                        state: .awaitingGrantConfirmation,
                         trigger: .manual,
                         startedAt: 1,
                         updatedAt: 1,
-                        confirmedMissingOwnMessageIds: ["msg-1"],
-                        deliveryUnverified: false,
+                        confirmedMissingOwnMessageIds: [],
+                        deliveryUnverified: true,
                         requiresAdminResync: false
                     )
                 )
             )
-            RepairFromAnotherDeviceButton(isDisabled: false, onTap: {})
+            SiblingGrantConfirmationRow(isDisabled: false, onConfirm: {}, onCancel: {})
+            RepairFromAnotherDeviceButton(isDisabled: true, onTap: {})
         }
     }
     .formStyle(.grouped)
