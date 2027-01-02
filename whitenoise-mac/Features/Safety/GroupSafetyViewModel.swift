@@ -170,13 +170,17 @@ final class GroupSafetyViewModel {
     /// Explicitly confirms a pending pre-grant sibling chat recovery offer (`.awaitingGrantConfirmation`).
     func confirmSiblingChatResync() async {
         guard canRepairFromAnotherDevice, !isStopped, !isApplyingSiblingDecision else { return }
-        guard recovery?.siblingRecovery?.state == .awaitingGrantConfirmation else { return }
+        guard let expectedSibling = recovery?.siblingRecovery,
+            expectedSibling.state == .awaitingGrantConfirmation
+        else { return }
         isApplyingSiblingDecision = true
         siblingResyncError = nil
         defer { isApplyingSiblingDecision = false }
         do {
             let updated = try await serializedRecovery {
-                guard !isStopped else { throw CancellationError() }
+                guard !isStopped, recovery?.siblingRecovery == expectedSibling else {
+                    throw CancellationError()
+                }
                 return try await runtime.confirmSiblingChatResync(accountRef: accountRef, groupIdHex: groupIdHex)
             }
             guard !Task.isCancelled, !isStopped else { return }
@@ -189,19 +193,24 @@ final class GroupSafetyViewModel {
                 for: error,
                 fallback: L10n.string("Couldn't confirm repair from another device. Try again.")
             )
+            await refreshRecovery()
         }
     }
 
     /// Explicitly cancels a pending pre-grant sibling chat recovery offer (`.awaitingGrantConfirmation`).
     func cancelSiblingChatResync() async {
         guard canRepairFromAnotherDevice, !isStopped, !isApplyingSiblingDecision else { return }
-        guard recovery?.siblingRecovery?.state == .awaitingGrantConfirmation else { return }
+        guard let expectedSibling = recovery?.siblingRecovery,
+            expectedSibling.state == .awaitingGrantConfirmation
+        else { return }
         isApplyingSiblingDecision = true
         siblingResyncError = nil
         defer { isApplyingSiblingDecision = false }
         do {
             let updated = try await serializedRecovery {
-                guard !isStopped else { throw CancellationError() }
+                guard !isStopped, recovery?.siblingRecovery == expectedSibling else {
+                    throw CancellationError()
+                }
                 return try await runtime.cancelSiblingChatResync(accountRef: accountRef, groupIdHex: groupIdHex)
             }
             guard !Task.isCancelled, !isStopped else { return }
@@ -214,6 +223,7 @@ final class GroupSafetyViewModel {
                 for: error,
                 fallback: L10n.string("Couldn't cancel repair from another device. Try again.")
             )
+            await refreshRecovery()
         }
     }
 

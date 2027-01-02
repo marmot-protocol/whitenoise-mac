@@ -312,17 +312,18 @@ private extension GroupRecoveryStatusFfi {
             SiblingChatRecoveryStatusRows(
                 presentation: SiblingChatRecoveryPresentation(
                     SiblingChatRecoveryStatusFfi(
-                        state: .probing,
+                        state: .awaitingGrantConfirmation,
                         trigger: .manual,
                         startedAt: 1,
                         updatedAt: 1,
-                        confirmedMissingOwnMessageIds: ["msg-1"],
-                        deliveryUnverified: false,
+                        confirmedMissingOwnMessageIds: [],
+                        deliveryUnverified: true,
                         requiresAdminResync: false
                     )
                 )
             )
-            RepairFromAnotherDeviceButton(isDisabled: false, onTap: {})
+            SiblingGrantConfirmationRow(isDisabled: false, onConfirm: {}, onCancel: {})
+            RepairFromAnotherDeviceButton(isDisabled: true, onTap: {})
         }
     }
     .formStyle(.grouped)

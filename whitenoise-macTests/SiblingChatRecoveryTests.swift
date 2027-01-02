@@ -764,8 +764,19 @@ struct SiblingChatRecoveryTests {
         await model.confirmSiblingChatResync()
         #expect(model.showsSiblingGrantConfirmationActions)
         #expect(!model.isApplyingSiblingDecision)
-        #expect(model.siblingResyncError != nil)
-        #expect(model.siblingResyncError?.contains("transient relay error") == false)
+        #expect(
+            model.siblingResyncError
+                == L10n.string("Couldn't confirm repair from another device. Try again.")
+        )
+
+        runtime.cancelSiblingChatResyncError = MarmotKitError.Runtime(details: "transient relay error")
+        await model.cancelSiblingChatResync()
+        #expect(model.showsSiblingGrantConfirmationActions)
+        #expect(!model.isApplyingSiblingDecision)
+        #expect(
+            model.siblingResyncError
+                == L10n.string("Couldn't cancel repair from another device. Try again.")
+        )
 
         runtime.cancelSiblingChatResyncError = MarmotKitError.Refused(code: "sender_not_tagged")
         await model.cancelSiblingChatResync()
@@ -775,6 +786,57 @@ struct SiblingChatRecoveryTests {
             model.siblingResyncError
                 == SiblingChatRecoveryPresentation.refusalMessage(forCode: "sender_not_tagged")
         )
+    }
+
+    @Test func queuedSiblingGrantDecisionAbortsWhenOfferChangesDuringRefresh() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        runtime.groupRecoveryStatuses["group-1"] = GroupRecoveryStatusFfi(
+            groupIdHex: "group-1",
+            automaticRecoveryFailed: false,
+            pendingReinvites: 0,
+            failedReinvites: 0,
+            rejoinInvitations: [],
+            siblingRecovery: Self.makeStatus(state: .awaitingGrantConfirmation, deliveryUnverified: false)
+        )
+        let model = GroupSafetyViewModel(
+            accountRef: account.label,
+            accountIdHex: account.accountIdHex,
+            groupIdHex: "group-1",
+            runtime: runtime
+        )
+        await model.refreshRecovery()
+        #expect(model.showsSiblingGrantConfirmationActions)
+
+        // Start a gated refresh that will flip deliveryUnverified to true before confirm runs.
+        let gate = AsyncFfiGate()
+        gate.isEnabled = true
+        runtime.groupRecoveryStatusHandler = { _, groupIdHex in
+            await gate.passIfArmed()
+            return GroupRecoveryStatusFfi(
+                groupIdHex: groupIdHex,
+                automaticRecoveryFailed: false,
+                pendingReinvites: 0,
+                failedReinvites: 0,
+                rejoinInvitations: [],
+                siblingRecovery: Self.makeStatus(state: .awaitingGrantConfirmation, deliveryUnverified: true)
+            )
+        }
+        let refreshTask = Task { await model.refreshRecovery() }
+        await gate.waitUntilReached()
+
+        let confirmTask = Task { await model.confirmSiblingChatResync() }
+        // Let confirmTask queue behind refreshTask in serializedRecovery.
+        try? await Task.sleep(for: .milliseconds(20))
+        gate.release()
+        await refreshTask.value
+        await confirmTask.value
+
+        #expect(runtime.confirmSiblingChatResyncCalls.isEmpty)
+        #expect(model.recovery?.siblingRecovery?.deliveryUnverified == true)
+        #expect(model.showsSiblingGrantConfirmationActions)
+        #expect(!model.isApplyingSiblingDecision)
     }
 
     @Test func stopDropsLateSiblingGrantDecisionReplyOnAccountSwitch() async {
