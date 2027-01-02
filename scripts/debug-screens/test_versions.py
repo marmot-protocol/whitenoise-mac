@@ -207,14 +207,17 @@ class VersionsTests(unittest.TestCase):
         self.assertTrue(Path(latest["app"]).is_dir())
 
     def test_bad_cached_plist_cannot_hide_a_successful_rebuild(self):
-        branch = "task/one"
-        first = self.mix(branch)
-        old = Path(first["app"])
-        (old / "Contents/Info.plist").write_bytes(plistlib.dumps(["not a dictionary"]))
-        latest = self.mix(branch)
-        self.assertTrue(old.is_dir())
-        self.assertTrue(Path(latest["app"]).is_dir())
-        self.assertEqual(v.read(self.store.index)["builds"], [first, latest])
+        for branch, damage in (("task/one", plistlib.dumps(["not a dictionary"])),
+                               (v.BASE, b'<?xml version="1.0"?><plist><dict>')):
+            with self.subTest(branch=branch):
+                first = self.mix(branch)
+                old = Path(first["app"])
+                (old / "Contents/Info.plist").write_bytes(damage)
+                latest = self.mix(branch)
+                self.assertTrue(old.is_dir())
+                self.assertTrue(Path(latest["app"]).is_dir())
+                builds = v.read(self.store.index)["builds"]
+                self.assertEqual([b for b in builds if b["branch"] == branch], [first, latest])
 
     def test_prune_only_superseded_apps_with_approval(self):
         for branch in (v.BASE, v.ALL):

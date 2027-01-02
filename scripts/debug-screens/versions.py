@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 import uuid
+from xml.parsers.expat import ExpatError
 
 BASE = "develop"
 TOOL = "debug-view-comments"
@@ -548,7 +549,10 @@ class Versions:
         require(re.fullmatch("[0-9a-f]{32}", item["id"]) and item["app"] == str(path)
                 and path.resolve() == path, "Invalid build location.")
         if path.exists():
-            info = plistlib.loads((path / "Contents/Info.plist").read_bytes())
+            try:
+                info = plistlib.loads((path / "Contents/Info.plist").read_bytes())
+            except (ExpatError, plistlib.InvalidFileException) as error:
+                raise RuntimeError("The cached app metadata is unreadable. Leave it in place.") from error
             require(isinstance(info, dict) and info.get("CFBundleIdentifier") == BUNDLE
                     and json.loads(info["WNDebugVersion"]) == item,
                     "The cached app has changed. Leave it in place.")
