@@ -245,6 +245,12 @@
         var requestSiblingChatResyncHandler: (@Sendable (String, String) async throws -> GroupRecoveryStatusFfi)?
         var requestSiblingChatResyncError: Error?
         var requestSiblingChatResyncCalls: [String] = []
+        var confirmSiblingChatResyncHandler: (@Sendable (String, String) async throws -> GroupRecoveryStatusFfi)?
+        var confirmSiblingChatResyncError: Error?
+        var confirmSiblingChatResyncCalls: [String] = []
+        var cancelSiblingChatResyncHandler: (@Sendable (String, String) async throws -> GroupRecoveryStatusFfi)?
+        var cancelSiblingChatResyncError: Error?
+        var cancelSiblingChatResyncCalls: [String] = []
         var contentReportsError: Error?
         var contentReportsHandler: (@Sendable () throws -> ContentReportPageFfi)?
         /// The account's "history may be incomplete" notices. `dismissHistoryNotice` removes by id and

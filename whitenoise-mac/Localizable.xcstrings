@@ -22382,68 +22382,68 @@
         }
       }
     },
-    "Another device offered a working copy of this chat. Confirmation is required before repairing it.": {
+    "Another device offered a working copy of this chat. Confirm below to continue repairing it, or cancel.": {
       "comment": "Group recovery: Repair from Another Device in Chat Details.",
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein anderes Gerät hat eine funktionierende Kopie dieses Chats angeboten. Vor der Reparatur ist eine Bestätigung erforderlich."
+            "value": "Ein anderes Gerät hat eine funktionierende Kopie dieses Chats angeboten. Bestätige unten, um die Reparatur fortzusetzen, oder brich ab."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Otro dispositivo ofreció una copia funcional de este chat. Se requiere confirmación antes de repararlo."
+            "value": "Otro dispositivo ofreció una copia funcional de este chat. Confirma abajo para continuar reparándolo o cancela."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toinen laite tarjosi toimivan kopion tästä keskustelusta. Korjaaminen vaatii vahvistuksen."
+            "value": "Toinen laite tarjosi toimivan kopion tästä keskustelusta. Jatka korjaamista vahvistamalla alla tai peruuta."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un autre appareil a proposé une copie fonctionnelle de cette discussion. Une confirmation est requise avant de la réparer."
+            "value": "Un autre appareil a proposé une copie fonctionnelle de cette discussion. Confirmez ci-dessous pour continuer la réparation ou annulez."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un altro dispositivo ha offerto una copia funzionante di questa chat. È richiesta una conferma prima di ripristinarla."
+            "value": "Un altro dispositivo ha offerto una copia funzionante di questa chat. Conferma qui sotto per continuare il ripristino oppure annulla."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Outro dispositivo ofereceu uma cópia funcional desta conversa. É necessária confirmação antes de repará-la."
+            "value": "Outro dispositivo ofereceu uma cópia funcional desta conversa. Confirme abaixo para continuar a reparação ou cancele."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Другое устройство предложило рабочую копию этого чата. Перед восстановлением требуется подтверждение."
+            "value": "Другое устройство предложило рабочую копию этого чата. Подтвердите ниже, чтобы продолжить восстановление, или отмените."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Başka bir cihaz bu sohbetin çalışan bir kopyasını önerdi. Onarmadan önce onay gerekiyor."
+            "value": "Başka bir cihaz bu sohbetin çalışan bir kopyasını önerdi. Onarıma devam etmek için aşağıdan onaylayın veya iptal edin."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "另一台设备提供了此聊天的正常副本。修复前需要确认。"
+            "value": "另一台设备提供了此聊天的正常副本。请在下方确认以继续修复，或取消。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "另一台裝置提供了此聊天的正常副本。修復前需要確認。"
+            "value": "另一台裝置提供了此聊天的正常副本。請在下方確認以繼續修復，或取消。"
           }
         }
       }
@@ -40049,6 +40049,72 @@
         }
       }
     },
+    "Confirm Repair": {
+      "comment": "Group recovery: confirm pre-grant sibling chat repair in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reparatur bestätigen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmar reparación"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vahvista korjaus"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmer la réparation"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conferma ripristino"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmar reparação"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подтвердить восстановление"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onarımı Onayla"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确认修复"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認修復"
+          }
+        }
+      }
+    },
     "Confirm Without Key": {
       "extractionState": "manual",
       "localizations": {
@@ -46069,6 +46135,138 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法傳送。請檢查網路連線，然後再試一次。"
+          }
+        }
+      }
+    },
+    "Couldn't cancel repair from another device. Try again.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Reparatur von einem anderen Gerät konnte nicht abgebrochen werden. Versuche es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo cancelar la reparación desde otro dispositivo. Inténtalo de nuevo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Korjausta toiselta laitteelta ei voitu peruuttaa. Yritä uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d'annuler la réparation depuis un autre appareil. Réessayez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile annullare il ripristino da un altro dispositivo. Riprova."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível cancelar a reparação a partir de outro dispositivo. Tente novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось отменить восстановление с другого устройства. Попробуйте снова."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir cihazdan onarım iptal edilemedi. Tekrar deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法取消从其他设备修复。请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法取消從其他裝置修復。請重試。"
+          }
+        }
+      }
+    },
+    "Couldn't confirm repair from another device. Try again.": {
+      "comment": "Group recovery: Repair from Another Device in Chat Details.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Reparatur von einem anderen Gerät konnte nicht bestätigt werden. Versuche es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo confirmar la reparación desde otro dispositivo. Inténtalo de nuevo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Korjausta toiselta laitteelta ei voitu vahvistaa. Yritä uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de confirmer la réparation depuis un autre appareil. Réessayez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile confermare il ripristino da un altro dispositivo. Riprova."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível confirmar a reparação a partir de outro dispositivo. Tente novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось подтвердить восстановление с другого устройства. Попробуйте снова."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir cihazdan onarım onaylanamadı. Tekrar deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法确认从其他设备修复。请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法確認從其他裝置修復。請重試。"
           }
         }
       }

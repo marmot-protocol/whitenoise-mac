@@ -43,7 +43,11 @@ struct SiblingChatRecoveryTests {
         #expect(byState[.awaitingConfirmation]?.showsProgress == false)
         #expect(byState[.awaitingGrantConfirmation]?.isInFlight == true)
         #expect(byState[.awaitingGrantConfirmation]?.showsProgress == false)
+        #expect(byState[.awaitingGrantConfirmation]?.awaitsGrantConfirmation == true)
         #expect(byState[.awaitingGrantConfirmation]?.tone == .neutral)
+        for state in allStates where state != .awaitingGrantConfirmation {
+            #expect(byState[state]?.awaitsGrantConfirmation == false)
+        }
         #expect(byState[.fallbackNip59]?.isInFlight == true)
         #expect(byState[.fallbackNip59]?.showsProgress == true)
         #expect(byState[.fallbackNip59]?.tone != .success)
@@ -66,6 +70,11 @@ struct SiblingChatRecoveryTests {
             Self.makeStatus(state: .healed, confirmedMissingOwnMessageIds: ["msg-1", "msg-2"])
         )
         #expect(missing.missingOwnMessagesNote != nil)
+
+        let unverified = SiblingChatRecoveryPresentation(
+            Self.makeStatus(state: .awaitingGrantConfirmation, deliveryUnverified: true)
+        )
+        #expect(unverified.missingOwnMessagesNote != nil)
     }
 
     @Test func refusalCodesMapToDistinctPlainLanguageMessagesNeverRawText() {
@@ -639,5 +648,175 @@ struct SiblingChatRecoveryTests {
         #expect(!model.canRepairFromAnotherDevice)
         await model.requestSiblingChatResync()
         #expect(runtime.requestSiblingChatResyncCalls.isEmpty)
+    }
+
+    @Test func confirmSiblingChatResyncSendsOnceAppliesGrantedStatusAndIgnoresOverlappingTaps() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        runtime.groupRecoveryStatuses["group-1"] = GroupRecoveryStatusFfi(
+            groupIdHex: "group-1",
+            automaticRecoveryFailed: false,
+            pendingReinvites: 0,
+            failedReinvites: 0,
+            rejoinInvitations: [],
+            siblingRecovery: Self.makeStatus(state: .awaitingGrantConfirmation, deliveryUnverified: true)
+        )
+        let gate = AsyncFfiGate()
+        gate.isEnabled = true
+        runtime.confirmSiblingChatResyncHandler = { _, groupIdHex in
+            await gate.passIfArmed()
+            return GroupRecoveryStatusFfi(
+                groupIdHex: groupIdHex,
+                automaticRecoveryFailed: false,
+                pendingReinvites: 0,
+                failedReinvites: 0,
+                rejoinInvitations: [],
+                siblingRecovery: Self.makeStatus(state: .granted)
+            )
+        }
+        let model = GroupSafetyViewModel(
+            accountRef: account.label,
+            accountIdHex: account.accountIdHex,
+            groupIdHex: "group-1",
+            runtime: runtime
+        )
+
+        await model.refreshRecovery()
+        #expect(model.showsSiblingGrantConfirmationActions)
+
+        let first = Task { await model.confirmSiblingChatResync() }
+        await gate.waitUntilReached()
+        #expect(model.isApplyingSiblingDecision)
+
+        // Overlapping confirm or cancel taps are ignored while in flight.
+        await model.confirmSiblingChatResync()
+        await model.cancelSiblingChatResync()
+        #expect(runtime.confirmSiblingChatResyncCalls == ["group-1"])
+        #expect(runtime.cancelSiblingChatResyncCalls.isEmpty)
+
+        gate.release()
+        await first.value
+
+        #expect(!model.isApplyingSiblingDecision)
+        #expect(model.recovery?.siblingRecovery?.state == .granted)
+        #expect(!model.showsSiblingGrantConfirmationActions)
+        #expect(model.siblingResyncError == nil)
+
+        // Once no longer awaiting grant confirmation, repeat calls are no-ops.
+        await model.confirmSiblingChatResync()
+        #expect(runtime.confirmSiblingChatResyncCalls == ["group-1"])
+    }
+
+    @Test func cancelSiblingChatResyncAppliesCancelledStatusAndReenablesRepair() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        runtime.groupRecoveryStatuses["group-1"] = GroupRecoveryStatusFfi(
+            groupIdHex: "group-1",
+            automaticRecoveryFailed: false,
+            pendingReinvites: 0,
+            failedReinvites: 0,
+            rejoinInvitations: [],
+            siblingRecovery: Self.makeStatus(state: .awaitingGrantConfirmation)
+        )
+        let model = GroupSafetyViewModel(
+            accountRef: account.label,
+            accountIdHex: account.accountIdHex,
+            groupIdHex: "group-1",
+            runtime: runtime
+        )
+
+        await model.refreshRecovery()
+        #expect(model.showsSiblingGrantConfirmationActions)
+        #expect(model.isSiblingRepairInFlight)
+
+        await model.cancelSiblingChatResync()
+
+        #expect(runtime.cancelSiblingChatResyncCalls == ["group-1"])
+        #expect(model.recovery?.siblingRecovery?.state == .cancelled)
+        #expect(!model.showsSiblingGrantConfirmationActions)
+        #expect(!model.isSiblingRepairInFlight)
+        #expect(model.siblingResyncError == nil)
+    }
+
+    @Test func failedConfirmOrCancelLeavesGrantConfirmationActionsAvailable() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        runtime.groupRecoveryStatuses["group-1"] = GroupRecoveryStatusFfi(
+            groupIdHex: "group-1",
+            automaticRecoveryFailed: false,
+            pendingReinvites: 0,
+            failedReinvites: 0,
+            rejoinInvitations: [],
+            siblingRecovery: Self.makeStatus(state: .awaitingGrantConfirmation)
+        )
+        let model = GroupSafetyViewModel(
+            accountRef: account.label,
+            accountIdHex: account.accountIdHex,
+            groupIdHex: "group-1",
+            runtime: runtime
+        )
+        await model.refreshRecovery()
+
+        runtime.confirmSiblingChatResyncError = MarmotKitError.Runtime(details: "transient relay error")
+        await model.confirmSiblingChatResync()
+        #expect(model.showsSiblingGrantConfirmationActions)
+        #expect(!model.isApplyingSiblingDecision)
+        #expect(model.siblingResyncError != nil)
+        #expect(model.siblingResyncError?.contains("transient relay error") == false)
+
+        runtime.cancelSiblingChatResyncError = MarmotKitError.Refused(code: "sender_not_tagged")
+        await model.cancelSiblingChatResync()
+        #expect(model.showsSiblingGrantConfirmationActions)
+        #expect(!model.isApplyingSiblingDecision)
+        #expect(
+            model.siblingResyncError
+                == SiblingChatRecoveryPresentation.refusalMessage(forCode: "sender_not_tagged")
+        )
+    }
+
+    @Test func stopDropsLateSiblingGrantDecisionReplyOnAccountSwitch() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        runtime.groupRecoveryStatuses["group-1"] = GroupRecoveryStatusFfi(
+            groupIdHex: "group-1",
+            automaticRecoveryFailed: false,
+            pendingReinvites: 0,
+            failedReinvites: 0,
+            rejoinInvitations: [],
+            siblingRecovery: Self.makeStatus(state: .awaitingGrantConfirmation)
+        )
+        let gate = AsyncFfiGate()
+        gate.isEnabled = true
+        runtime.confirmSiblingChatResyncHandler = { _, groupIdHex in
+            await gate.passIfArmed()
+            return GroupRecoveryStatusFfi(
+                groupIdHex: groupIdHex,
+                automaticRecoveryFailed: false,
+                pendingReinvites: 0,
+                failedReinvites: 0,
+                rejoinInvitations: [],
+                siblingRecovery: Self.makeStatus(state: .granted)
+            )
+        }
+        let model = GroupSafetyViewModel(
+            accountRef: account.label,
+            accountIdHex: account.accountIdHex,
+            groupIdHex: "group-1",
+            runtime: runtime
+        )
+        await model.refreshRecovery()
+
+        let task = Task { await model.confirmSiblingChatResync() }
+        await gate.waitUntilReached()
+        model.stop()
+        gate.release()
+        await task.value
+
+        #expect(model.recovery?.siblingRecovery?.state == .awaitingGrantConfirmation)
+        #expect(model.siblingResyncError == nil)
     }
 }
